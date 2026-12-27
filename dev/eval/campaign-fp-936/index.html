@@ -6851,6 +6851,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#contrôle-sur-annoctr-dev-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contrôle sur AnnoCTR dev (2026-12-27)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reste-ouvert" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9600,6 +9611,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#contrôle-sur-annoctr-dev-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Contrôle sur AnnoCTR dev (2026-12-27)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#reste-ouvert" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9918,13 +9940,146 @@ qualifié ADR-0100 — <code>Inferact/Qwen3.8-27B-NVFP4</code> renvoie 404, alia
 </code></pre></div>
 <p>Choix du seuil CyNER sur AnnoCTR dev : <code>python -m evaluation run --split dev ...</code>
 puis le même balayage (<code>sweep_cyner_threshold</code> travaille sur des documents
-quelconques ; le branchement AnnoCTR <code>--name</code> reste à faire).</p>
+quelconques). Fait le 2026-12-27 : voir la section suivante.</p>
+<h2 id="contrôle-sur-annoctr-dev-2026-12-27">Contrôle sur AnnoCTR dev (2026-12-27)<a class="headerlink" href="#contrôle-sur-annoctr-dev-2026-12-27" title="Permanent link">&para;</a></h2>
+<p>Les deux corrections ont été choisies et mesurées sur les mêmes huit rapports internes. Elles sont appliquées
+ici telles quelles, sans réajuster le seuil, aux 16 rapports d'AnnoCTR dev. Le jeu de test n'est pas lu : la
+commande le refuse.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python -m evaluation.campaign_fp_936 --annoctr-run nerswap-e2e-base
+</code></pre></div>
+<p>Correspondance des types annotés :</p>
+<table>
+<thead>
+<tr>
+<th>AnnoCTR</th>
+<th>CTIParsor</th>
+<th>Mesuré ici</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MALWARE</td>
+<td>malware</td>
+<td>oui</td>
+</tr>
+<tr>
+<td>GROUP</td>
+<td>threat_actor</td>
+<td>oui</td>
+</tr>
+<tr>
+<td>(aucun)</td>
+<td>campaign</td>
+<td><strong>non mesurable</strong> : AnnoCTR n'annote ni campagne, ni opération, ni incident</td>
+</tr>
+</tbody>
+</table>
+<p>Run <code>nerswap-e2e-base</code> (2026-11-11, modèle qualifié, configuration de l'époque). Écarts appariés par rapport,
+intervalle bootstrap à 95 %, 2 000 tirages :</p>
+<table>
+<thead>
+<tr>
+<th>Correction</th>
+<th>Type</th>
+<th style="text-align: right;">P</th>
+<th style="text-align: right;">R</th>
+<th style="text-align: right;">F1</th>
+<th style="text-align: right;">FP</th>
+<th>Écart de P</th>
+<th>Écart de R</th>
+<th>Écart de F1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>aucune</td>
+<td>malware</td>
+<td style="text-align: right;">0,205</td>
+<td style="text-align: right;">0,872</td>
+<td style="text-align: right;">0,332</td>
+<td style="text-align: right;">132</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>aucune</td>
+<td>threat_actor</td>
+<td style="text-align: right;">0,326</td>
+<td style="text-align: right;">0,938</td>
+<td style="text-align: right;">0,484</td>
+<td style="text-align: right;">31</td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>CyNER ≥ 0,763</td>
+<td>malware</td>
+<td style="text-align: right;">0,213</td>
+<td style="text-align: right;">0,846</td>
+<td style="text-align: right;">0,340</td>
+<td style="text-align: right;">122</td>
+<td>+0,008 [−0,007 ; +0,020]</td>
+<td>−0,026 [−0,094 ; 0]</td>
+<td>+0,009 [−0,016 ; +0,024]</td>
+</tr>
+<tr>
+<td>CyNER ≥ 0,763</td>
+<td>threat_actor</td>
+<td style="text-align: right;">0,326</td>
+<td style="text-align: right;">0,875</td>
+<td style="text-align: right;">0,475</td>
+<td style="text-align: right;">29</td>
+<td>−0,001 [−0,039 ; +0,055]</td>
+<td>−0,063 [−0,200 ; 0]</td>
+<td>−0,009 [−0,066 ; +0,056]</td>
+</tr>
+<tr>
+<td>spaCy non confirmé retiré</td>
+<td>malware</td>
+<td style="text-align: right;">0,241</td>
+<td style="text-align: right;">0,872</td>
+<td style="text-align: right;">0,378</td>
+<td style="text-align: right;">107</td>
+<td><strong>+0,036 [+0,019 ; +0,053]</strong></td>
+<td>0</td>
+<td><strong>+0,046 [+0,023 ; +0,068]</strong></td>
+</tr>
+<tr>
+<td>spaCy non confirmé retiré</td>
+<td>threat_actor</td>
+<td style="text-align: right;">0,326</td>
+<td style="text-align: right;">0,938</td>
+<td style="text-align: right;">0,484</td>
+<td style="text-align: right;">31</td>
+<td>0</td>
+<td>0</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>Le run plus ancien <code>sel-dev</code> donne le même résultat pour les malwares (seuil : +0,008 [−0,007 ; +0,020] ; spaCy :
++0,034 [+0,017 ; +0,048]). Pour les acteurs, le seuil y gagne +0,015 [+0,006 ; +0,026] de précision sans perte.</p>
+<p><strong>Lecture.</strong></p>
+<ul>
+<li><strong>Le seuil CyNER ne se transfère pas.</strong> Sur le run le plus récent, aucun gain n'est démontré et du rappel est perdu.
+  Il n'est pas adopté.</li>
+<li><strong>Le retrait des malwares que seul spaCy propose se transfère</strong> : 25 faux positifs de moins, aucun vrai perdu.
+  Sur les rapports internes, il en perdait deux. Il n'est pas activé ici : il faut d'abord mesurer son effet sur
+  les relations et sur le bundle, avec le modèle.</li>
+</ul>
+<p><strong>Limites.</strong></p>
+<ul>
+<li>Ces runs s'arrêtent avant l'étape 4 : le score porte sur les entités, pas sur les objets du bundle.</li>
+<li>16 rapports, 39 malwares et 16 acteurs : un acteur perdu change le rappel de 0,06.</li>
+<li>L'effet sur les relations n'est pas mesuré : AnnoCTR n'en annote pas.</li>
+</ul>
 <h2 id="reste-ouvert">Reste ouvert<a class="headerlink" href="#reste-ouvert" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Re-mesure end-to-end après correction (commandes ci-dessus), avec le plancher
   de rappel malware 0,90 à contrôler sur le score du nouveau run.</li>
-<li>Choix du seuil CyNER sur AnnoCTR dev (branchement <code>--name</code> de
-  <code>campaign_fp_936</code>).</li>
+<li>Effet du retrait des malwares que seul spaCy propose, sur les relations et le bundle.</li>
 <li><code>docs/support-policy.md</code> (mentionné par l'issue) est hors des claims de cette
   feature : à mettre à jour par le coordinateur.</li>
 <li>Hors périmètre : #935 (relations, 2 041 FP), #672, #671.</li>
