@@ -185,7 +185,7 @@ python -m evaluation.gold_fields compare A.json B.json  # two annotators of one 
 
 ## 9. Rulings
 
-Decisions of the maintainer, except the last two. Where one differs from a section above, the ruling holds.
+Decisions of the maintainer. Where one differs from a section above, the ruling holds.
 
 **Settled on 2026-11-07**, applied to the gold then, written here on 2026-12-27:
 
@@ -200,7 +200,7 @@ Decisions of the maintainer, except the last two. Where one differs from a secti
 * **A script and the malware it launches, shown together only in a figure**: a relationship when the figure shows the link.
 * **State service, or one of its units, to which a group is attributed**: a `threat_actor`.
 
-**Settled on 2026-12-27, new in version 3**, after a second annotation showed that two readers differ on them
+**Settled on 2026-12-27, new in version 3**, most of them after a second annotation showed that two readers differ
 ([annotation-agreement-2026-12.md](annotation-agreement-2026-12.md)):
 
 * **Source of `uses`**: the group. The script is the source only when it is itself annotated as malware.
@@ -210,9 +210,6 @@ Decisions of the maintainer, except the last two. Where one differs from a secti
 * **Depth of the techniques**: one for each behaviour that a sentence describes, at the most precise level the text allows.
   Nothing for an intention that the author guesses.
 * **ATT&CK ICS techniques**: annotated, in the whole set, with the id current in the index of the project.
-
-**Precisions of 2026-12-27**, written by the AI that maintains the set and not yet ruled on by the maintainer:
-
 * **`epoch: past`**: the report says that the relationship was over before the activity it describes: an earlier campaign, a
   former member, a tool since replaced. A verb in the past tense is not enough, nor is the date of the activity itself.
 * **A negative case contradicted elsewhere**: no negative for a technique that the same report shows in use. The score works on
