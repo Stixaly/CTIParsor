@@ -57,3 +57,13 @@ def test_the_setting_writes_one_property_with_its_citation(monkeypatch):
     assert malware["malware_types"] == ["ransomware"]
     assert set(malware[op.CITATIONS_PROPERTY]) == {"malware_types"}
     assert "implementation_languages" not in malware
+
+
+def test_the_record_of_a_run_names_the_properties_it_writes(monkeypatch):
+    from api.run_config import captured_env
+
+    monkeypatch.setattr(op, "MEASURED_PRECISION", {})
+    monkeypatch.setenv("OBJECT_PROPERTY_MALWARE_TYPES", "true")
+    monkeypatch.setenv("OBJECT_PROPERTY_ROLES", "false")
+    env = captured_env()
+    assert [k for k in env if k.startswith("OBJECT_PROPERTY_")] == ["OBJECT_PROPERTY_MALWARE_TYPES"]

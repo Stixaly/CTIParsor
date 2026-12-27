@@ -23,6 +23,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
+from models.schemas import GOVERNED_PROPERTIES
+
 FIXTURES = Path(__file__).parent / "fixtures" / "stage4_reference"
 SCENARIOS = FIXTURES / "scenarios"
 EXPECTED = FIXTURES / "expected"
@@ -31,7 +33,9 @@ BUILD_TIME = "<build-time>"
 TIME_MARGIN = timedelta(seconds=2)
 
 # Environment Stage 4 reads that a developer's shell or .env can set.
-ENV_PINNED = ("ATTACK_RELEASE", "STIX_TLP", "STIX_AUTHOR_NAME", "BENIGN_IOC_FILTER", "IOC_ROLE_FILTER")
+OBJECT_PROPERTY_VARS = tuple(f"OBJECT_PROPERTY_{prop.upper()}" for prop in sorted(GOVERNED_PROPERTIES))
+ENV_PINNED = ("ATTACK_RELEASE", "STIX_TLP", "STIX_AUTHOR_NAME", "BENIGN_IOC_FILTER", "IOC_ROLE_FILTER",
+              "OBJECT_PROPERTIES", *OBJECT_PROPERTY_VARS)
 
 # Every cache an ATT&CK file feeds on the way through Stage 4.
 ATTACK_CACHES = (
@@ -99,8 +103,9 @@ def build(scenario: dict) -> tuple[str, dict, datetime, datetime]:
     artifact SCO), `document_anchor` (an Anchor as a dict), `cve_metadata` (as
     `lookup_cves` returns it), and `long_distance_answer`: the LLM's JSON answer
     to every Stage 4c question, served by a stub in place of the provider (the
-    real inferer runs, only the network call is replaced), and `baseline`: a
-    bundle under tests/fixtures/ that the build enriches (ADR-0090)."""
+    real inferer runs, only the network call is replaced), `baseline`: a
+    bundle under tests/fixtures/ that the build enriches (ADR-0090), and
+    `object_properties`: true writes the properties that are off by default (#975)."""
     from models.schemas import RawEntity
     from pipeline import baseline_stix
     from pipeline.bundle_ledger import MappingLedger
@@ -122,7 +127,8 @@ def build(scenario: dict) -> tuple[str, dict, datetime, datetime]:
     ) if answer else contextlib.nullcontext()
     baseline = _baseline(scenario["baseline"]) if scenario.get("baseline") else None
     t_before = datetime.now(timezone.utc)
-    with stub:
+    switched_on = dict.fromkeys(OBJECT_PROPERTY_VARS, "true") if scenario.get("object_properties") else {}
+    with stub, mock.patch.dict(os.environ, switched_on):
         bundle = build_bundle(
             entities, llm_result,
             report_name=scenario["report_name"],

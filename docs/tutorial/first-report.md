@@ -230,7 +230,7 @@ of Threat Actor Activity”.
 ## Appendix B — the expected bundle
 
 [expected-bundle.no-llm.json](expected-bundle.no-llm.json) was generated on
-2026-12-25 from this checkout (base `origin/main` `dd70c47d`, with #1374) by running the
+2026-12-27 from this checkout (base `origin/main` `cefd60fe`, with #975) by running the
 sample report (SHA-256
 `49e2dc82b7afc9d7bb1a9343190b78e6376ca757a9e1f3fea930ebdfd9280d33`) through the
 pipeline in the shipped degraded mode: `SKIP_HEAVY_MODELS=1` (as `compose.yaml`
