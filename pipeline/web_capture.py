@@ -1344,18 +1344,6 @@ def capture_url_to_pdf(
     )
 
 
-def _furniture_chars(page, rendered_chars: int) -> int:
-    """The characters of the visible text that is the site's and not the article's; 0 when the page
-    does not say, or says more than the `rendered_chars` it has, so that a page is never refused on
-    a failed count."""
-    try:
-        count = page.evaluate(_FURNITURE_CHARS_JS)
-    except Exception as exc:
-        logger.debug("Menus of the page not counted: %s", exc)
-        return 0
-    return count if isinstance(count, int) and 0 < count <= rendered_chars else 0
-
-
 def publication_meta_from_page(page) -> list[dict]:
     """Publication-date candidates the rendered page states about itself
     (ADR-0063 §4).  Never raises: a page with no metadata, or one that breaks
@@ -1372,6 +1360,18 @@ def publication_meta_from_page(page) -> list[dict]:
     except Exception as exc:
         logger.debug("Publication metadata unreadable: %s", exc)
         return []
+
+
+def _furniture_chars(page, rendered_chars: int) -> int:
+    """The characters of the visible text that is the site's and not the article's; 0 when the page
+    does not say, or says more than the `rendered_chars` it has, so that a page is never refused on
+    a failed count."""
+    try:
+        count = page.evaluate(_FURNITURE_CHARS_JS)
+    except Exception as exc:
+        logger.debug("Menus of the page not counted: %s", exc)
+        return 0
+    return count if isinstance(count, int) and 0 < count <= rendered_chars else 0
 
 
 def suggest_filename(result: CaptureResult) -> str:
