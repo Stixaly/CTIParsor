@@ -222,15 +222,89 @@ old one. The whole pipeline runs with a fixed answer in place of the LLM: with a
 real one, its calls take minutes and this gain is not visible. The mentions are
 the same: `tests/test_issue_1411.py` compares them.
 
+## Service bench (#686)
+
+`scripts/service_bench.py` times the service itself: taking a job from the
+queue (claim), finalize, bundle delivery and bundle rebuild. It runs on a
+synthetic dataset in a scratch PostgreSQL schema. It calls no LLM and no
+network, and it starts no queue loop and no worker.
+
+```sh
+export CTIPARSOR_BENCH_DATABASE_URL=postgresql://USER:PASSWORD@HOST:PORT/DATABASE
+python scripts/service_bench.py run --out service-before.json
+python scripts/service_bench.py run --entities 2000 --reports 100 --text-mb 8 --job-entities 200 --out small.json
+python scripts/service_bench.py compare service-before.json service-after.json
+```
+
+`run` never reads `DATABASE_URL`. Without `CTIPARSOR_BENCH_DATABASE_URL` it
+refuses with exit code 2, and it refuses any URL that is not `postgresql://`.
+The URL and its password never appear in the output or in the error messages.
+The run creates a schema named `bench_<12 hex>`, applies the migrations,
+loads the dataset, times the steps and drops the schema. It drops the schema
+even when a step fails. Use a disposable server: the run writes only to its
+own schema, but the load is heavy.
+
+What each line measures. Each line has one cold call and then `--repeat`
+warm calls (default 5). Each call is timed alone. Setup, such as inserting
+rows, runs before the timer starts:
+
+- `claim`: `api.queue_loop.claim_next_queued`, on a queued job that has its
+  upload file.
+- `finalize`: `api.worker.re_run_final_stages(job, quick=False)` on the
+  measured report.
+- `bundle_get`: `GET /api/jobs/<id>/bundle` for the measured report, through
+  FastAPI's test client. Its body size is written as `bundle_bytes`.
+- `bundle_304`: the same request with `If-None-Match` set to the tag of the
+  first read. It must answer 304 with no body.
+- `rebuild`: `api.queue_loop.claim_next_rebuild`, then `run_rebuild` with
+  `quick=True`. This is the queue path of an automatic rebuild.
+
+The dataset. A fixed seed (686) makes it the same on every run. The default
+sizes are `--entities 10000`, spread over `--reports 500` reports, which hold
+`--text-mb 40` MiB of report text in total. The measured report gets
+`--job-entities 500` entities of its own. Identifiers are uuid5 values. IPv4
+addresses are in the documentation ranges of RFC 5737 (192.0.2.0/24,
+198.51.100.0/24, 203.0.113.0/24), and domain names end in `.example`. The
+SHA-256 of the rows is written as `dataset.sha256`. `compare` refuses two
+results whose datasets differ.
+
+The JSON has `kind` (`service_bench`), `schema` (1), `metadata` (commit,
+dirty flag, Python, platform, CPU, and a machine key as in `perf_bench.py`),
+`postgresql` (the server version), `dataset`, `repeat`, `bundle_bytes` and
+`measures`. Each measure has `cold`, `samples`, `median`, `mad`, `min` and
+`max`, in seconds.
+
+`compare` judges each measure on its median. A measure is slower when its
+median rises by more than the two MADs added together, and by more than
+`--tolerance` times the before median (default 0.10, that is 10 %). Exit code
+0 means no measure is slower, 1 means at least one is, and 2 means the two
+results cannot be compared: different machine, dataset, PostgreSQL version,
+schema or kind, or a missing measure.
+
+Not measured: LLM calls (the timed steps never run extraction, so no LLM is
+called), network calls, extraction stages 1 to 3 (text reading and entity
+recognition), the browser, the rate limiter (switched off during a run), and
+several workers or concurrent load: one process claims one job at a time.
+The test client skips the socket, so the bundle timings exclude network
+latency. A cold call is the first call in the process after setup. It is not
+a cold operating-system cache or a cold PostgreSQL buffer cache.
+
+This page gives no reference figures. Results depend on the machine and on
+the PostgreSQL server. To produce one, run on an idle machine: close other
+programs and keep it from sleeping. Repeat each run before you read a
+difference, and compare only two results taken on the same machine against
+the same PostgreSQL server.
+
 ## Before/after evidence for #1062–#1066
 
 Capture a before and an after artifact with the same workload, hardware and
 settings. For #1066, the `complete_graph` case can isolate CPU growth; use
 the pipeline recipe or a measured rebuild for actual document costs. For
 #1062 (claim latency), #1063 (perceived finalize latency), and #1064 (bundle
-size and ETag), use the relevant service timings or payload measurements
-with the same reports and queue profile. The queue load driver
-(`scripts/measure_queue_load.py`) can replay the arrival pattern; the
-microbench does not exercise job claim, finalize or bundle delivery.
+size and ETag), use the service bench (`scripts/service_bench.py`, section
+above) with the same dataset sizes, or the relevant payload measurements.
+The queue load driver (`scripts/measure_queue_load.py`) can replay the
+arrival pattern. The microbench does not exercise job claim, finalize or
+bundle delivery: the service bench measures those.
 For #1065, capture database plans and timings (`EXPLAIN ANALYZE`) for the
 same search and review-count queries against identical seeded data.
