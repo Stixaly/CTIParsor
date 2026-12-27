@@ -426,6 +426,7 @@ Measurement pages that the sections above do not link:
 - [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost; the check stays off
 - [coref-review-951.md](coref-review-951.md) — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect
 - [opencti-ranges-claims-2026-12-27.md](opencti-ranges-claims-2026-12-27.md) — IP ranges, claims and denied links imported into a test OpenCTI and read back
+- [assertion-status-readback-2026-12.md](assertion-status-readback-2026-12.md) — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)
 - [selection-cut-off-2026-10.md](selection-cut-off-2026-10.md) — Stage 3f selection answers cut off at `LLM_MAX_OUTPUT_TOKENS` on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).
 - [ttp-barrier-bench-2026-12-27.md](ttp-barrier-bench-2026-12-27.md) — what Stage 3f keeps and refuses, on true and false techniques of the same passages, by kind of error (#960).
 - [selection-loop-2026-10.md](selection-loop-2026-10.md) — the Stage 3f selection loop (about one call in 65 on AnnoCTR dev) and three changes measured against it.
