@@ -24,9 +24,14 @@ dominante :
   détecteur a typés malware/acteur sont re-typés campagne, et le
   `campaign_name` du LLM survit à ADR-0092.
 
-Commande :
+Commandes :
 
     python -m evaluation.campaign_fp_936 [--run inhouse-bundle-5aa3e32] [--json out.json] [--no-text]
+    python -m evaluation.campaign_fp_936 --annoctr-run nerswap-e2e-base [--json out.json]
+
+`--annoctr-run` applique les corrections choisies sur le jeu interne, sans les
+réajuster, à un run enregistré sur AnnoCTR dev (`data/eval/runs/`).  Un run d'un
+autre jeu, dont celui de test, est refusé.
 
 `--no-text` saute l'ingestion des sources (règle de contexte non mesurée).
 Les fonctions de classification sont pures et testées sans le jeu de données
@@ -48,7 +53,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from evaluation import inhouse, metrics  # noqa: E402
+from evaluation import annoctr, inhouse, metrics  # noqa: E402
 from evaluation.bundle import project as project_bundle  # noqa: E402
 from pipeline.base import DEFAULT_PRECEDENCE, TYPE_PRECEDENCE  # noqa: E402
 from pipeline.funnel import stage_of_source  # noqa: E402
@@ -57,6 +62,10 @@ from pipeline.named_entities import ANALYST_RANK, CAMPAIGN_RANK  # noqa: E402
 RUNS = _ROOT / "data" / "eval" / "inhouse-runs"
 INHOUSE = _ROOT / "data" / "eval" / "inhouse"
 DEFAULT_RUN = "inhouse-bundle-5aa3e32"
+ANNOCTR_RUNS = _ROOT / "data" / "eval" / "runs"
+#: Chosen on the in-house reports (docs/eval/campaign-fp-936.md).  Frozen: AnnoCTR checks it, and does
+#: not choose another one.
+CHOSEN_CYNER_THRESHOLD = 0.763
 
 # The entity types of the second table (the issue's "malware / acteurs").
 FP_TYPES = ("malware", "threat_actor")
@@ -330,6 +339,23 @@ def _as_row(c: metrics.Counts) -> dict:
     }
 
 
+def apply_cyner_threshold(d: dict, threshold: float) -> dict:
+    """The document without the malware/actor objects that come from a CyNER entity under `threshold`."""
+    ents = d["proj"].get("entities", [])
+    kept = [
+        e
+        for e, a in zip(ents, _attribute(ents, d["pred"]), strict=True)
+        if not (
+            e.get("type") in FP_TYPES
+            and a is not None
+            and a.get("source") == "cyner"
+            and a.get("confidence") is not None
+            and a["confidence"] < threshold
+        )
+    ]
+    return {"proj": {"entities": kept}, "gold": d["gold"]}
+
+
 def sweep_cyner_threshold(per_doc: list[dict], recall_floor: float = 0.90) -> dict:
     """Sweep a confidence threshold on CyNER's malware/actor entities, on the
     bundle basis, and pick the threshold that maximises malware precision under
@@ -354,22 +380,7 @@ def sweep_cyner_threshold(per_doc: list[dict], recall_floor: float = 0.90) -> di
     candidates = sorted({0.0, 1.0} | set(s) | {(a + b) / 2 for a, b in zip(s, s[1:], strict=False)})
 
     def _run(t: float) -> dict[str, dict]:
-        docs = []
-        for d in per_doc:
-            ents, attr = d["proj"].get("entities", []), _attribute(d["proj"].get("entities", []), d["pred"])
-            kept = [
-                e
-                for e, a in zip(ents, attr, strict=True)
-                if not (
-                    e.get("type") in FP_TYPES
-                    and a is not None
-                    and a.get("source") == "cyner"
-                    and a.get("confidence") is not None
-                    and a["confidence"] < t
-                )
-            ]
-            docs.append({"proj": {"entities": kept}, "gold": d["gold"]})
-        counts = _layer_counts(docs, FP_TYPES)
+        counts = _layer_counts([apply_cyner_threshold(d, t) for d in per_doc], FP_TYPES)
         return {t2: _as_row(counts[t2]) for t2 in FP_TYPES}
 
     table: list[dict[str, Any]] = [{"threshold": t, **_run(t)} for t in candidates]
@@ -440,34 +451,104 @@ def simulate_campaign_rule(per_doc: list[dict]) -> dict:
     return {"before": {t: _as_row(before[t]) for t in types}, "after": {t: _as_row(after[t]) for t in types}}
 
 
-def simulate_unconfirmed_spacy(per_doc: list[dict]) -> dict:
-    """Measure dropping spaCy's malware/actor entities that no other source
+def drop_unconfirmed_spacy(d: dict) -> dict:
+    """The document without spaCy's malware/actor entities that no other source
     corroborates (the same normalised name under another source), on the bundle
     basis.  spaCy types any capitalised token; its unconfirmed hits are the
     second FP source (org names, hex fragments, code identifiers)."""
+    pred = d["pred"]
+    corroborated: set[str] = set()
+    for p in pred.get("entities", []):
+        if (p.get("source") or "").lower() != "spacy":
+            corroborated.update(metrics.norm_forms([p.get("value", "")]))
+    ents = []
+    for e in d["proj"].get("entities", []):
+        if e.get("type") in FP_TYPES:
+            eforms = metrics.norm_forms(e.get("forms", []))
+            attr = next(
+                (p for p in pred.get("entities", []) if metrics.norm_forms([p.get("value", "")]) & eforms), None
+            )
+            if attr is not None and (attr.get("source") or "").lower() == "spacy" and not (eforms & corroborated):
+                continue  # dropped: unconfirmed spaCy hit
+        ents.append(e)
+    return {"proj": {"entities": ents}, "gold": d["gold"]}
+
+
+def simulate_unconfirmed_spacy(per_doc: list[dict]) -> dict:
+    """Measure `drop_unconfirmed_spacy` on the recorded run, on the bundle basis."""
     types = ("campaign", "malware", "threat_actor")
-
-    def _after(d: dict) -> dict:
-        pred = d["pred"]
-        corroborated: set[str] = set()
-        for p in pred.get("entities", []):
-            if (p.get("source") or "").lower() != "spacy":
-                corroborated.update(metrics.norm_forms([p.get("value", "")]))
-        ents = []
-        for e in d["proj"].get("entities", []):
-            if e.get("type") in FP_TYPES:
-                eforms = metrics.norm_forms(e.get("forms", []))
-                attr = next(
-                    (p for p in pred.get("entities", []) if metrics.norm_forms([p.get("value", "")]) & eforms), None
-                )
-                if attr is not None and (attr.get("source") or "").lower() == "spacy" and not (eforms & corroborated):
-                    continue  # dropped: unconfirmed spaCy hit
-            ents.append(e)
-        return {"proj": {"entities": ents}, "gold": d["gold"]}
-
     before = _layer_counts(per_doc, types)
-    after = _layer_counts([_after(d) for d in per_doc], types)
+    after = _layer_counts([drop_unconfirmed_spacy(d) for d in per_doc], types)
     return {"before": {t: _as_row(before[t]) for t in types}, "after": {t: _as_row(after[t]) for t in types}}
+
+
+# ── AnnoCTR dev : les mêmes corrections, sans réajustement ───────────────────
+
+
+def annoctr_per_doc(docs: list, preds: dict[str, dict]) -> list[dict]:
+    """The same shape as the in-house documents.  These runs stop before Stage 4, so the entities of the
+    run stand for the bundle: one object per (type, normalised value)."""
+    out = []
+    for doc in docs:
+        pred = preds[doc.doc_id]
+        objects = {
+            (e.get("type"), _norm(e.get("value"))): {"type": e.get("type"), "forms": [e.get("value")]}
+            for e in pred.get("entities") or []
+        }
+        gold = [{"type": g.etype, "value": g.label, "aliases": sorted(g.surfaces)} for g in doc.entities.values()]
+        out.append({"doc_id": doc.doc_id, "pred": pred, "proj": {"entities": list(objects.values())},
+                    "gold": {"entities": gold}})
+    return out
+
+
+def check_on_annoctr(per_doc: list[dict], threshold: float = CHOSEN_CYNER_THRESHOLD) -> dict:
+    """Each correction chosen on the in-house reports against no correction, with paired intervals."""
+    def counts(docs: list[dict]) -> list[dict[str, metrics.Counts]]:
+        return [_layer_counts([d], FP_TYPES) for d in docs]
+
+    base = counts(per_doc)
+    out: dict[str, Any] = {"documents": len(per_doc), "threshold": threshold,
+                           "before": {t: _as_row(metrics.micro(c[t] for c in base)) for t in FP_TYPES}}
+    changes = {"cyner_threshold": [apply_cyner_threshold(d, threshold) for d in per_doc],
+               "unconfirmed_spacy": [drop_unconfirmed_spacy(d) for d in per_doc]}
+    for name, docs in changes.items():
+        after = counts(docs)
+        out[name] = {
+            t: {**_as_row(metrics.micro(c[t] for c in after)),
+                "diff": {m: metrics.paired_bootstrap([c[t] for c in base], [c[t] for c in after], metric=m)
+                         for m in ("precision", "recall", "f1")}}
+            for t in FP_TYPES
+        }
+    return out
+
+
+def _annoctr_main(name: str, json_path: str | None) -> int:
+    run_dir = _run_dir(name, ANNOCTR_RUNS)
+    meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    if meta.get("split") != "dev":
+        sys.exit(f"{name}: split {meta.get('split')!r}; only an AnnoCTR dev run is read here")
+    preds = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (run_dir / "docs").glob("*.json")}
+    gold = {d.doc_id: d for d in annoctr.load(splits=("dev",))}
+    if missing := sorted(set(gold) - set(preds)):
+        sys.exit(f"{name}: {len(missing)} dev document(s) without a result: {', '.join(missing)}")
+    if foreign := sorted(set(preds) - set(gold)):
+        sys.exit(f"{name}: {len(foreign)} document(s) outside AnnoCTR dev: {', '.join(foreign)}")
+    result = {"run": name, "split": "dev", "campaign": "not annotated in AnnoCTR",
+              **check_on_annoctr(annoctr_per_doc([gold[d] for d in sorted(gold)], preds))}
+    print(f"# {name}: AnnoCTR dev, {result['documents']} documents\n")
+    print("| Correction | Type | P | R | F1 | FP | Diff. P [IC 95 %] | Diff. R [IC 95 %] | Diff. F1 [IC 95 %] |")
+    print("|---|---|---:|---:|---:|---:|---|---|---|")
+    for change in ("before", "cyner_threshold", "unconfirmed_spacy"):
+        for t in FP_TYPES:
+            row = result[change][t]
+            diffs = [f"{d['observed_diff']:+.4f} [{d['ci95'][0]:+.4f} ; {d['ci95'][1]:+.4f}]"
+                     for d in row.get("diff", {}).values()] or ["—"] * 3
+            print(f"| {change} | {t} | {row['precision']:.4f} | {row['recall']:.4f} | {row['f1']:.4f} | {row['fp']} | "
+                  + " | ".join(diffs) + " |")
+    print("\nCampagnes : non mesurable, AnnoCTR n'annote pas ce type.")
+    if json_path:
+        Path(json_path).write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return 0
 
 
 # ── Commande ─────────────────────────────────────────────────────────────────
@@ -499,17 +580,18 @@ def campaign_contexts(docs: list[str], preds: dict, golds: dict) -> tuple[dict[s
     return ctx_by_doc, unreadable
 
 
-def _run_dir(name: str) -> Path:
-    """The resolved directory of a recorded run.  A name that escapes RUNS
+def _run_dir(name: str, runs: Path | None = None) -> Path:
+    """The resolved directory of a recorded run.  A name that escapes `runs` (RUNS by default)
     (`..`, `.`, a symlink pointing out, ...) is refused — resolve, then
     `is_relative_to`, as `evaluation.__main__._bundle_projection` does for the
-    bundle files — so nothing outside RUNS is ever read."""
+    bundle files — so nothing outside it is ever read."""
     if not re.fullmatch(r"[A-Za-z0-9._-]+", name) or name in (".", ".."):
         sys.exit(f"bad run name: {name!r}")
-    root = RUNS.resolve()
-    run_dir = (RUNS / name).resolve()
+    runs = RUNS if runs is None else runs
+    root = runs.resolve()
+    run_dir = (runs / name).resolve()
     if run_dir == root or not run_dir.is_relative_to(root) or not run_dir.is_dir():
-        sys.exit(f"no run {name!r} under {RUNS}")
+        sys.exit(f"no run {name!r} under {runs}")
     return run_dir
 
 
@@ -544,11 +626,15 @@ def _md_table(rows: list[dict], columns: list[tuple[str, str]]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--run", default=DEFAULT_RUN, help=f"run under data/eval/inhouse-runs/ (default {DEFAULT_RUN})")
+    ap.add_argument("--annoctr-run", default=None, metavar="NAME",
+                    help="check the chosen corrections on an AnnoCTR dev run under data/eval/runs/ instead")
     ap.add_argument("--json", default=None, help="write the full report as JSON to this path")
     ap.add_argument(
         "--no-text", action="store_true", help="do not ingest the sources (the campaign context rule is not measured)"
     )
     args = ap.parse_args(argv)
+    if args.annoctr_run is not None:
+        return _annoctr_main(args.annoctr_run, args.json)
 
     preds, golds, _bundles, projections = _load_run(args.run)
     docs = sorted(d for d in preds if d in golds)
