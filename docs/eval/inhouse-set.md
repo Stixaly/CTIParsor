@@ -60,7 +60,8 @@ Format v2 adds `"format": 2` and an `assertion` on every relation
 external base, absent from the report, with `provenance` and never a report
 quote — see [annotation-guide.md](annotation-guide.md) section 5). A v1 file
 (no `format`) is still accepted; a relation without `assertion` counts as
-`stated`. The **primary relation metric is `relations.covered`** since 2026-12-28: the
+`stated`. The **primary relation metric is `relations.covered`** since 2026-12-28
+(`inhouse-score --from bundle` only): the
 stated relations without the victims (`targets`) and the detection rules, which this set does not annotate
 ([README.md](README.md)). `relations.stated` holds them all, and was the primary metric before. The report
 also publishes `relations.with_enrichment` (predictions vs the whole gold),

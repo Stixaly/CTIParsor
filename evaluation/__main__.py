@@ -1588,6 +1588,9 @@ def cmd_inhouse_compare(args) -> None:
     out: dict = {"source": a["source"], "run_a": a.get("run"), "run_b": b.get("run"),
                  "format": fa,
                  "micro": {}, "micro_common": {},
+                 # what relations.covered does not see (#1022); None for a report made before it
+                 "set_aside": {side: (rep.get("relations_covered") or {}).get("set_aside")
+                               for side, rep in (("a", a), ("b", b))},
                  "micro_comparable": set(pa) == set(pb),
                  "micro_one_side_only": sorted(set(micro_a) ^ set(micro_b)),
                  "per_document": {}, "only_in_a": sorted(set(pa) - set(pb)),

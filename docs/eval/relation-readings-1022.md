@@ -1,7 +1,7 @@
 # Two readings of every relationship of a run
 
 Issue #1022, 2026-12-27. The in-house set counts a relationship as wrong when the annotation does not hold it. This page
-asks a reader of the report instead. No published score and no annotation changes here.
+asks a reader of the report instead. The readings change no score and no annotation; a later section adds a second score.
 
 ## In short
 
@@ -128,7 +128,8 @@ and its runs export no bundle. The absence of an annotation is not turned into a
 ## Victims and detection rules counted apart
 
 `inhouse-score --from bundle` now gives `relations.covered` next to the historical `relations.stated`: the same score
-without `targets` and without the `indicates` of a detection rule. Same archives, same version 3 of the annotation:
+without `targets` and without the `indicates` of a detection rule. Same archives, same version 3 of the annotation, which is not
+yet the reference one: on the reference, this run goes from 0.356 to 0.473 in precision.
 
 | Run | Precision, stated → covered | Recall, stated → covered | F1, stated → covered | Victims set aside | Rules set aside |
 |---|---:|---:|---:|---:|---:|

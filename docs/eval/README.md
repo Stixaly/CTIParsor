@@ -140,13 +140,14 @@ AND per STIX type of the triple (how a macro average counts an empty document:
 [below](#macro-averages)); the report is format `inhouse-score/3` when
 both exist.
 
-From a bundle, it also publishes `relations.covered`, the **primary** metric since
+With `--from bundle`, it also publishes `relations.covered`, the **primary** metric since
 2026-12-28 (#1022): the stated relations without the two kinds the annotation does
 not cover, `targets` (the victims) and the `indicates` of a detection rule (YARA,
 Sigma…). `relations_covered.set_aside` counts them: how many the run found, and how
-many are annotated. They are neither right nor wrong, so **always give this count next to
+many victims are annotated (a rule has no name in the annotation, so its count is always 0). They are neither right nor wrong, so **always give this count next to
 the score**: a change that adds hundreds of wrong victims does not move
 `relations.covered`. `relations.stated` stays published to compare with older pages.
+`inhouse-compare` prints `set_aside` for both runs; a report made before this change has none, so score its run again.
 
 About the comparison: `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
 `/2`), refuses `/2` vs `/3` with exit 2. By default it still refuses two

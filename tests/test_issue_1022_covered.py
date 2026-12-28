@@ -74,7 +74,14 @@ def test_the_report_and_the_comparison_publish_both(tmp_path, monkeypatch, capsy
     assert report["micro"]["relations.stated"]["fp"] == 3 and report["micro"]["relations.covered"]["fp"] == 1
     assert report["relations_covered"]["set_aside"]["victim"] == {"found": 2, "annotated": 1}
 
+    old = tmp_path / "old.json"
+    old.write_text(json.dumps({**report, "relations_covered": None, "micro": {
+        k: v for k, v in report["micro"].items() if k != "relations.covered"}}), encoding="utf-8")
+    cli.cmd_inhouse_compare(argparse.Namespace(a=str(old), b=str(old), allow_gold_change=False))
+    assert json.loads(capsys.readouterr().out)["set_aside"] == {"a": None, "b": None}
+
     files = [str(tmp_path / "inhouse-runs" / run / "score-bundle.json") for run in ("a", "b")]
     cli.cmd_inhouse_compare(argparse.Namespace(a=files[0], b=files[1], allow_gold_change=False))
     out = json.loads(capsys.readouterr().out)
+    assert out["set_aside"]["a"] == out["set_aside"]["b"] == report["relations_covered"]["set_aside"]
     assert out["micro"]["relations.covered"]["f1"]["delta"] == 0 and "relations.covered" in out["per_document"]["d1"]
