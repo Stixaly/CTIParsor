@@ -8,7 +8,7 @@ PostgreSQL schema (`temp_db`).
 import json
 
 from pipeline import decisions
-from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted, RelationshipReview
+from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted, RelationshipReview, TTPExtracted
 from pipeline.stage3f_ttp_select import TtpReview
 
 _TEXT = ("APT29 used WellMess. APT29 also ran ZeroLoader. "
@@ -304,3 +304,18 @@ def test_a_click_over_a_group_accepts_no_held_row_but_may_reject_it(temp_db, tem
 
     temp_db_client.post(f"/api/jobs/{job}/relationships/bulk", json={"ids": [held_rel], "action": "reject"})
     assert _held_rel(temp_db, job)["accepted"] == 0
+
+
+def test_a_held_technique_without_an_id_is_stored_once_and_without_one(temp_db):
+    from api import worker
+    job = _job(temp_db)
+    result = LLMEnrichmentResult(
+        ttps=[TTPExtracted(technique_name="Zqxv plmk")],
+        ttp_review=[TtpReview(attack_id="", name="Zqxv wkjh", reason="verification call failed"),
+                    TtpReview(attack_id="", name="zqxv plmk", reason="verification call failed")])
+    worker._save_entities(job, [], result, _TEXT)
+    rows = temp_db.get_conn().execute(
+        "SELECT value, mitre_id, held_reason FROM entities WHERE job_id=? AND entity_type='ttp' ORDER BY value",
+        (job,)).fetchall()
+    assert [tuple(dict(r).values()) for r in rows] == [
+        ("Zqxv plmk", None, None), ("Zqxv wkjh", None, "verification call failed")]

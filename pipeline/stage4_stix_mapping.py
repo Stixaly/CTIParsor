@@ -592,7 +592,7 @@ def _technique_identity(value: str, mitre_id: str | None) -> tuple[str, str | No
     holds under that id ("PowerShell" became "T1059.001", ADR-0066).  An id
     the release does not hold keeps the value as its name.
     """
-    mid = (mitre_id or "").strip() or None
+    mid = attack_ids.reference_id(mitre_id)
     # isascii first: re2 raises on a lone surrogate, and an id is ASCII anyway.
     if not (value.isascii() and _BARE_TECHNIQUE_ID.fullmatch(value.strip())):
         return value, mid, False
@@ -601,6 +601,11 @@ def _technique_identity(value: str, mitre_id: str | None) -> tuple[str, str | No
     if not name or name == value:
         return value, mid, False
     return name, mid, True
+
+
+def _refused_id(mitre_id: str | None) -> str | None:
+    """An id left out because it is not written as an ATT&CK or CAPEC id, for the ledger."""
+    return mitre_id if (mitre_id or "").strip() and attack_ids.reference_id(mitre_id) is None else None
 
 
 def _attack_pattern_kwargs(name: str, mitre_id: str | None, external_refs: list, *,
@@ -1377,8 +1382,8 @@ def build_stix_bundle(
     for ttp in llm_result.ttps:
         external_refs = []
         # The same technique named once with its id and once without is one object (#1684).
-        ttp_mitre_id = ttp.mitre_id if (ttp.mitre_id or "").strip() else _ids_by_name.get(
-            ttp.technique_name.strip().lower())
+        ttp_mitre_id = attack_ids.reference_id(ttp.mitre_id if (ttp.mitre_id or "").strip() else _ids_by_name.get(
+            ttp.technique_name.strip().lower()))
         if ttp_mitre_id:
             # stripped: attack_pattern_id() below normalises the same way, so a
             # padded id ("T1566.001 ") is the same technique — its external_id
@@ -1441,7 +1446,7 @@ def build_stix_bundle(
         if ttp_mitre_id:
             name_to_stix.add(ttp_mitre_id.lower(), obj)
         led.entity(ttp.technique_name, EntityType.TTP.value, "emitted", obj=obj,
-                   mitre_id=ttp_mitre_id)
+                   mitre_id=ttp_mitre_id, malformed_id=_refused_id(ttp.mitre_id))
         led.object(obj, "entity", no_tactic=no_tactic_reason(ttp_mitre_id))
 
     # Manually annotated technique / tactic / procedure / ttp entities → AttackPattern SDOs.
@@ -1535,7 +1540,7 @@ def build_stix_bundle(
             led.entity(entity.value, entity.entity_type.value, "emitted", obj=obj,
                        reason=("attack_id_revoked" if revoked is not None else
                                "attack_id_named" if renamed else None),
-                       mitre_id=mitre_id, **rename_info)
+                       mitre_id=mitre_id, malformed_id=_refused_id(entity.mitre_id), **rename_info)
             led.object(obj, "entity", no_tactic=no_tactic_reason(mitre_id))
 
     for entity in raw_entities:

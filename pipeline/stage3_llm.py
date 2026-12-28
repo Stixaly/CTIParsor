@@ -45,6 +45,7 @@ from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_
 from pipeline.coref import resolve as resolve_coref
 from pipeline.env_flags import env_bool, env_bounded_int, env_int
 from pipeline.llm_parse import (
+    DATA_RULE,
     SPOTLIGHT_RULE,
     JsonScan,
     ScanExhausted,
@@ -57,6 +58,7 @@ from pipeline.llm_parse import (
     model_response_schema,
     parse_numbered_claims,
     provider_json_constraint,
+    quoted_name,
     response_schema_ctx,
     strip_reasoning,
 )
@@ -1660,7 +1662,7 @@ def provider_missing(provider: str | None = None) -> list[str]:
 def prompt_fingerprint() -> str:
     """Short hash of the Stage 3 extraction prompts — changes whenever their wording does."""
     import hashlib
-    digest = hashlib.sha256("\x00".join((_SYSTEM_PROMPT, _USER_PROMPT_TEMPLATE, SPOTLIGHT_RULE))
+    digest = hashlib.sha256("\x00".join((_SYSTEM_PROMPT, _USER_PROMPT_TEMPLATE, SPOTLIGHT_RULE, DATA_RULE))
                             .encode("utf-8"))
     return digest.hexdigest()[:16]
 
@@ -1681,7 +1683,7 @@ def all_prompts_fingerprint() -> str:
              stage3f_ttp_verify._VERIFY_SYSTEM, stage3f_ttp_verify._VERIFY_USER_TEMPLATE,
              stage3f_ttp_select._SELECT_SYSTEM, stage3f_ttp_select._SELECT_USER_TEMPLATE,
              _TYPE_VERIFY_SYSTEM, _TYPE_VERIFY_USER_TEMPLATE,
-             SPOTLIGHT_RULE,
+             SPOTLIGHT_RULE, DATA_RULE,
              _coref._COREF_SYSTEM, _coref._COREF_USER_TEMPLATE, stage3d_verify._REFERENCES_NOTE]
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
@@ -3571,8 +3573,8 @@ def classify_relationship_pairs(
         lines = []
         for n, p in enumerate(group, 1):
             verbs = ", ".join([*p.verbs, PAIR_NONE])
-            lines.append(f'{n}. "{p.source_value}" [{p.source_type}] / '
-                         f'"{p.target_value}" [{p.target_type}] — allowed verbs: {verbs}')
+            lines.append(f'{n}. "{quoted_name(p.source_value)}" [{p.source_type}] / '
+                         f'"{quoted_name(p.target_value)}" [{p.target_type}] — allowed verbs: {verbs}')
         # Past the ceiling the TEXT is cut, never the pair list and answer
         # format after it: without them the questions cannot be answered.
         prompt, spotlight = fit_report(_PAIR_USER_TEMPLATE, text, max_chars,
@@ -3857,7 +3859,7 @@ def _merge_results(
     review_map: dict[str, TtpReview] = {}
     for r in results:
         for rv in r.ttp_review:
-            review_map.setdefault(rv.attack_id.upper(), rv)
+            review_map.setdefault(rv.attack_id.upper() or rv.name.lower(), rv)   # some have no id
     # Undecided relationships (ADR-0082), the same way: once per claim, and
     # only while no chunk (nor the document pass) verified it, with as much certainty.
     rel_review_map: dict[tuple, RelationshipReview] = {}
@@ -3915,6 +3917,8 @@ def _merge_results(
     )
 
     selected_ids = {(t.mitre_id or "").upper() for t in normalized_ttps}
+    selected_names = {t.technique_name.lower() for t in normalized_ttps}
+    selected_without_id = {t.technique_name.lower() for t in normalized_ttps if not t.mitre_id}
 
     # Campaigns (#977): grouped by NORMALISED name across chunks — no vote, a
     # report describing two operations keeps both.  One entry per distinct name,
@@ -3982,6 +3986,9 @@ def _merge_results(
         campaigns=campaigns,
         campaign_name=campaign_name,
         course_of_action=_dedup_names(all_coas),
-        ttp_review=[rv for key, rv in review_map.items() if key not in selected_ids],
+        # Where one side has no id, the name says that they are the same technique.
+        ttp_review=[rv for rv in review_map.values()
+                    if (rv.attack_id.upper() not in selected_ids and rv.name.lower() not in selected_without_id
+                        if rv.attack_id else rv.name.lower() not in selected_names)],
         rel_review=list(rel_review_map.values()),
     )

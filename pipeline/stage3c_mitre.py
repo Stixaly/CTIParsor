@@ -24,6 +24,7 @@ import functools
 from api.logging_config import get_logger
 from models.schemas import EvidenceLabel
 from pipeline.aliases import _DOMAIN_RANK
+from pipeline.attack_ids import reference_id
 from pipeline.regex_safety import compile_pattern
 from pipeline.stage3_llm import TTPExtracted
 
@@ -258,6 +259,11 @@ def normalize_ttps(
         if not canon_name.strip():
             logger.debug(f"[Stage 3c] TTP discarded, id unknown and no name: {ttp.mitre_id!r}")
             continue
+        # The id goes into a link and an external reference: one that is not written as
+        # an ATT&CK or CAPEC id is not one, and the technique keeps its name only.
+        if canon_id and reference_id(canon_id) is None:
+            logger.warning("[Stage 3c] id not written as an ATT&CK or CAPEC id, dropped for one technique")
+            canon_id = None
         dedup_key = canon_id.lower() if canon_id else canon_name.lower()
 
         # Prefer the LLM's own quote; fall back to the corroborating semantic

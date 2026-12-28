@@ -41,7 +41,7 @@ from typing import Callable
 from api.logging_config import get_logger
 from pipeline.env_flags import env_bool, env_bounded_int
 from pipeline.evidence_span import stated_in, words
-from pipeline.llm_parse import fit_report, parse_numbered_claims
+from pipeline.llm_parse import fit_report, parse_numbered_claims, quoted_name
 
 logger = get_logger(__name__)
 
@@ -106,13 +106,15 @@ Return a JSON array — one object per claim:
 # Public API
 # ---------------------------------------------------------------------------
 
-def _verdict(v: dict) -> bool:
-    """The claim's verdict, defaulting to True (safe fallback).
+def _verdict(v: dict) -> bool | None:
+    """The claim's verdict, None when the answer gives none.
 
     A textual "false" is a negative verdict, not a truthy string -- the
     relationship verifier (stage3d) already normalizes this; do the same here.
     """
-    value = v.get("verified", True)
+    value = v.get("verified")
+    if value is None:
+        return None
     if isinstance(value, bool):
         return value
     if isinstance(value, str):
@@ -155,8 +157,10 @@ def verify_ttps(
         description (filled with the supporting quote when the description was
         empty).
 
-    Falls back to returning the original result unchanged when verification is
-    disabled, there is nothing to verify, or the LLM response cannot be parsed.
+    Returns the original result unchanged when verification is disabled or there is
+    nothing to verify.  A technique the checker gave no single verdict on (failed
+    call, unreadable answer, no line or two lines for it) goes to `ttp_review`, for
+    a person to decide, as Stage 3d does with a relationship (ADR-0082).
     """
     if not (_VERIFY_ENABLED if enabled is None else enabled):
         return result
@@ -188,37 +192,49 @@ def verify_ttps(
     for i, t in enumerate(to_verify):
         tactics = tactics_for(t.mitre_id)
         tactic_hint = f" [tactic: {', '.join(tactics)}]" if tactics else ""
-        ident = f" ({t.mitre_id})" if t.mitre_id else ""
-        claims_lines.append(f'{i + 1}. "{t.technique_name}"{ident}{tactic_hint}')
+        ident = f" ({quoted_name(t.mitre_id)})" if t.mitre_id else ""
+        claims_lines.append(f'{i + 1}. "{quoted_name(t.technique_name)}"{ident}{tactic_hint}')
     claims_str = "\n".join(claims_lines)
 
     prompt, spotlight = fit_report(_VERIFY_USER_TEMPLATE, text, max_prompt_chars, claims=claims_str)
 
     from pipeline import llm_stats
+    from pipeline.attack_ids import reference_id
+    from pipeline.stage3f_ttp_select import TtpReview
+
+    def review(t, reason: str) -> TtpReview:
+        return TtpReview(attack_id=reference_id(t.mitre_id) or "", name=t.technique_name, reason=reason)
+
+    def hold_all(reason: str):
+        llm_stats.bump("ttp_verification_held", len(to_verify))
+        return result.model_copy(update={
+            "ttps": trusted, "ttp_review": [*result.ttp_review, *(review(t, reason) for t in to_verify)]})
 
     raw = llm_fn(f"{_VERIFY_SYSTEM}\n\n{spotlight}", prompt)
     if not raw:
-        logger.warning("TTP verification LLM call failed — keeping all TTPs")
+        logger.warning("TTP verification LLM call failed — %d techniques held for review", len(to_verify))
         llm_stats.bump("ttp_verification_failed")
-        return result
+        return hold_all("verification call failed")
 
     conflicts: set[int] = set()
     verifications = parse_numbered_claims(raw, len(to_verify), conflicts=conflicts)
     if verifications is None:
-        logger.warning("Could not parse TTP verification response — keeping all TTPs")
+        logger.warning("Could not parse TTP verification response — %d techniques held for review", len(to_verify))
         llm_stats.bump("ttp_verification_unparsed")
-        return result
+        return hold_all("verification answer unparseable")
     llm_stats.bump("ttp_verification_ok")
 
     text_words = words(text)
     kept_verified: list = []
+    held: list[TtpReview] = []
     removed = 0
     for i, t in enumerate(to_verify):
         v = verifications.get(i + 1)
         # No entry for this claim, or more than one, as when a format example or a
-        # "correction" also numbers it (#1242) → default to keeping it (safe fallback).
-        if v is None or i + 1 in conflicts:
-            kept_verified.append(t)
+        # "correction" also numbers it (#1242) → nobody decided: a person does.
+        if v is None or i + 1 in conflicts or _verdict(v) is None:
+            held.append(review(t, "verification answer conflicting on this technique" if i + 1 in conflicts
+                               else "verification answer silent on this technique"))
             continue
         if not _verdict(v):
             removed += 1
@@ -234,15 +250,17 @@ def verify_ttps(
             t = t.model_copy(update={"description": quote[:500]})
         kept_verified.append(t)
 
-    if removed:
+    if held:
+        llm_stats.bump("ttp_verification_held", len(held))
+    if removed or held:
         logger.info(
-            f"TTP verification: removed {removed}/{len(to_verify)} "
-            f"unsupported TTPs ({len(trusted)} corroborated kept)"
+            f"TTP verification: removed {removed}/{len(to_verify)} unsupported TTPs, "
+            f"held {len(held)} for review ({len(trusted)} corroborated kept)"
         )
     else:
         logger.info(f"All {len(to_verify)} single-signal TTPs verified")
 
-    return result.model_copy(update={"ttps": trusted + kept_verified})
+    return result.model_copy(update={"ttps": trusted + kept_verified, "ttp_review": [*result.ttp_review, *held]})
 
 
 # ---------------------------------------------------------------------------
