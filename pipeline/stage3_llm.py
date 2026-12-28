@@ -913,8 +913,12 @@ _ASSERTION_RULE = """- Every relationship also carries an "assertion" object —
                 "hypothetical" "may", "might", "could", "possibly"
                 modality_word = the exact word of the text that carries the
                 modality (e.g. "may"); it MUST appear in evidence_text.
-    epoch     = "current" (default) or "past" — "in 2019, X used Y" is past
-                (the date itself still goes in "times").
+    epoch     = "current" (default) or "past".  "past" ONLY when the text
+                says the relationship was over before the activity it reports:
+                an earlier campaign, a former member, a tool since replaced
+                ("previously used X", "in 2019, ..."; the date itself still
+                goes in "times").  A verb in the past tense ("the group used
+                X"), or the date of the activity itself, is "current".
     source    = "report" (default) the report itself says it
                 "named_third_party" — "Vendor Z attributes Y to X",
                 "according to Mandiant, ..."; source_name = the named party.

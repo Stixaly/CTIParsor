@@ -516,6 +516,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship is marked x_assertion_epoch=past only when its quote holds a year or a word such as "
      "'previously'; a verb in the past tense alone gives current (#954)",
      "extraction"),
+    ("04f42e4c", "2026-12-28",
+     "The model marks a relationship as past only when the report says it was over before the activity described; a "
+     "verb in the past tense is current (#954)",
+     "extraction"),
 )
 
 

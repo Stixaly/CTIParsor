@@ -133,12 +133,23 @@ python -m evaluation agreement <gold_a.json> <gold_b.json>   # per-layer F1 + th
 ```
 
 `inhouse-score` publishes the relations twice (gold format v2, issue #933):
-`relations.stated` against the stated relations — the **primary** metric —
+`relations.stated` against the stated relations — the historical metric —
 and `relations.with_enrichment` against the whole gold (enrichments included),
 each with tp/fp/fn and precision/recall/f1 in micro AND macro, per document
 AND per STIX type of the triple (how a macro average counts an empty document:
 [below](#macro-averages)); the report is format `inhouse-score/3` when
-both exist. `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
+both exist.
+
+With `--from bundle`, it also publishes `relations.covered`, the **primary** metric since
+2026-12-28 (#1022): the stated relations without the two kinds the annotation does
+not cover, `targets` (the victims) and the `indicates` of a detection rule (YARA,
+Sigma…). `relations_covered.set_aside` counts them: how many the run found, and how
+many victims are annotated (a rule has no name in the annotation, so its count is always 0). They are neither right nor wrong, so **always give this count next to
+the score**: a change that adds hundreds of wrong victims does not move
+`relations.covered`. `relations.stated` stays published to compare with older pages.
+`inhouse-compare` prints `set_aside` for both runs; a report made before this change has none, so score its run again.
+
+About the comparison: `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
 `/2`), refuses `/2` vs `/3` with exit 2. By default it still refuses two
 reports whose gold hashes differ (exit 2); `--allow-gold-change` compares them
 anyway and publishes the change: `gold_changed`, `documents_added` /
@@ -432,7 +443,7 @@ Measurement pages that the sections above do not link:
 - [coref-pairs-951.md](coref-pairs-951.md) — are "the group" and "ce groupe" resolved to the right name, and what a perfect resolution would bring: 18 more relationships kept out of 68, the one in place brings none (#951)
 - [opencti-ranges-claims-2026-12-27.md](opencti-ranges-claims-2026-12-27.md) — IP ranges, claims and denied links imported into a test OpenCTI and read back
 - [assertion-status-readback-2026-12.md](assertion-status-readback-2026-12.md) — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)
-- [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source (#954)
+- [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source; with "past" defined in the prompts, the verification marks none of 124 current claims as past (#954)
 - [annotation-agreement-2026-12.md](annotation-agreement-2026-12.md) — two annotations of three in-house reports compared, a provisional `human/ai` pair: F1 0.933 on IoCs, 0.639 on relationships, and the rulings that came out of it (2026-12-27, #933).
 - [selection-cut-off-2026-10.md](selection-cut-off-2026-10.md) — Stage 3f selection answers cut off at `LLM_MAX_OUTPUT_TOKENS` on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).
 - [ttp-barrier-bench-2026-12-27.md](ttp-barrier-bench-2026-12-27.md) — what Stage 3f keeps and refuses, on true and false techniques of the same passages, by kind of error (#960).

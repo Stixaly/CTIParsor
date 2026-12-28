@@ -109,8 +109,9 @@ entry per real-world thing, not per mention.
   between two merely co-cited entities counts as a false positive.
 * Every relation carries an **`assertion`** (gold format v2, mandatory):
   * `assertion: "stated"` — the report states the relation, with the `quote`
-    that shows it. The primary relation score (`relations.stated`) holds the
-    pipeline to exactly these.
+    that shows it. `relations.stated` holds the
+    pipeline to exactly these. `relations.covered` leaves out `targets` and the
+    detection rules.
   * `assertion: "enrichment"` — the relation is verifiable in an external
     base (ATT&CK, a public database) but is ABSENT from the report. It must
     carry a `provenance`: `{"source": ..., "version": ..., "ref_id": ...}`
@@ -133,6 +134,16 @@ technique or relationship is **mentioned but not asserted**:
 Format: `{"kind": "technique", "id": "T1547", "quote": "...", "why": "negated"}`
 or `{"kind": "relation", "triple": ["APT29", "uses", "Mimikatz"], ...}`.
 The score counts how many of them the pipeline wrongly outputs.
+
+On a relation marked `negated`, a second field, `kind_detail`, says what the sentence does:
+
+* `explicit_denial` — the report says that the link does not exist: "Orion did not use Nacre".
+* `inconclusive` — the report looks at the link and leaves it open: "the evidence is not enough to attribute it to Orion".
+* no field — the relation has not been ruled on, or the report does not speak of the link.
+
+A person sets it after reading the sentence. `why: negated` never becomes a denial by itself, and the field changes no
+verdict: it says how to read one ([negative-relations-1407.md](negative-relations-1407.md)). A technique has none, because
+a STIX technique carries no polarity.
 
 ## 7. Agreement
 
