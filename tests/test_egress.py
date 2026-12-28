@@ -28,7 +28,9 @@ def _clean_env(monkeypatch):
         monkeypatch.delenv(var, raising=False)
     egress._WARNED.clear()
     # Every name resolves to a private address: the rules below are about the names themselves.
-    monkeypatch.setattr(egress.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.0.0.7", 0))])
+    # Only the module's own lookup is replaced: a client that opens a connection still fails at once.
+    monkeypatch.setattr(egress, "socket", SimpleNamespace(
+        SOCK_STREAM=1, getaddrinfo=lambda *a, **k: [(2, 1, 6, "", ("10.0.0.7", 0))]))
     egress._RESOLVED.clear()
 
 
@@ -95,7 +97,7 @@ def test_llm_local_hosts_replaces_the_default_list(monkeypatch):
 def test_no_dns_lookup_a_name_outside_the_list_is_external(monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("a lookup was made")
-    monkeypatch.setattr("socket.getaddrinfo", refuse)
+    monkeypatch.setattr(egress.socket, "getaddrinfo", refuse)
     monkeypatch.setenv("VLLM_BASE_URL", "http://intranet-gpu:8000")
     assert not egress.decide("AMBER", "vllm").allowed
 
