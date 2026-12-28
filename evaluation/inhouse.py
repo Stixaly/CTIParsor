@@ -468,6 +468,27 @@ def _relation_block(pred: set, gold: set) -> dict:
     return {"strict": s["strict"], "undirected_untyped": s["undirected_untyped"], "by_type": by_type}
 
 
+#: The relationships the annotation does not cover, counted apart (#1022, the maintainer's choice of 2026-12-28).
+VICTIM, DETECTION_RULE = "victim", "detection_rule"
+
+
+def _covered_block(pred: set, gold: set, rule_ids: set[str]) -> dict:
+    """The strict score of the stated relations without the two kinds the annotation does not cover: `targets`, and the
+    `indicates` of a detection rule (YARA, Sigma...).  An indicator has no name in the projection when its pattern holds
+    no value, so the end of a rule is its id.  Both sides lose `targets`.  `set_aside` says what left, and is no score:
+    a relationship found there is neither right nor wrong."""
+    def kind(t: tuple[str, str, str]) -> str | None:
+        if t[1].strip().lower() == "targets":
+            return VICTIM
+        return DETECTION_RULE if t[0] in rule_ids else None
+
+    apart = {k: {"found": len({metrics.norm_triple(t) for t in pred if kind(t) == k}),
+                 "annotated": len({metrics.norm_triple(t) for t in gold if kind(t) == k})}
+             for k in (VICTIM, DETECTION_RULE)}
+    kept = _relation_block({t for t in pred if kind(t) is None}, {t for t in gold if kind(t) is None})
+    return {"strict": kept["strict"], "set_aside": apart}
+
+
 def stated_relations(g: dict) -> list[dict]:
     """The stated relations of a gold: in v2 the enrichments are excluded
     (they are scored only in with_enrichment); in v1 every relation counts."""
@@ -815,6 +836,8 @@ def score_bundle(doc: InhouseDoc, projection: dict, canonical) -> dict:
         gold_all = {(gold_end(r["source"]), r["type"], gold_end(r["target"])) for r in g.get("relations", [])}
         out["relations"] = {"stated": _relation_block(pred_r, gold_stated),
                             "with_enrichment": _relation_block(pred_r, gold_all)}
+        out["relations_covered"] = _covered_block(pred_r, gold_stated, {
+            u["id"] for u in projection["unsupported_patterns"] if u["pattern_type"] != "stix"})
         out["relations_polarity"] = _relations_polarity_block(
             pred_r, assertions_by_triple, gold_stated, gold_all, out["relations"]
         )

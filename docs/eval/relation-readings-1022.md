@@ -116,14 +116,33 @@ are nearly gone. What is left is mostly not an error of the extraction.
 
 ## What follows
 
-1. The precision of relationships has to be read next to this page until the annotation covers victims and detection
-   rules, or the scorer leaves these kinds out. That choice belongs to the maintainer (#933).
+1. The maintainer chose on 2026-12-28 to count victims and detection rules apart. The section below gives the two
+   scores.
 2. The next gain on the extraction is the type of the entities, before any filter on relationships.
 3. A new filter must be judged on readings, not only on the annotation: on the annotation alone, dropping the 34
    detection rules looks free, and it loses 28 right links.
 
 **AnnoCTR.** The same taxonomy cannot be applied there: its annotation marks entities and techniques, not relationships,
 and its runs export no bundle. The absence of an annotation is not turned into a false positive.
+
+## Victims and detection rules counted apart
+
+`inhouse-score --from bundle` now gives `relations.covered` next to the historical `relations.stated`: the same score
+without `targets` and without the `indicates` of a detection rule. Same archives, same version 3 of the annotation:
+
+| Run | Precision, stated → covered | Recall, stated → covered | F1, stated → covered | Victims set aside | Rules set aside |
+|---|---:|---:|---:|---:|---:|
+| Qualified configuration of 1.0 (`qualified-vllm-inhouse-2`) | 0.060 → 0.163 | 0.386 → 0.387 | 0.103 → 0.229 | 1,414 | 3 |
+| Candidate 1.1.0 | 0.229 → 0.256 | 0.429 → 0.430 | 0.298 → 0.321 | 36 | 34 |
+| `main` of 2026-12-24 | 0.394 → 0.535 | 0.357 → 0.358 | 0.374 → 0.429 | 48 | 34 |
+| This run | 0.358 → 0.477 | 0.359 → 0.360 | 0.359 → 0.411 | 52 | 34 |
+
+- **The higher figures are not an improvement of the extraction.** Nothing is extracted differently.
+- **The number set aside has to be read with the score.** The first line shows why: 1,414 victims in eight reports is a
+  flood, and `relations.covered` alone does not show it. For the fourth run, a reader finds 35 of the 52 victims right, and
+  28 of the 34 rules.
+- The annotation holds one `targets`. It leaves the covered score too, on both sides.
+- The 12 links from a group to a technique stay in both scores.
 
 ## Limits
 
