@@ -67,6 +67,14 @@ def test_the_workflows_pycti_version_matches_the_pinned_platform():
     assert f"pycti=={tag}" in lock
 
 
+def test_the_worker_runs_at_the_platforms_version():
+    compose = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))
+    images = [s["image"] for s in compose["services"].values() if s["image"].startswith("opencti/")]
+    tags = dict(image.split("@", 1)[0].split(":", 1) for image in images)
+    assert set(tags) == {"opencti/platform", "opencti/worker"}
+    assert tags["opencti/platform"] == tags["opencti/worker"]
+
+
 # --- the workflow ------------------------------------------------------------
 
 

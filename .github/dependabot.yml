@@ -64,10 +64,16 @@ updates:
   # The throwaway OpenCTI test stack (#937): its images are pinned by digest
   # (name:tag@sha256:...), and Dependabot proposes the new tag and digest as a
   # PR.  This directory needs its own entry: Dependabot does not recurse.
+  # The platform and its worker come in one PR: they run at the same version.
+  # That PR fails a test until pycti moves with them (docs/releasing.md,
+  # "OpenCTI qualification").
   - package-ecosystem: docker-compose
     directory: /docker/opencti-test
     schedule:
       interval: weekly
+    groups:
+      opencti:
+        patterns: ["opencti/*"]
 
   # The throwaway identity provider of the OIDC qualification (#1461), pinned the
   # same way.  After such a PR, run the OIDC sign-in journey (TESTING.md): it is
@@ -77,10 +83,16 @@ updates:
     schedule:
       interval: weekly
 
+  # Not TypeScript 6.1 or later: typescript-eslint 8.77 refuses it (peer range
+  # `<6.1.0`), so `npm ci` fails.  Remove the entry when typescript-eslint
+  # accepts a newer one.
   - package-ecosystem: npm
     directory: /frontend
     schedule:
       interval: weekly
+    ignore:
+      - dependency-name: typescript
+        versions: [">=6.1.0"]
     groups:
       frontend-minor-and-patch:
         update-types: ["minor", "patch"]

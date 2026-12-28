@@ -261,12 +261,14 @@ def _norm_text(value: Any) -> str:
 
 
 def _same_instant(sent: Any, read: Any) -> bool:
-    """Whether two timestamps are the same instant: OpenCTI writes `.000Z` where the bundle writes `Z`."""
+    """Whether two timestamps are the same instant to the millisecond, the precision OpenCTI keeps: it writes
+    `.000Z` where the bundle writes `Z`, and cuts the bundle's microseconds."""
     def parse(value: Any) -> datetime | None:
         if not isinstance(value, str):
             return None
         try:
-            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+            when = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return when.replace(microsecond=when.microsecond // 1000 * 1000)
         except ValueError:
             return None
     got = parse(sent)
@@ -358,10 +360,22 @@ def bundle_checks(step: str, label: str, bundle: dict[str, Any], imported: list[
         n = resolved[o["id"]]
         if n is None:
             continue
-        want_marks = {_std(platform, resolved, m) or m
-                      for c in copies[n["standard_id"]] for m in c.get("object_marking_refs") or []}
+        # An object sent with less confidence than the stored one changes nothing there, its markings
+        # included: those may be absent. Only after a surer copy, so the copy that created the object
+        # always counts, whatever confidence OpenCTI gives it afterwards.
+        stored = n["stix"].get("confidence")
+        want_marks: set[str] = set()
+        optional: set[str] = set()
+        earlier: list[Any] = []                  # the confidence of the copies already imported, in order
+        for c in copies[n["standard_id"]]:
+            sent = c.get("confidence")
+            weaker = (sent is not None and stored is not None and sent < stored
+                      and any(e is None or e > sent for e in earlier))
+            earlier.append(sent)
+            (optional if weaker else want_marks).update(
+                _std(platform, resolved, m) or m for m in c.get("object_marking_refs") or [])
         got_marks = set(n["stix"].get("object_marking_refs") or [])
-        if want_marks != got_marks:
+        if not want_marks <= got_marks <= want_marks | optional:
             wrong_marks[o["id"]] = {"bundles": sorted(want_marks), "opencti": sorted(got_marks)}
     out.append(check(step, f"{label}: each object's markings (TLP, PAP) as the bundles set them",
                      f"{len(marked)} as set", f"{len(marked) - len(wrong_marks)} as set",
