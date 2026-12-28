@@ -55,7 +55,9 @@ def test_what_the_model_leaves_out_between_two_groups_is_kept_open(lang):
 
 
 @pytest.mark.parametrize("words", ["il est possible", "il s'agit", "il y a", "il n'y a", "il ne faut", "il se peut",
-                                   "il est à noter", "IL", "file", "le groupement", "bank.co.il", "les opérateurs"])
+                                   "il est à noter", "il est peu probable", "il n'est pas possible",
+                                   "il a été signalé que", "IL", "file", "le groupement", "bank.co.il",
+                                   "les opérateurs"])
 def test_a_french_word_that_stands_for_nothing_is_no_reference(words):
     from pipeline.coref import resolve_local
     entity = RawEntity(value="Alder Wolf", entity_type=EntityType.THREAT_ACTOR)
@@ -63,12 +65,43 @@ def test_a_french_word_that_stands_for_nothing_is_no_reference(words):
     assert not found.notes and not found.ambiguous
 
 
-@pytest.mark.parametrize("words", ["Le groupe Birch Fox", "The group Birch Fox", "Le groupe « Birch Fox »"])
+@pytest.mark.parametrize("words", ["Le groupe Birch Fox", "The group Birch Fox", "Le groupe « Birch Fox »",
+                                   "Le groupe\nBirch Fox", "The group\nBirch Fox", "The group ‘Birch Fox’",
+                                   "The group\u202fBirch Fox", "The group menuPass", "The group Cedar Lynx"])
 def test_a_noun_followed_by_its_name_refers_to_nothing_before(words):
     from pipeline.coref import resolve_local
-    entities = [RawEntity(value=v, entity_type=EntityType.THREAT_ACTOR) for v in ("Alder Wolf", "Birch Fox")]
+    names = ("Alder Wolf", "Birch Fox", "menuPass")
+    entities = [RawEntity(value=v, entity_type=EntityType.THREAT_ACTOR) for v in names]
     found = resolve_local(f"Alder Wolf hit a bank. {words} hit a port.", entities)
     assert not found.notes and not found.ambiguous
+
+
+@pytest.mark.parametrize("words", ["The group PowerShell script ran", "The Group Returns", "THE GROUP USED IT",
+                                   "The group\nUsed a port", "Il est à l'origine de l'attaque",
+                                   "It is a loader that runs", "It is believed to be old"])
+def test_a_true_reference_is_not_taken_for_a_name_or_an_empty_word(words):
+    from pipeline.coref import resolve_local
+    entities = [RawEntity(value="Alder Wolf", entity_type=EntityType.THREAT_ACTOR),
+                RawEntity(value="PowerShell", entity_type=EntityType.TOOL)]
+    found = resolve_local(f"Alder Wolf hit a bank. {words}.", entities)
+    assert found.notes and found.notes[0].resolves_to == "Alder Wolf"
+
+
+@pytest.mark.parametrize("sentence, held", [
+    ("The group hit banks in Ruritania.", True), ("It hit banks in Ruritania.", True),
+    ("It is reported that banks in Ruritania were hit.", False),
+    ("Police said that banks in Ruritania were hit.", False),
+    ("Il a été signalé que des banques de Ruritania ont été visées.", False)])
+def test_an_empty_word_holds_no_relationship_read_with_the_local_rules(sentence, held):
+    from models.schemas import EvidenceLabel
+    from pipeline.coref import resolve_local
+    from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted, _attach_coref
+    text = f"Alder Wolf and Birch Fox are active. {sentence}"
+    entities = [RawEntity(value=v, entity_type=EntityType.THREAT_ACTOR) for v in ("Alder Wolf", "Birch Fox")]
+    rel = RelationshipExtracted(source_value="Alder Wolf", relationship_type="targets", target_value="Ruritania",
+                                confidence=0.8, evidence_label=EvidenceLabel.OBSERVED, evidence_text=sentence)
+    out = _attach_coref(LLMEnrichmentResult(relationships=[rel]), resolve_local(text, entities), text)
+    assert (len(out.relationships), len(out.rel_review)) == ((0, 1) if held else (1, 0))
 
 
 @pytest.mark.parametrize("sentence, held", [("The group hit banks in Ruritania.", True),

@@ -113,14 +113,36 @@ _TYPED: tuple[tuple[re.Pattern[str], str], ...] = (
 
 # A bare pronoun / demonstrative carries no type: it attaches to the nearest
 # preceding mention, whatever its type.
-# The French ones are not read in capitals ("IL" is a place), inside a domain name ("bank.co.il"), nor when they stand
-# for nothing ("il est possible").
-_PRONOUN = re.compile(r"\b(?:(?i:it|they|this|that|its|their)|[Ii]ls|[Ee]lles?|[Cc]el(?:ui|le)-ci|"
-                      r"(?<![.\-/@])[Ii]l(?!\s+(?:ne\s+|n['\u2019])?(?:s['\u2019]agi|y\s+a|faut|faudra|semble|convient|"
-                      r"se\s+peut|est\s+(?:im)?(?:possible|probable)|est\s+(?:\u00e0|important|n\u00e9cessaire))))\b")
+# None is read when it stands for nothing ("it is reported that", "il est possible"); the French "il" is not read in
+# capitals ("IL" is a place) nor inside a domain name ("bank.co.il") either.
+_IT_NOTHING = (r"(?!(?:['\u2019]s|\s+(?:is|was|has\s+been|remains))\s+(?:(?:not|also|now|still|\w+ly)\s+)*"
+               r"(?:reported|believed|thought|known|assessed|estimated|suspected|understood|noted|assumed|said|alleged|"
+               r"possible|probable|likely|unlikely|plausible|clear|unclear|unknown|worth\s+noting|important\s+to\s+note)"
+               r"\s+(?:that|whether|if|how|who|why)\b|\s+(?:seems|appears)\s+that\b)")
+_IL_NOTHING = (r"(?!\s+(?:ne\s+|n['\u2019])?(?:s['\u2019]agi|y\s+a|faut|faudra|semble|convient|se\s+peut|"
+               r"est\s+(?:(?:pas|peu|tr\u00e8s|aussi|\u00e9galement)\s+)*(?:(?:im)?(?:possible|probable)|important|"
+               r"n\u00e9cessaire|\u00e0\s+(?:noter|souligner|signaler|craindre|pr\u00e9voir))|"
+               r"(?:est|a\s+\u00e9t\u00e9)\s+(?:\w+ment\s+)?\w+\s+que\b))")
+_PRONOUN = re.compile(r"\b(?:(?i:it" + _IT_NOTHING + r"|they|this|that|its|their)|[Ii]ls|[Ee]lles?|[Cc]el(?:ui|le)-ci|"
+                      r"(?<![.\-/@])[Ii]l" + _IL_NOTHING + r")\b")
 
 # "Le groupe Birch Fox", "the malware Oldrat": the name follows, so the noun refers to nothing before it.
-_NAME_FOLLOWS = re.compile(r"[ \t\u00a0]+(?:[\u00ab\u201c\"'][ \u00a0]?)?[A-Z0-9]")
+_BEFORE_NAME = re.compile(r"(?:[ \t\u00a0\u202f]*\n)?[ \t\u00a0\u202f]*(?:[\u00ab\u201c\u2018\"'][ \u00a0\u202f]?)?")
+
+
+def _name_follows(text: str, m: re.Match[str], names: dict[int, set[str]], etype: str) -> bool:
+    """Is the noun of `m` followed by its own name?  A known name says it by its type, on the next line too.  An
+    unknown one is a capitalised word on the same line, unless the noun itself is in capitals, as in a title."""
+    gap = _BEFORE_NAME.match(text, m.end())
+    pos = gap.end() if gap else m.end()
+    if pos == m.end():
+        return False
+    if pos in names:
+        return etype in names[pos]
+    noun = m.group(0).split()[-1]
+    same_line = "\n" not in text[m.end():pos]
+    return same_line and noun == noun.lower() and re.match(r"[A-Z0-9]", text[pos:pos + 1]) is not None
+
 
 #: Every anaphoric expression this module looks for — shared with the
 #: evaluation harness (evaluation/coref_951.py) so the counting and the
@@ -217,10 +239,12 @@ class CorefResolution:
 def rests_on_ambiguous(rel: Any) -> bool:
     """Does the relationship rest on an anaphor left unresolved?  One of its ends is a possible antecedent
     of an ambiguous anaphor of its quote, and the quote neither names that end nor holds an anaphor
-    resolved to it."""
+    resolved to it.  "this" and "that" count for nothing here: most of them are no reference to an entity ("this
+    year", "reported that")."""
     quote = (rel.evidence_text or "").lower()
     resolved = {n.resolves_to.strip().lower() for n in rel.coref_chain if n.via != "ambiguous"}
-    possible = {c.strip().lower() for n in rel.coref_chain if n.via == "ambiguous" for c in n.candidates}
+    possible = {c.strip().lower() for n in rel.coref_chain
+                if n.via == "ambiguous" and n.surface.strip().lower() not in ("this", "that") for c in n.candidates}
     return any(end in possible and end not in resolved and not _word_contains(quote, end)
                for end in (rel.source_value.strip().lower(), rel.target_value.strip().lower()))
 
@@ -359,6 +383,9 @@ def resolve_local(text: str, entities: Iterable[Any]) -> CorefResolution:
     if not names:
         return res
     names.sort()
+    types_at: dict[int, set[str]] = {}
+    for start, _end, _value, etype in names:
+        types_at.setdefault(start, set()).add(etype)
     paragraphs = _paragraphs(text)
 
     def name_mentions_before(pos: int, para: tuple[int, int] | None) -> list[tuple[int, int, str, str]]:
@@ -370,7 +397,7 @@ def resolve_local(text: str, entities: Iterable[Any]) -> CorefResolution:
     resolved_spans: list[tuple[int, int, str, str]] = []   # treat as mentions for pass 2
     for pattern, etype in _TYPED:
         for m in pattern.finditer(text):
-            if _NAME_FOLLOWS.match(text, m.end()):
+            if _name_follows(text, m, types_at, etype):
                 continue
             para = _para_of(paragraphs, m.start())
             cands = {n[2]: n for n in name_mentions_before(m.start(), para) if n[3] == etype}
