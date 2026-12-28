@@ -979,7 +979,7 @@ def draft_from_run(doc_id: str, source_file: str, pred: dict) -> dict:
     Format v2: every relation the pipeline quotes from the report is "stated"."""
     return {
         "doc_id": doc_id, "source_file": source_file, "annotator": "", "annotated_at": "",
-        "guide_version": "2", "status": "pre-annotation", "format": GOLD_FORMAT,
+        "guide_version": "3", "status": "pre-annotation", "format": GOLD_FORMAT,
         "layers": [],
         "iocs": [{"type": e["type"], "value": e["value"]} for e in pred["entities"]
                  if e["type"] in IOC_TYPES],
