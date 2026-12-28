@@ -42,7 +42,7 @@ def _digest(*texts: str) -> str:
 
 # A change of these texts changes what 3d answers: measure it (docs/eval/verify-context-1551.md),
 # give it a line in pipeline/bundle_revisions.py, then update the digest.
-@pytest.mark.parametrize(("context", "digest"), [(False, "00e0db685dfcf085"), (True, "e035f49c86062502")])
+@pytest.mark.parametrize(("context", "digest"), [(False, "ca1188bcf471fa15"), (True, "1e7e08f6d74c9cab")])
 def test_the_prompts_are_frozen_in_both_states(context, digest):
     assert _digest(*(v.prompt_form(p, context=context) for p in (
         v._VERIFY_SYSTEM_BASE, v._VERIFY_SYSTEM_DOCUMENT_BASE, v._VERIFY_USER_TEMPLATE_BASE))) == digest

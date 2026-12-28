@@ -312,7 +312,12 @@ Rules:
     modality      "certain" | "probable" | "hypothetical", with modality_word
                   = the exact word of the QUOTED sentence that carries it
                   (e.g. "may", "likely")
-    epoch         "current" | "past" ("in 2019, ..." is past)
+    epoch         "current" | "past".  "past" ONLY when the text says the
+                  relationship was over before the activity it reports: an
+                  earlier campaign, a former member, a tool since replaced
+                  ("previously used X", "in 2019, ...").  A verb in the past
+                  tense ("the group used X"), or the date of the activity
+                  itself, is "current"
     source        "report" | "named_third_party", with source_name when named
   Omit "assertion" when the text qualifies nothing; the pipeline then records
   the explicit default (affirmed/certain/current/report).
@@ -361,7 +366,11 @@ Rules:
     polarity      "affirmed" | "denied"
     modality      "certain" | "probable" | "hypothetical", with modality_word
                   = the exact word of the QUOTED sentence that carries it
-    epoch         "current" | "past"
+    epoch         "current" | "past".  "past" ONLY when the text says the
+                  relationship was over before the activity it reports (an
+                  earlier campaign, a former member, a tool since replaced).
+                  A verb in the past tense, or the date of the activity
+                  itself, is "current"
     source        "report" | "named_third_party", with source_name when named
   Omit "assertion" when the text qualifies nothing.
 - Also return what the quoted text IS in "context" (issue #670 — negative

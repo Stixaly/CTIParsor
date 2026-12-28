@@ -51,8 +51,33 @@ A check that refuses "past" when the sentence gives no time would remove 105 wro
 the five runs. The code already does so for a claim less than certain, whose word must be in the quote. It would not be enough: a year is often the
 one of another name of the sentence, or the start of a use that continues.
 
-**The behaviour is not changed here.** What is left for #954: this check, and a definition of "past" in the prompts, to be
-measured on a new run.
+Both corrections were made afterwards: the check, then the definition measured below.
+
+## The definition in the prompts (2026-12-28)
+
+"Past" now means that the report says the relationship was over before the activity it describes: an earlier campaign, a
+former member, a tool since replaced. A verb in the past tense, or the date of the activity itself, is not enough. The
+prompts of the extraction and of the verification both say so.
+
+Stage 3d alone was run on the annotated relations of 13 reports, in passages of 3,000 characters, with the prompt before
+and after, `mistral-5-nano`, temperature 0. The check of the date is on in both.
+
+| | Before | After |
+|---|--:|--:|
+| Annotated current, and verified by both prompts | 124 | 124 |
+| … the model answers "past" | 16 | **0** |
+| … shipped as past, after the check | 5 | **0** |
+| Annotated past, and verified by both prompts | 10 | 10 |
+| … shipped as past | 4 | 4 |
+
+- Of the relations asked, 249 in all, the new prompt verifies 139 and the old one 141: 5 more, 7 fewer.
+- On 117 relations of five reports, 26 true and 91 made false by rule (`evaluation.verify3d_forms`), the new prompt keeps 23 true ones
+  against 22, and stops 73 false ones against 74.
+- Three model seeds for the first test and four for the second gave the same counts, except one relation. At temperature 0
+  the seed changes nothing here: these are not independent runs.
+- The definition of the extraction prompt was not measured alone.
+- **Most past relations are still missed**: the model now names 6 of the 10, against 4, and the check of the date
+  removes 2 of them. Few are annotated: this says little of the rate.
 
 ## Limits
 

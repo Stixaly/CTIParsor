@@ -135,6 +135,10 @@ past tense, so most links marked so were not. The claim is not held for review, 
 missing: the link stays right without the mark. Stage 3d counts these in `llm_stats` (`rel_assertion_past_unbacked`).
 The words are looked for in English; a year is read in any language.
 
+*Amendment 2026-12-28 (#954).* The prompts define `past`: the report says that the relationship was over before the
+activity it describes. A verb in the past tense, or the date of that activity, is `current`. The check of the date stays.
+Measured in `docs/eval/assertion-accuracy-2026-12.md`.
+
 ## Consequences
 
 - The evaluation gold's `negatives` (36 cases, 12 of them relations) must be
