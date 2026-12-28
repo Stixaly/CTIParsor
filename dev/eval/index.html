@@ -10889,6 +10889,12 @@ the billed option instead, which is supported and not qualified.</p>
 <li><strong>A failed step stops the script</strong> and writes no summary. The script has no
   resume mode: the run directories already written keep their files, so finish
   the remaining commands of the dry run by hand, then read the scores as above.</li>
+<li><strong><code>--candidate MODEL</code> measures a model that is not qualified</strong>: two runs on the in-house set, never AnnoCTR test, named
+  <code>candidate-&lt;model&gt;-inhouse-1</code> and <code>-2</code>. It keeps the seed and the timeout. The candidate's own <code>VLLM_ENABLE_THINKING</code>,
+  <code>LLM_TEMPERATURE</code>, <code>LLM_MAX_OUTPUT_TOKENS</code> and <code>LLM_MAX_RESPONSE_LENGTH</code> must be set, within the range the pipeline
+  accepts, and are recorded with the other settings that change the result. The script stops if the server does not list
+  the model. Its summary, <code>data/eval/candidate-&lt;model&gt;-&lt;timestamp&gt;.json</code>, says that nothing is
+  decided. It does not satisfy the gate.</li>
 <li>The summary goes to <code>data/eval/default-provider-&lt;timestamp&gt;.json</code> (git-ignored):
   commit, provider, model, temperature, figure-reading setting, the scores of
   each run, the spread of each metric, and the output of the in-house comparison.</li>
