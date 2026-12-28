@@ -103,7 +103,7 @@ def test_the_arms_are_read_on_the_same_candidates(gold):
     assert "| 3b+3d | 1.000 | 1.000 | 1.000 |" in page and "| lue_fausse | 1 |" in page
 
 
-@pytest.mark.parametrize("answer", ["", "sorry", '[{"source": "Alder Wolf", "ty'])
+@pytest.mark.parametrize("answer", ["", "sorry", '[{"source": "Alder Wolf", "ty', '[{"foo": 1}]', "Refused [1]."])
 def test_no_answer_is_an_error_and_not_a_refusal(gold, answer):
     report = _report(gold, _model(answer))
     assert {i["verdicts"]["3e"] for i in report["items"]} == {vb.ERREUR}
@@ -111,6 +111,33 @@ def test_no_answer_is_an_error_and_not_a_refusal(gold, answer):
     assert sum(c["erreur"] for c in report["matrice"]["3e"].values()) == 3
     with pytest.raises(SystemExit, match="no candidate"):
         arms.compare(report)
+
+
+def test_a_footnote_before_the_answer_is_not_the_answer(gold):
+    answer = 'As stated in [1]:\n[{"source": "Alder Wolf", "type": "uses", "target": "Oldrat"}]'
+    assert [i["verdicts"]["3e"] for i in _report(gold, _model(answer))["items"]][0] == vb.CORROBORE
+
+
+def test_the_question_reaches_the_model_after_a_long_report(gold, monkeypatch):
+    from pipeline import stage3_llm
+    monkeypatch.setattr(stage3_llm, "_MAX_PROMPT_LENGTH", 2_000)
+    sent = []
+    monkeypatch.setattr(stage3_llm, "_dispatch_llm", lambda prov, system, user, *a, **k: sent.append(user) or "[]")
+    source = gold / "doc-a" / "source.txt"
+    source.write_text(source.read_text(encoding="utf-8") + "\n" + "A quiet day. " * 1_000, encoding="utf-8")
+    vb.run_bench(gold_root=gold, llm_mode="auto", llm_fn=vb.modele_document(), limit=1)
+    assert len(sent) == 2 and "Return ONLY a JSON array" in sent[1]
+    assert '"Alder Wolf" uses "Oldrat"' in sent[0]
+
+
+def test_a_part_of_the_reports_takes_their_readings_only(gold):
+    report = vb.run_bench(gold_root=gold, llm_mode="off", limit=1, lectures=_readings())
+    assert {i["doc_id"] for i in report["items"]} == {"doc-a"} and len(report["items"]) == 2
+
+
+def test_a_report_of_the_former_format_is_refused():
+    with pytest.raises(SystemExit, match="verifier-bench/1"):
+        arms.compare({"format": "verifier-bench/1", "items": []})
 
 
 def test_a_failed_call_of_the_check_is_an_error_and_a_quote_not_in_the_text_a_review(gold):

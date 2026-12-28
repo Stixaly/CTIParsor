@@ -4,12 +4,16 @@
     python -m evaluation.verifier_arms_960 run --out <report.md> [--gold DIR] [--readings FILE] [--llm auto]
     python -m evaluation.verifier_arms_960 table <report.json> [--json FILE]
 
-`run` is `python -m evaluation verifier-bench` with a gold folder of one's choice.  With `--readings` the candidates are
+`run` is the bench of `python -m evaluation verifier-bench` with a gold folder of one's choice, and without its table of
+the last run.  With `--readings` the candidates are
 the relationships of a run that readers judged (`evaluation/relation_readings_1022.py`), instead of the made-up ones:
 their share of wrong ones is a real one.  `table` compares, from the JSON of a run, no check, each check alone, and the
 checks one after the other.  A candidate that one check could not judge (no answer, or an unreadable one) leaves every
 arm, so all the arms are read on the same candidates.  The intervals draw the events again, not the relationships:
-two reports of one event are drawn together."""
+two reports of one event are drawn together.
+
+3e counts here as a refusal when the second model does not find the relationship.  The product only lowers its
+confidence: `3b+3d+3e` is what a strict use of the three would keep, not what ships."""
 from __future__ import annotations
 
 import argparse
@@ -83,6 +87,8 @@ def _difference(arm: str, metric: str) -> Callable[[list[Row]], float | None]:
 
 def compare(report: dict[str, Any]) -> dict[str, Any]:
     """Every arm on the candidates that all its checks could judge."""
+    if report.get("format") != vb.FORMAT:
+        raise SystemExit(f"this report is in the format {report.get('format')!r}, not {vb.FORMAT!r}")
     measured = [b for b in vb.BARRIERES if report["barrieres"][b]["state"] == vb.MESUREE]
     arms = {name: checks for name, checks in ARMS.items() if set(checks) <= set(measured)}
     judged = [{**i, "arms": {a: decision(i["verdicts"], c) for a, c in arms.items()}}
@@ -163,10 +169,7 @@ def main(argv: list[str] | None = None) -> int:
             args.json.write_text(json.dumps(result, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(markdown(result))
         return 0
-    llm_fn: Any = None
-    if args.llm == "auto":
-        from pipeline.stage3_llm import _call_llm
-        llm_fn = _call_llm
+    llm_fn = vb.modele_document() if args.llm == "auto" else None
     lectures = json.loads(args.readings.read_text(encoding="utf-8")) if args.readings else None
     try:
         report = vb.run_bench(gold_root=args.gold, llm_mode=args.llm, limit=args.limit, out_path=args.out,

@@ -234,14 +234,14 @@ def build_items(docs: list[inhouse.InhouseDoc]) -> list[Item]:
 
 
 def items_lus(data: dict, docs: list[inhouse.InhouseDoc]) -> list[Item]:
-    """The relationships of a run as items, right or wrong by the readings of #1022.  An undecidable one is left out."""
+    """The relationships of a run as items, right or wrong by the readings of #1022.  An undecidable one is
+    left out, and so is one of a report that is not in `docs`."""
     readings.check(data)
     connus = {d.doc_id for d in docs}
-    absents = sorted({r["document"] for r in data["relations"]} - connus)
-    if absents:
-        raise BenchError(f"rapports des lectures absents du gold : {', '.join(absents)}")
     items = []
     for r in data["relations"]:
+        if r["document"] not in connus:
+            continue
         verdict = readings.final(r)["verdict"]
         if verdict != "undecidable":
             s, t, o = r["triple"]
@@ -261,6 +261,16 @@ def _texte_doc(doc: inhouse.InhouseDoc) -> str:
         return ingest(str(doc.source))
     except Exception as exc:
         raise BenchError(f"{doc.doc_id}: texte du source illisible ({type(exc).__name__}: {exc})") from exc
+
+
+def modele_document():
+    """The real model call for a whole report.  Without this limit `_call_llm` cuts the prompt at LLM_MAX_PROMPT_LENGTH
+    (one chunk): on a long report the claims and the answer format, which come last, were never sent."""
+    from functools import partial
+
+    from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, _call_llm
+
+    return partial(_call_llm, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
 
 
 def _verdict_3b(item: Item, texte: str) -> str:
@@ -350,6 +360,8 @@ def _extraction_secondaire(texte: str, llm_fn) -> list | None:
                     and all(isinstance(it.get(k), str) and it.get(k) for k in ("source", "type", "target"))):
                 out.append(RelationshipExtracted(source_value=it["source"], relationship_type=it["type"],
                                                  target_value=it["target"]))
+        if arr and not out:
+            continue                          # "[1]", or objects of another form: not the answer
         return out
     return None
 
@@ -452,6 +464,10 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
     out = safe_out_path(out_path) if out_path is not None else None
 
     textes = {d.doc_id: _texte_doc(d) for d in docs}
+    if lectures is not None:
+        absents = sorted({r["document"] for r in lectures["relations"]} - {d.doc_id for d in all_docs})
+        if absents:
+            raise BenchError(f"rapports des lectures absents du gold : {', '.join(absents)}")
     items = items_lus(lectures, docs) if lectures is not None else build_items(docs)
     categories = CATEGORIES_LECTURES if lectures is not None else CATEGORIES
     if not items:
@@ -472,6 +488,8 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
     try:
         for d in docs:
             its = [i for i in items if i.doc_id == d.doc_id]
+            if not its:
+                continue
             texte = textes[d.doc_id]
             for i in its:
                 verdicts["3b"][(i.doc_id, i.source, i.type, i.target)] = _verdict_3b(i, texte)

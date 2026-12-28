@@ -404,8 +404,7 @@ def main(argv: list[str] | None = None) -> int:
 
     llm_fn = None
     if args.llm == "auto":
-        from pipeline.stage3_llm import _call_llm
-        llm_fn = _call_llm
+        llm_fn = vb.modele_document()
     docs = tuple(d for d in re.split(r"[,\s]+", args.docs.strip()) if d) or None
     try:
         batch_sizes = tuple(int(x) for x in args.batch_sizes.split(",") if x.strip())
