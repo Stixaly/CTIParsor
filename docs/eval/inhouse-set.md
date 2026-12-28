@@ -19,8 +19,9 @@ finds** — read the whole report.
 
 `data/eval/inhouse/` holds **14 files**, all `status: gold` with the 4 layers. Two of them are the same report as another
 file, in another form: `greyvibe-withsecure-web`, and `certfr-2026-cti-009-scan`, a scan simulated from the PDF.
-`danfoss-cold-chain-2026` and `certfr-2026-cti-009` describe the same attacks. That leaves **11 independent events**: a
-measure that splits the set keeps the files of one event together.
+`danfoss-cold-chain-2026` and `certfr-2026-cti-009` describe the same attacks, and so do `cert-ua` and
+`industroyer2-eset-2022`. That leaves **10 independent events**: a measure that splits the set keeps the files of one event
+together (`FAMILIES` in `evaluation/relation_readings_1022.py`).
 
 | | IoCs | Entities | Techniques | Relationships | Negatives | Observables |
 |---|--:|--:|--:|--:|--:|--:|
