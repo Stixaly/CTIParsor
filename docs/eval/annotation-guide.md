@@ -1,4 +1,4 @@
-# Annotation guide — in-house evaluation set (version 2)
+# Annotation guide — in-house evaluation set (version 3)
 
 The in-house set measures what AnnoCTR cannot: the application reading the
 **original file** (PDF, DOCX, HTML), IoCs, relationships, and cases where a
@@ -182,3 +182,35 @@ python -m evaluation.gold_fields compare A.json B.json  # two annotators of one 
 
 `compare` gives an `agreement` per field, on the entries that both annotated, and `null` when there are none.
 `type_quote` is free text: it is counted, not compared.
+
+## 9. Rulings
+
+Decisions of the maintainer. Where one differs from a section above, the ruling holds.
+
+**Settled on 2026-11-07**, applied to the gold then, written here on 2026-12-27:
+
+* **System command or utility that the report shows the attacker using** (`certutil`, `dd`, `ssh`): a `tool`.
+* **Malware or group cited only as history**: an entity when the report links it to the actor. Not one when the name appears
+  only in a list of tests.
+* **Possible capability** ("may", "could"): annotated, as an exception to "being used in this intrusion" of section 4. The
+  doubt goes in `status.modality` (section 8) when the item is a relationship.
+* **ATT&CK Mobile techniques**: annotated, when the report is about phones.
+* **File name alone and full path of the same file**: two IoCs when the report gives both.
+* **Versions of a malware**: aliases of the family. Industroyer and Industroyer2 stay two entries.
+* **A script and the malware it launches, shown together only in a figure**: a relationship when the figure shows the link.
+* **State service, or one of its units, to which a group is attributed**: a `threat_actor`.
+
+**Settled on 2026-12-27, new in version 3**, most of them after a second annotation showed that two readers differ
+([annotation-agreement-2026-12.md](annotation-agreement-2026-12.md)):
+
+* **Source of `uses`**: the group. The script is the source only when it is itself annotated as malware.
+* **Loader and payload**: `drops` when the report says that the loader drops, decrypts or launches it. `related-to` otherwise.
+* **`indicates`**: for the hash **and** the file name, when the report ties them to the malware. A name in the same table, or
+  a file expected later, is not a tie.
+* **Depth of the techniques**: one for each behaviour that a sentence describes, at the most precise level the text allows.
+  Nothing for an intention that the author guesses.
+* **ATT&CK ICS techniques**: annotated, in the whole set, with the id current in the index of the project.
+* **`epoch: past`**: the report says that the relationship was over before the activity it describes: an earlier campaign, a
+  former member, a tool since replaced. A verb in the past tense is not enough, nor is the date of the activity itself.
+* **A negative case contradicted elsewhere**: no negative for a technique that the same report shows in use. The score works on
+  the whole report, and would count a right answer as an error.
