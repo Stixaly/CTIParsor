@@ -10,9 +10,15 @@ deliberate limits. It is defensive in scope.
 
 ### 1. Untrusted input documents (prompt injection)
 Reports are attacker-influenced text. Every prompt that embeds it encloses it
-between two marker lines carrying a nonce (a hash of the text), and the system
-prompt names those markers and says that what lies between them is data, never
-instructions (spotlighting, `pipeline/llm_parse.py::fit_report`, ADR-0074).
+between two marker lines carrying a nonce (a hash of the text that the prompt
+does not already contain), and the system prompt names those markers and says
+that what lies between them is data, never instructions (spotlighting,
+`pipeline/llm_parse.py::fit_report`, ADR-0074). The lists made from the report
+or from an earlier answer (context, detected entities, claims to check, technique
+candidates, coreference notes) are enclosed the same way; a single name quoted
+in a question stays on its line, without quotation marks. The page text given
+with a figure is prepared and enclosed too. The markers tell the model what is
+data; they do not force it to comply, so the checks after the LLM stay necessary.
 Before any LLM call the user message is also prepared by
 `pipeline/stage3_llm.py::_sanitize_text_for_prompt`, which deletes nothing the
 report says:

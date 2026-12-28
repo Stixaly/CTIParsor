@@ -659,9 +659,10 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
     _stored_ids = {
         (r[6] or "").upper() for r in rows_ioc + rows_llm if r[3] == "ttp"
     }
+    _stored_names = {r[2].lower() for r in rows_ioc + rows_llm if r[3] == "ttp"}
     for held_ttp in getattr(llm_result, "ttp_review", None) or []:
-        _mid = held_ttp.attack_id.upper()
-        if _mid in _stored_ids:
+        _mid = held_ttp.attack_id.upper() or held_ttp.name.lower()   # some have no id
+        if _mid in _stored_ids or (not held_ttp.attack_id and _mid in _stored_names):
             continue
         _stored_ids.add(_mid)
         _quote = (held_ttp.evidence_quote or "").strip() or None
@@ -677,7 +678,7 @@ def _save_entities(job_id: str, raw_entities, llm_result, report_text: str = "",
                 _start, _end = _span.start, _span.end
         rows_held.append((
             str(uuid4()), job_id, held_ttp.name or held_ttp.attack_id, "ttp",
-            "", 0.9, held_ttp.attack_id, None, "llm",
+            "", 0.9, held_ttp.attack_id or None, None, "llm",
             _quote, "gap", _start, _end,
             _llm_mentions_json(held_ttp.name or held_ttp.attack_id, _quote), held_ttp.reason,
         ))

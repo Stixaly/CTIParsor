@@ -2030,17 +2030,15 @@ class _Run:
             # output ceiling, cut or not (amendment of 2026-10-20).
             ceiling = d.get("ttp_selection_at_ceiling", 0) if sid == "3f" and select else 0
             # Select mode keeps nothing it could not check (ADR-0072), nor does
-            # 3d since ADR-0082; 3f's verify mode keeps the claims its failed
-            # calls could not judge.
+            # 3d since ADR-0082, nor does 3f's verify mode.
             lost = ("their candidates sent to review, none kept" if sid == "3f" and select
-                    else "those claims held for review" if sid == "3d"
-                    else "those claims kept unverified")
+                    else "those claims held for review")
             # Techniques the model proposed under an id ATT&CK does not hold (#1241).
             no_id = d.get("ttp_selection_proposals_without_id", 0) if sid == "3f" and select else 0
             extra = ({"rejected": d.get("ttp_selection_rejected", 0), "truncated": cut,
                       "at_ceiling": ceiling, "proposals_without_id": no_id}
                      if sid == "3f" and select
-                     else {"held": d.get("rel_verification_held", 0)} if sid == "3d" else {})
+                     else {"held": d.get(f"{prefix}_held", 0)})
             answers = ok + cut + unparsed + failed
             notes = ([f"{unparsed + failed} of {answers} verifications unusable, {lost}"]
                      if unparsed + failed else [])
