@@ -10338,7 +10338,7 @@ in the text itself:</p>
 <tr>
 <td>epoch</td>
 <td><code>current</code> | <code>past</code></td>
-<td>"in 2019, X used Y" (the date itself stays in <code>times</code>, ADR-0063)</td>
+<td>"previously used", "in an earlier campaign" (see the amendment of 2026-12-28; a date stays in <code>times</code>, ADR-0063)</td>
 </tr>
 <tr>
 <td>source</td>
@@ -10450,6 +10450,9 @@ word such as "previously". Without one, the epoch is <code>current</code>, the d
 past tense, so most links marked so were not. The claim is not held for review, unlike one whose modality word is
 missing: the link stays right without the mark. Stage 3d counts these in <code>llm_stats</code> (<code>rel_assertion_past_unbacked</code>).
 The words are looked for in English; a year is read in any language.</p>
+<p><em>Amendment 2026-12-28 (#954).</em> The prompts define <code>past</code>: the report says that the relationship was over before the
+activity it describes. A verb in the past tense, or the date of that activity, is <code>current</code>. The check of the date stays.
+Measured in <code>docs/eval/assertion-accuracy-2026-12.md</code>.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The evaluation gold's <code>negatives</code> (36 cases, 12 of them relations) must be
