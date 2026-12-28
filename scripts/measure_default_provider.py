@@ -9,10 +9,12 @@ vLLM serving `Inferact/Qwen3.8-27B-NVFP4`, thinking off. vLLM is not billed.
 `--provider anthropic` runs the same steps with the default `LLM_PROVIDER` of
 the code. Every run of it is billed per call, and Anthropic takes no seed.
 
-`--candidate MODEL` measures another model of a vLLM-compatible server under the
-settings of the qualified configuration, before it is qualified: two runs on the
-in-house set only. Reading AnnoCTR test is a decision of its own (ADR-0060). Its
-runs are named after the model.
+`--candidate MODEL` measures another model of a vLLM-compatible server before it
+is qualified: two runs on the in-house set only. Reading AnnoCTR test is a
+decision of its own (ADR-0060). Its runs are named after the model. Seed and
+timeout stay those of the qualified configuration; thinking and temperature are
+the candidate's own (a model may not let thinking be turned off), so both must
+be set and the summary records them.
 
 In both cases the scores and the spread between the two runs of each set are
 written, and the spread is what gets published.
@@ -20,7 +22,7 @@ written, and the spread is what gets published.
     python scripts/measure_default_provider.py --dry-run
     python scripts/measure_default_provider.py
     python scripts/measure_default_provider.py --provider anthropic --dry-run
-    python scripts/measure_default_provider.py --candidate qwen4-35b-a3b --dry-run
+    python scripts/measure_default_provider.py --candidate mistral-5-nano --dry-run
     python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 \
         --provider anthropic --price-in <USD per million input tokens> --price-out <USD per million output tokens>
 
@@ -175,7 +177,10 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
             which = "candidate" if candidate else "qualified model"
             problems.append(f"VLLM_MODEL is {model!r}: the {which} is {expected!r}")
         thinking = (get("VLLM_ENABLE_THINKING") or "").strip().lower()
-        if thinking not in ("false", "0", "no", "off"):
+        off = thinking in ("false", "0", "no", "off")
+        if candidate and not off and thinking not in ("true", "1", "yes", "on"):
+            problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: say whether the candidate thinks (true or false)")
+        elif not candidate and not off:
             problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: the qualified configuration has it off")
         timeout = (get("LLM_TIMEOUT") or "").strip()
         if timeout != QUALIFIED_VLLM_TIMEOUT:
@@ -188,10 +193,12 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
 
     temperature = get("LLM_TEMPERATURE")
     try:
-        zero = temperature is not None and float(temperature) == 0.0
+        value = float(temperature) if temperature is not None else -1.0
     except ValueError:
-        zero = False
-    if not zero:
+        value = -1.0
+    if candidate and not 0.0 <= value <= 2.0:
+        problems.append(f"LLM_TEMPERATURE is {temperature!r}: set the candidate's temperature, from 0 to 2")
+    elif not candidate and value != 0.0:
         problems.append(f"LLM_TEMPERATURE is {temperature!r}: the two runs must be at 0 "
                         "(unset, the provider's own sampling applies)")
 
@@ -213,7 +220,7 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
                     "timeout": QUALIFIED_VLLM_TIMEOUT, "vision_provider": "vllm",
                     "model": model_or_default}
         if candidate:
-            settings["candidate"] = candidate
+            settings |= {"candidate": candidate, "temperature": f"{value:g}", "thinking": "false" if off else "true"}
     return settings, problems
 
 
@@ -227,7 +234,7 @@ def child_environment(settings: dict, environ: dict) -> dict:
         env["ANTHROPIC_MODEL"] = settings["model"]
     else:
         env["VLLM_MODEL"] = settings["model"]
-        env["VLLM_ENABLE_THINKING"] = "false"
+        env["VLLM_ENABLE_THINKING"] = settings.get("thinking", "false")
         env["LLM_TIMEOUT"] = settings["timeout"]
         env["LLM_SEED"] = settings["seed"]
     return env
@@ -317,7 +324,8 @@ def summarise(settings: dict) -> dict:
         "commit": git_head(),
         "provider": settings["provider"],
         "model": settings["model"],
-        "llm_temperature": 0,
+        "llm_temperature": float(settings["temperature"]),
+        "thinking": settings.get("thinking", "false") == "true" if qualified else None,
         "llm_seed": int(settings["seed"]) if qualified else None,
         "vision_provider": settings["vision_provider"],
         "billed": not qualified,

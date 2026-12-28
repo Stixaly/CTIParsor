@@ -53,12 +53,18 @@ def test_a_candidate_runs_twice_on_the_inhouse_set_and_never_reads_annoctr_test(
         f"python -m evaluation inhouse-run --name {n}" for n in CANDIDATE_RUNS]
 
 
-def test_a_candidate_keeps_every_other_setting_of_the_qualified_configuration(eval_dir):
-    environ = {**QUALIFIED_ENV, "VLLM_MODEL": CANDIDATE}
+def test_a_candidate_sets_its_own_thinking_and_temperature_and_nothing_else(eval_dir):
+    environ = {**QUALIFIED_ENV, "VLLM_MODEL": CANDIDATE, "VLLM_ENABLE_THINKING": "true", "LLM_TEMPERATURE": "0.30"}
     settings, problems = measure.check(environ, {}, "vllm", CANDIDATE)
     assert problems == []
-    assert measure.child_environment(settings, {})["VLLM_MODEL"] == CANDIDATE
-    assert settings == {**measure.check(QUALIFIED_ENV, {})[0], "model": CANDIDATE, "candidate": CANDIDATE}
+    child = measure.child_environment(settings, {})
+    assert (child["VLLM_MODEL"], child["VLLM_ENABLE_THINKING"], child["LLM_TEMPERATURE"]) == (CANDIDATE, "true", "0.3")
+    assert settings == {**measure.check(QUALIFIED_ENV, {})[0], "model": CANDIDATE, "candidate": CANDIDATE,
+                        "thinking": "true", "temperature": "0.3"}
+    for key, value in (("VLLM_ENABLE_THINKING", ""), ("LLM_TEMPERATURE", "warm"), ("LLM_TEMPERATURE", "3")):
+        assert any(key in p for p in measure.check({**environ, key: value}, {}, "vllm", CANDIDATE)[1])
+    # The qualified configuration keeps both fixed.
+    assert len(measure.check({**environ, "VLLM_MODEL": QUALIFIED_ENV["VLLM_MODEL"]}, {})[1]) == 2
     assert any("the candidate is" in p for p in measure.check(QUALIFIED_ENV, {}, "vllm", CANDIDATE)[1])
     assert any("LLM_SEED" in p for p in measure.check({**environ, "LLM_SEED": "1"}, {}, "vllm", CANDIDATE)[1])
     (eval_dir / "inhouse-runs" / CANDIDATE_RUNS[1]).mkdir(parents=True)
@@ -76,6 +82,7 @@ def test_the_summary_of_a_candidate_says_that_nothing_is_decided(eval_dir):
     assert measure.measure(measure.plan("python", "vllm", CANDIDATE), settings, {}, runner) == 0
     summary = json.loads(next(eval_dir.glob("default-provider-*.json")).read_text())
     assert summary["decision"].startswith("none yet") and summary["model"] == CANDIDATE
+    assert summary["llm_temperature"] == 0 and summary["thinking"] is False
     assert "annoctr_test" not in summary
     assert summary["inhouse"]["spread_micro"]["iocs"]["f1"]["difference"] == 0
 
