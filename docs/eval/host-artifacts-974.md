@@ -90,4 +90,7 @@ The setting stays off by default. To turn it on needs an analyst's annotation on
 ## Context of a value in a table
 
 The sentence of a value in a Markdown table is now its row under the header of its table, both as written. A value
-given in two tables keeps two sentences, each with its own header.
+given in two tables keeps two sentences, each with its own header. Both are still in `x_ctiparsor_mentions` after the
+deduplication, the storage and a rebuild of the bundle (`tests/test_closeout_958_974_975.py`).
+
+The types that this first lot leaves out (wallets, user agents, scheduled tasks, JA3, named pipes) are in #1792.
