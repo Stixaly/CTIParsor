@@ -25,8 +25,8 @@ a perfect resolution bring to the check of the relationships (Stage 3d)?
 | | French | 8 | 1 | 1 | 0 |
 
 **French references were not read at all.** The words looked for were English only. The correction adds the French ones.
-It also keeps as ambiguous a reference that the model leaves out when the rules find two possible names. Before, it was
-lost without a trace.
+It also keeps "the group" as ambiguous when the model leaves it out and the rules find two possible names. Before, it was
+lost without a trace. An omitted "it" is still lost: the rules cannot tell it from an "it" that stands for nothing.
 
 The local rules, without a model, now give the same result in both languages: 7 right, 1 kept open, 2 not seen.
 
