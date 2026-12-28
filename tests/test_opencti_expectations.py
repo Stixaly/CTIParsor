@@ -599,18 +599,20 @@ def test_markings_another_bundle_set_on_the_same_object_are_expected():
     assert both["each object's markings (TLP, PAP) as the bundles set them"] is True
 
 
-def _marked_by_a_second_bundle(stored: int | None, sent: int | None, kept: list[str]) -> bool:
+def _marked_by_a_second_bundle(stored: int | None, sent: int | None, kept: list[str],
+                               created: int | None = None) -> bool:
     """The markings check after a second bundle sent the malware again, with PAP:GREEN besides TLP:AMBER."""
     name = "each object's markings (TLP, PAP) as the bundles set them"
     first = bundle()
     malware = next(o for o in first["objects"] if o["id"] == MALWARE)
     malware["object_marking_refs"] = [TLP_AMBER]
     if stored is not None:
-        malware["confidence"] = stored
+        malware["confidence"] = stored if created is None else created
     copy = {"type": "malware", "id": MALWARE, "name": "WellMess", "object_marking_refs": [TLP_AMBER, PAP_GREEN]}
     if sent is not None:
         copy["confidence"] = sent
-    platform = faithful(first, **{MALWARE: {**malware, "created_by_ref": ANALYST_STD, "object_marking_refs": kept}})
+    platform = faithful(first, **{MALWARE: {**malware, "created_by_ref": ANALYST_STD, "object_marking_refs": kept,
+                                               **({} if stored is None else {"confidence": stored})}})
     return results(x.bundle_checks("5", "full", first, [first, {"objects": [copy]}], platform))[name]
 
 
@@ -620,6 +622,14 @@ def test_a_less_sure_copy_may_leave_the_stored_markings_alone():
     assert _marked_by_a_second_bundle(100, 45, [TLP_AMBER, PAP_GREEN]) is True
     assert _marked_by_a_second_bundle(100, 45, [PAP_GREEN]) is False              # the analyst's marking is lost
     assert _marked_by_a_second_bundle(100, 45, [TLP_AMBER, tlp_red]) is False     # nobody sent it
+
+
+@pytest.mark.parametrize("sent", [45, 100])
+def test_the_markings_of_the_copy_that_created_the_object_are_always_required(sent):
+    """OpenCTI holds it at 100 though it was created at 45: raised by the second copy, or not kept as sent."""
+    assert _marked_by_a_second_bundle(100, sent, [PAP_GREEN], created=45) is False
+    assert _marked_by_a_second_bundle(100, sent, [], created=45) is False
+    assert _marked_by_a_second_bundle(100, sent, [TLP_AMBER, PAP_GREEN], created=45) is True
 
 
 @pytest.mark.parametrize(("stored", "sent"), [(45, 45), (45, 100), (100, None), (None, 45)])
