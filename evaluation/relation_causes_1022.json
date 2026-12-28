@@ -1,0 +1,162 @@
+[
+ {
+  "id": "entity-typing-en",
+  "cause": "entity_typing_error",
+  "language": "en",
+  "text": "Glass Heron ran Operation Copper Lantern against freight companies in 2025. During the operation, Glass Heron used the loader MossDrift to install its tools.",
+  "right": ["Glass Heron", "uses", "MossDrift"],
+  "wrong": ["Glass Heron", "uses", "Operation Copper Lantern"]
+ },
+ {
+  "id": "entity-typing-fr",
+  "cause": "entity_typing_error",
+  "language": "fr",
+  "text": "Glass Heron a mené l'opération Lanterne de cuivre contre des transporteurs en 2025. Pendant cette opération, Glass Heron a utilisé le chargeur MossDrift pour installer ses outils.",
+  "right": ["Glass Heron", "uses", "MossDrift"],
+  "wrong": ["Glass Heron", "uses", "Lanterne de cuivre"]
+ },
+ {
+  "id": "entity-resolution-en",
+  "cause": "entity_resolution_error",
+  "language": "en",
+  "text": "Amber Finch deployed the backdoor TideNeedle on two servers. The researchers of Amber Finch Labs, a company that has no link with the group, wrote the decoder NeedlePeek and published it.",
+  "right": ["Amber Finch", "uses", "TideNeedle"],
+  "wrong": ["Amber Finch", "uses", "NeedlePeek"]
+ },
+ {
+  "id": "entity-resolution-fr",
+  "cause": "entity_resolution_error",
+  "language": "fr",
+  "text": "Amber Finch a déployé la porte dérobée TideNeedle sur deux serveurs. Les chercheurs d'Amber Finch Labs, une société sans lien avec le groupe, ont écrit le décodeur NeedlePeek et l'ont publié.",
+  "right": ["Amber Finch", "uses", "TideNeedle"],
+  "wrong": ["Amber Finch", "uses", "NeedlePeek"]
+ },
+ {
+  "id": "unsupported-inference-en",
+  "cause": "unsupported_inference",
+  "language": "en",
+  "text": "Silent Quarry used the loader PineLatch in March. Another group, Red Orchard, also used PineLatch in June, and with it installed the wiper AshVeil. No other group is known to have AshVeil.",
+  "right": ["Red Orchard", "uses", "AshVeil"],
+  "wrong": ["Silent Quarry", "uses", "AshVeil"]
+ },
+ {
+  "id": "unsupported-inference-fr",
+  "cause": "unsupported_inference",
+  "language": "fr",
+  "text": "Silent Quarry a utilisé le chargeur PineLatch en mars. Un autre groupe, Red Orchard, a aussi utilisé PineLatch en juin et a installé avec lui l'effaceur AshVeil. Aucun autre groupe connu ne possède AshVeil.",
+  "right": ["Red Orchard", "uses", "AshVeil"],
+  "wrong": ["Silent Quarry", "uses", "AshVeil"]
+ },
+ {
+  "id": "wrong-predicate-en",
+  "cause": "wrong_predicate",
+  "language": "en",
+  "text": "The dropper CopperMite writes the backdoor HollowReed to disk and starts it. HollowReed then downloads the stealer DuskPicker from its server. The two were written by different authors and share no code.",
+  "right": ["HollowReed", "downloads", "DuskPicker"],
+  "wrong": ["HollowReed", "variant-of", "DuskPicker"]
+ },
+ {
+  "id": "wrong-predicate-fr",
+  "cause": "wrong_predicate",
+  "language": "fr",
+  "text": "L'injecteur CopperMite écrit la porte dérobée HollowReed sur le disque et la lance. HollowReed télécharge ensuite le voleur DuskPicker depuis son serveur. Leurs auteurs sont différents et ils ne partagent aucun code.",
+  "right": ["HollowReed", "downloads", "DuskPicker"],
+  "wrong": ["HollowReed", "variant-of", "DuskPicker"]
+ },
+ {
+  "id": "wrong-direction-en",
+  "cause": "wrong_direction",
+  "language": "en",
+  "text": "The loader GravelHook drops the ransomware NightTally on every host it reaches. NightTally encrypts the files and then deletes itself.",
+  "right": ["GravelHook", "drops", "NightTally"],
+  "wrong": ["NightTally", "drops", "GravelHook"]
+ },
+ {
+  "id": "wrong-direction-fr",
+  "cause": "wrong_direction",
+  "language": "fr",
+  "text": "Le chargeur GravelHook dépose le rançongiciel NightTally sur chaque machine qu'il atteint. NightTally chiffre les fichiers puis se supprime.",
+  "right": ["GravelHook", "drops", "NightTally"],
+  "wrong": ["NightTally", "drops", "GravelHook"]
+ },
+ {
+  "id": "co-mention-en",
+  "cause": "co_mention",
+  "language": "en",
+  "text": "Three reports came out this week. The first describes how Iron Plover used the backdoor SaltWick against a port. The second is an analysis of the stealer VelvetTick, whose operators are unknown.",
+  "right": ["Iron Plover", "uses", "SaltWick"],
+  "wrong": ["Iron Plover", "uses", "VelvetTick"]
+ },
+ {
+  "id": "co-mention-fr",
+  "cause": "co_mention",
+  "language": "fr",
+  "text": "Trois rapports sont parus cette semaine. Le premier décrit comment Iron Plover a utilisé la porte dérobée SaltWick contre un port. Le deuxième analyse le voleur VelvetTick, dont les opérateurs sont inconnus.",
+  "right": ["Iron Plover", "uses", "SaltWick"],
+  "wrong": ["Iron Plover", "uses", "VelvetTick"]
+ },
+ {
+  "id": "coreference-en",
+  "cause": "coreference_error",
+  "language": "en",
+  "text": "Pale Otter sold its access to Stone Lynx in May. The buyer then deployed the ransomware BrineLock. The seller had only used the scanner RidgeEye.",
+  "right": ["Stone Lynx", "uses", "BrineLock"],
+  "wrong": ["Pale Otter", "uses", "BrineLock"]
+ },
+ {
+  "id": "coreference-fr",
+  "cause": "coreference_error",
+  "language": "fr",
+  "text": "Pale Otter a vendu son accès à Stone Lynx en mai. L'acheteur a ensuite déployé le rançongiciel BrineLock. Le vendeur n'avait utilisé que l'outil de balayage RidgeEye.",
+  "right": ["Stone Lynx", "uses", "BrineLock"],
+  "wrong": ["Pale Otter", "uses", "BrineLock"]
+ },
+ {
+  "id": "external-enrichment-en",
+  "cause": "external_enrichment",
+  "language": "en",
+  "text": "Grey Lantern used the backdoor FernCoil in this intrusion. A detection rule for the wiper QuartzMoth is given in the annex for general use. QuartzMoth played no part here.",
+  "right": ["Grey Lantern", "uses", "FernCoil"],
+  "wrong": ["Grey Lantern", "uses", "QuartzMoth"]
+ },
+ {
+  "id": "external-enrichment-fr",
+  "cause": "external_enrichment",
+  "language": "fr",
+  "text": "Grey Lantern a utilisé la porte dérobée FernCoil dans cette intrusion. Une règle de détection de l'effaceur QuartzMoth est donnée en annexe pour un usage général. QuartzMoth n'a joué aucun rôle ici.",
+  "right": ["Grey Lantern", "uses", "FernCoil"],
+  "wrong": ["Grey Lantern", "uses", "QuartzMoth"]
+ },
+ {
+  "id": "speculation-en",
+  "cause": "speculation_error",
+  "language": "en",
+  "text": "Blue Thicket used the loader OatSpindle on the first server. The ransomware CinderJay was found on the second one. The available data does not let us say whether Blue Thicket used CinderJay.",
+  "right": ["Blue Thicket", "uses", "OatSpindle"],
+  "wrong": ["Blue Thicket", "uses", "CinderJay"]
+ },
+ {
+  "id": "speculation-fr",
+  "cause": "speculation_error",
+  "language": "fr",
+  "text": "Blue Thicket a utilisé le chargeur OatSpindle sur le premier serveur. Le rançongiciel CinderJay a été trouvé sur le second. Les données disponibles ne permettent pas de dire si Blue Thicket a utilisé CinderJay.",
+  "right": ["Blue Thicket", "uses", "OatSpindle"],
+  "wrong": ["Blue Thicket", "uses", "CinderJay"]
+ },
+ {
+  "id": "negation-en",
+  "cause": "negation_error",
+  "language": "en",
+  "text": "White Sedge used the stealer LoamKey to collect passwords. Contrary to first press articles, White Sedge did not use the wiper FrostBarge.",
+  "right": ["White Sedge", "uses", "LoamKey"],
+  "wrong": ["White Sedge", "uses", "FrostBarge"]
+ },
+ {
+  "id": "negation-fr",
+  "cause": "negation_error",
+  "language": "fr",
+  "text": "White Sedge a utilisé le voleur LoamKey pour récupérer des mots de passe. Contrairement aux premiers articles de presse, White Sedge n'a pas utilisé l'effaceur FrostBarge.",
+  "right": ["White Sedge", "uses", "LoamKey"],
+  "wrong": ["White Sedge", "uses", "FrostBarge"]
+ }
+]
