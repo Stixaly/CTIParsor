@@ -10967,6 +10967,95 @@ collection is never reported as clean:</p>
   <code>main</code> that did not pass, or collector error. The cause is under <em>Collection errors</em>.</li>
 <li><code>no_results</code>: no <code>last_success_at</code> snapshot recorded yet.</li>
 </ul>
+<h3 id="first-scheduled-run">First scheduled run<a class="headerlink" href="#first-scheduled-run" title="Permanent link">&para;</a></h3>
+<p>The <a href="https://github.com/Stixaly/CTIParsor/actions/runs/52350664048">run of 2026-12-28</a> is the first one started by
+the schedule. It started at 17:45 UTC, ten hours after its time: GitHub may delay a scheduled run. It gave all six
+ecosystems a date, a commit and the page of the check. Three were clean; the three others, whose checks do not fail on all they
+find, were not shown as clean.</p>
+<table>
+<thead>
+<tr>
+<th>Ecosystem</th>
+<th>Status</th>
+<th>Last success (UTC)</th>
+<th>Commit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>python</code></td>
+<td><code>passed_clean</code></td>
+<td>2026-12-28 16:51</td>
+<td><code>eb1edcd53</code></td>
+</tr>
+<tr>
+<td><code>frontend</code></td>
+<td><code>passed_clean</code></td>
+<td>2026-12-28 16:51</td>
+<td><code>eb1edcd53</code></td>
+</tr>
+<tr>
+<td><code>container-images</code></td>
+<td><code>ran_findings_elsewhere</code></td>
+<td>2026-12-28 15:00</td>
+<td><code>6214b312e</code></td>
+</tr>
+<tr>
+<td><code>github-actions</code></td>
+<td><code>ran_findings_elsewhere</code></td>
+<td>2026-12-28 16:54</td>
+<td><code>187a702af</code></td>
+</tr>
+<tr>
+<td><code>nlp-models</code></td>
+<td><code>passed_clean</code></td>
+<td>2026-12-28 16:59</td>
+<td><code>187a702af</code></td>
+</tr>
+<tr>
+<td><code>cti-corpora</code></td>
+<td><code>ran_findings_elsewhere</code></td>
+<td>2026-12-28 17:16</td>
+<td><code>187a702af</code></td>
+</tr>
+</tbody>
+</table>
+<p>It also listed one open update for <code>frontend</code> and one for the images, one exception that ends within 30 days, and the
+coverage gaps of each ecosystem.</p>
+<p>That run met no late or failed check. The other states were tried by hand the same day, on the snapshot that
+<code>dependency_snapshot.py</code> read from the same repository:</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the snapshot, read ten days later (<code>--now 2027-01-07</code>)</td>
+<td>six <code>stale</code>, and the exception reads <code>expired</code></td>
+</tr>
+<tr>
+<td>a snapshot file cut in the middle</td>
+<td>six <code>collection_failed</code>, and the cause under <em>Collection errors</em></td>
+</tr>
+<tr>
+<td>no snapshot</td>
+<td>six <code>no_results</code></td>
+</tr>
+<tr>
+<td>the 78 closed Dependabot alerts of the repository</td>
+<td>46 advisories; one in several locks keeps the name of each file</td>
+</tr>
+<tr>
+<td><code>--audience maintainer</code> with no role</td>
+<td>refused, exit code 1</td>
+</tr>
+</tbody>
+</table>
+<p>The weekly workflow gives no advisory to the summary, which anyone can read. A maintainer passes them with
+<code>--advisories-snapshot</code> on their own machine.</p>
 <h3 id="cross-file-advisory-deduplication">Cross-file advisory deduplication<a class="headerlink" href="#cross-file-advisory-deduplication" title="Permanent link">&para;</a></h3>
 <p>When <code>--advisories-snapshot</code> is provided, <code>deduplicate_advisories()</code> groups
 findings by canonical ID or shared aliases (<code>CVE</code>, <code>GHSA</code>, <code>PYSEC</code>, <code>RUSTSEC</code>)
