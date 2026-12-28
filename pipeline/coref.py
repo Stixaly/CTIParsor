@@ -102,7 +102,7 @@ _TYPED: tuple[tuple[re.Pattern[str], str], ...] = (
                 r"trojan|virus|worm|spyware|stealer|ransomware)\b", re.I), "malware"),
     (re.compile(r"\b(?:the|this|that)\s+tool\b", re.I), "tool"),
     # The same nouns in French (#951).
-    (re.compile(r"\b(?:(?:les?|ces?|cet)\s+|l['\u2019])(?:groupe|acteur|attaquants?|assaillants?|op\u00e9rateurs?|"
+    (re.compile(r"\b(?:(?:les?|ces?|cet)\s+|l['\u2019])(?:groupe|acteur|attaquants?|assaillants?|"
                 r"mode\s+op\u00e9ratoire)\b", re.I), "threat_actor"),
     (re.compile(r"\b(?:la|cette)\s+campagne\b", re.I), "campaign"),
     (re.compile(r"\b(?:(?:la|le|ce|cet|cette)\s+|l['\u2019])(?:maliciel|(?:logiciel|programme|code)\s+malveillant|"
@@ -113,9 +113,14 @@ _TYPED: tuple[tuple[re.Pattern[str], str], ...] = (
 
 # A bare pronoun / demonstrative carries no type: it attaches to the nearest
 # preceding mention, whatever its type.
-# The French ones are not read in capitals ("IL" is a place), nor when they stand for nothing ("il est possible").
+# The French ones are not read in capitals ("IL" is a place), inside a domain name ("bank.co.il"), nor when they stand
+# for nothing ("il est possible").
 _PRONOUN = re.compile(r"\b(?:(?i:it|they|this|that|its|their)|[Ii]ls|[Ee]lles?|[Cc]el(?:ui|le)-ci|"
-                      r"[Ii]l(?!\s+(?:s['\u2019]agit|y\s+a|faut|semble|convient|est\s+(?:possible|probable))))\b")
+                      r"(?<![.\-/@])[Ii]l(?!\s+(?:ne\s+|n['\u2019])?(?:s['\u2019]agi|y\s+a|faut|faudra|semble|convient|"
+                      r"se\s+peut|est\s+(?:im)?(?:possible|probable)|est\s+(?:\u00e0|important|n\u00e9cessaire))))\b")
+
+# "Le groupe Birch Fox", "the malware Oldrat": the name follows, so the noun refers to nothing before it.
+_NAME_FOLLOWS = re.compile(r"[ \t\u00a0]+(?:[\u00ab\u201c\"'][ \u00a0]?)?[A-Z0-9]")
 
 #: Every anaphoric expression this module looks for — shared with the
 #: evaluation harness (evaluation/coref_951.py) so the counting and the
@@ -127,6 +132,11 @@ def is_anaphor(surface: str) -> bool:
     """True when `surface` (a single expression) is one of the anaphors above."""
     s = surface.strip().lower()
     return any(p.fullmatch(s) for p in ANAPHOR_PATTERNS)
+
+
+def _is_typed(surface: str) -> bool:
+    """True for "the group", which names a type; False for "it" and "that"."""
+    return any(p.fullmatch(surface) for p, _ in _TYPED)
 
 
 # ── Data ─────────────────────────────────────────────────────────────────────
@@ -360,6 +370,8 @@ def resolve_local(text: str, entities: Iterable[Any]) -> CorefResolution:
     resolved_spans: list[tuple[int, int, str, str]] = []   # treat as mentions for pass 2
     for pattern, etype in _TYPED:
         for m in pattern.finditer(text):
+            if _NAME_FOLLOWS.match(text, m.end()):
+                continue
             para = _para_of(paragraphs, m.start())
             cands = {n[2]: n for n in name_mentions_before(m.start(), para) if n[3] == etype}
             surface = m.group(0)
@@ -626,10 +638,11 @@ def resolve_llm(text: str, entities: Iterable[Any], llm_fn: Callable[[str, str],
             taken[key] = entity
             res.notes.append(CorefNote(surface=surf, start=s, end=e, resolves_to=entity,
                                        entity_type=etype, via="llm"))
-    # Rule 4: the model is told to omit an anaphor that can mean two entities.  The rules say which ones can.
+    # Rule 4: the model is told to omit an anaphor that can mean two entities.  The rules say which ones can,
+    # for "the group" only: they cannot tell a pronoun from the "that" or the "it is reported" that means no one.
     read = [(n.start, n.end) for n in (*res.notes, *res.ambiguous)]
     res.ambiguous += [n for n in resolve_local(text, entities).ambiguous
-                      if not any(n.start < e and s < n.end for s, e in read)]
+                      if _is_typed(n.surface) and not any(n.start < e and s < n.end for s, e in read)]
     return res
 
 

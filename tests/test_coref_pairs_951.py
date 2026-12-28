@@ -54,12 +54,36 @@ def test_what_the_model_leaves_out_between_two_groups_is_kept_open(lang):
     assert c.outcome(case, "llm", lambda s, u: json.dumps({"chains": [chain]})) == "guessed"  # one note, not two
 
 
-@pytest.mark.parametrize("words", ["il est possible", "il s'agit", "il y a", "IL", "file", "le groupement"])
+@pytest.mark.parametrize("words", ["il est possible", "il s'agit", "il y a", "il n'y a", "il ne faut", "il se peut",
+                                   "il est à noter", "IL", "file", "le groupement", "bank.co.il", "les opérateurs"])
 def test_a_french_word_that_stands_for_nothing_is_no_reference(words):
     from pipeline.coref import resolve_local
     entity = RawEntity(value="Alder Wolf", entity_type=EntityType.THREAT_ACTOR)
     found = resolve_local(f"Alder Wolf a visé une banque et {words} ...", [entity])
     assert not found.notes and not found.ambiguous
+
+
+@pytest.mark.parametrize("words", ["Le groupe Birch Fox", "The group Birch Fox", "Le groupe « Birch Fox »"])
+def test_a_noun_followed_by_its_name_refers_to_nothing_before(words):
+    from pipeline.coref import resolve_local
+    entities = [RawEntity(value=v, entity_type=EntityType.THREAT_ACTOR) for v in ("Alder Wolf", "Birch Fox")]
+    found = resolve_local(f"Alder Wolf hit a bank. {words} hit a port.", entities)
+    assert not found.notes and not found.ambiguous
+
+
+@pytest.mark.parametrize("sentence, held", [("The group hit banks in Ruritania.", True),
+                                            ("It is reported that banks in Ruritania were hit.", False)])
+def test_only_a_reference_with_a_type_holds_a_relationship_that_the_model_left_open(sentence, held):
+    from models.schemas import EvidenceLabel
+    from pipeline.coref import resolve_llm
+    from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted, _attach_coref
+    text = f"Alder Wolf and Birch Fox are active. {sentence}"
+    entities = [RawEntity(value=v, entity_type=EntityType.THREAT_ACTOR) for v in ("Alder Wolf", "Birch Fox")]
+    found = resolve_llm(text, entities, lambda s, u: json.dumps({"chains": []}))
+    rel = RelationshipExtracted(source_value="Alder Wolf", relationship_type="targets", target_value="Ruritania",
+                                confidence=0.8, evidence_label=EvidenceLabel.OBSERVED, evidence_text=sentence)
+    out = _attach_coref(LLMEnrichmentResult(relationships=[rel]), found, text)
+    assert (len(out.relationships), len(out.rel_review)) == ((0, 1) if held else (1, 0))
 
 
 @pytest.mark.parametrize("named, expected", [("Alder Wolf", "right"), ("Birch Fox", "wrong name")])
