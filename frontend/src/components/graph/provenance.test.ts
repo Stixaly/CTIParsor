@@ -48,6 +48,11 @@ describe('baseline vocabulary — the analyst’s STIX bundle (ADR-0090)', () =>
     expect(entityReason('baseline_report_empty')).toContain('not re-issued')
   })
 
+  it('explains a quoted rule left out for its size or for the number of rules', () => {
+    expect(entityReason('rule_too_large')).toContain('too large to be checked')
+    expect(entityReason('rule_limit_reached')).toContain('beyond the limit')
+  })
+
   it('explains a bare ATT&CK id named after its technique, and counts it a rename', () => {
     expect(entityReason('attack_id_named')).toContain('named after its technique')
     expect(isRenamed('attack_id_named')).toBe(true)

@@ -43,6 +43,7 @@ from pipeline.inbox_drop import (
     InboxConfig,
     InboxDropProcessor,
     InboxLayoutError,
+    open_regular,
 )
 from pipeline.stage4_stix_mapping import tlp_default
 
@@ -86,7 +87,7 @@ def _copy_source(claim: Path, dest: Path, digest: str) -> None:
     part = dest.with_name(f".{uuid.uuid4().hex}.part")          # hidden: the worker finds a source by `<job id>.*`
     seen = sha256()
     try:
-        with claim.open("rb") as source, part.open("xb") as target:
+        with open_regular(claim) as source, part.open("xb") as target:
             while chunk := source.read(1024 * 1024):
                 seen.update(chunk)
                 target.write(chunk)
@@ -120,7 +121,7 @@ def create_job(claim: Path, metadata: dict[str, Any], *, username: str | None = 
     suffix = Path(name).suffix.lower()
     dest = uploads_dir() / f"{job_id}{suffix}"
     try:
-        with claim.open("rb") as handle:
+        with open_regular(claim) as handle:
             check_content(handle.read(_MIME_READ_BYTES), suffix)
         refuse_if_disk_is_short()
         _copy_source(claim, dest, digest)

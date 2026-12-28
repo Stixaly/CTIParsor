@@ -10,8 +10,10 @@ each IoC reached the bundle.  Detection rules quoted in a report become indicato
 """
 
 import base64
+import functools
 import json
 import os
+from bisect import bisect_right
 from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -49,12 +51,13 @@ from pipeline.detection.pattern_check import check_pattern, net_rule_dialect
 from pipeline.detection.pattern_check import ledger_info as pattern_ledger_info
 from pipeline.detection.suricata_atoms import parse_options, rule_body, rule_header
 from pipeline.detection.yara_atoms import split_rules
-from pipeline.detection.yara_check import DOES_NOT_COMPILE, prepare_embedded_rule
+from pipeline.detection.yara_check import DOES_NOT_COMPILE, TOO_LARGE, prepare_embedded_rule
 from pipeline.edge_justification import justify
 from pipeline.generic_relations import GENERIC_VERB, HELD_REASONS, GenericReview, origin_of
 from pipeline.host_artifacts import has_literal_value
 from pipeline.ioc_role import MALICIOUS as ROLE_MALICIOUS
 from pipeline.ioc_role import OBSERVABLE_IOC_TYPES as _OBSERVABLE_IOC_TYPES
+from pipeline.markdown_text import collapse_whitespace, escape_inline
 from pipeline.mitre_db import no_tactic_reason, technique_stix_fields
 from pipeline.network_traffic import parse_network_traffic
 from pipeline.object_aliases import collect_object_aliases
@@ -1169,6 +1172,7 @@ def build_stix_bundle(
     # ships, the ledger says the role and why (ADR-0095's shape, ADR-0082's
     # "a reason, visible").
     _role_ctx = ioc_role.ReportContext(report_text) if (ioc_role.enabled() and report_text) else None
+    _lazy_report = functools.cache(lambda: _live_report(report_text))     # for the first Indicator that needs it
     if _role_ctx is not None:
         # One pass over the report indexes every observable value's mentions.
         _role_ctx.index_values([e.value for e in raw_entities
@@ -2173,7 +2177,8 @@ def build_stix_bundle(
                 indicator_types=["malicious-activity"],
                 id=indicator_id,
                 **_schemeless_url_indicator_props(
-                    literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), report_text),
+                    literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), report_text,
+                    live=_lazy_report),
             )
             stix_objects.append(indicator)
             indicators_by_id[indicator_id] = indicator
@@ -2257,7 +2262,8 @@ def build_stix_bundle(
                 id=indicator_id,
                 **_schemeless_url_indicator_props(entity.value, report_text,
                                                   written=entity.written,
-                                                  evidence_text=entity.evidence_text),
+                                                  evidence_text=entity.evidence_text,
+                                                  live=_lazy_report),
             )
             stix_objects.append(indicator)
             indicators_by_id[indicator_id] = indicator
@@ -2276,24 +2282,41 @@ def build_stix_bundle(
 
     # --- Indicator SDOs for detection rules embedded verbatim in the report (ADR-0042) ---
     seen_embedded_rule_ids: set[str] = set()
+
+    # At most _MAX_EMBEDDED_RULES quoted rules are read, all formats together: each
+    # check runs a parser on report text.  A rule beyond the bound is not exported.
+    _yara_rules = [r for r in split_rules(report_text) if not r.is_private]
+    _net_rules = _find_embedded_net_rules(report_text)
+    _unchecked = max(0, len(_yara_rules) - _MAX_EMBEDDED_RULES)
+    _yara_rules = _yara_rules[:_MAX_EMBEDDED_RULES]
+    _budget = _MAX_EMBEDDED_RULES - len(_yara_rules)
+    _unchecked += max(0, len(_net_rules) - _budget)
+    _net_rules = _net_rules[:_budget]
+    _sigma_rules, _sigma_skipped = _scan_embedded_sigma_rules(report_text, limit=_budget - len(_net_rules))
+    _unchecked += sum(1 for _, _reason in _sigma_skipped if _reason == _RULE_LIMIT)
+    _sigma_skipped = [s for s in _sigma_skipped if s[1] != _RULE_LIMIT]
+    if _unchecked:
+        logger.warning(f"[Stage 4] {_unchecked} quoted detection rules beyond the bounds were not "
+                       "checked and are not exported")
+        led.entity(f"{_unchecked} quoted detection rules", "indicator", "dropped", reason=_RULE_LIMIT)
     if not indicators:
         # ADR-0117: a rule the report quotes and the bundle does not carry is said, with why.
         for _ptype, _title in (
-            *(("yara", r.name) for r in split_rules(report_text) if not r.is_private),
-            *((t, title) for t, _, title in _find_embedded_net_rules(report_text)),
-            *(("sigma", str(doc.get("title", ""))) for _, doc in _find_embedded_sigma_rules(report_text)),
+            *(("yara", r.name) for r in _yara_rules),
+            *((t, title) for t, _, title in _net_rules),
+            *(("sigma", str(doc.get("title", ""))) for _, doc in _sigma_rules),
         ):
             led.entity(_title, "indicator", "dropped", reason="out_of_scope", pattern_type=_ptype)
+        _yara_rules, _net_rules, _sigma_rules, _sigma_skipped = [], [], [], []
 
     # A rule that does not compile is left out (ADR-0067): OpenCTI refuses the
     # Indicator, then every edge to it.  The layout's damage is repaired first.
-    for _rule in (split_rules(report_text) if indicators else ()):
-        if _rule.is_private:
-            continue
+    for _rule in _yara_rules:
         _prepared = prepare_embedded_rule(_rule.body, _rule.imports)
-        if _prepared.status == DOES_NOT_COMPILE:
+        if _prepared.status in (DOES_NOT_COMPILE, TOO_LARGE):
             led.left_out(stix_ids.indicator_id(_prepared.pattern), "object",
-                         "rule_does_not_compile", name=f"Yara rule: {_rule.name}",
+                         TOO_LARGE if _prepared.status == TOO_LARGE else "rule_does_not_compile",
+                         name=f"Yara rule: {_rule.name}",
                          error=_prepared.error, **_prepared.ledger_info())
             continue
         _add_embedded_rule_indicator(
@@ -2305,7 +2328,7 @@ def build_stix_bundle(
         )
 
     # The same gate for the other formats, with OpenCTI's own parsers (ADR-0070).
-    for _ptype, _pattern, _title in (_find_embedded_net_rules(report_text) if indicators else ()):
+    for _ptype, _pattern, _title in _net_rules:
         _ptype, _status, _error, _retyped = net_rule_dialect(_ptype, _pattern)
         if _status == PATTERN_REFUSED:
             led.left_out(stix_ids.indicator_id(_pattern), "object", "rule_does_not_parse",
@@ -2319,7 +2342,6 @@ def build_stix_bundle(
             ledger=led, ledger_info=pattern_ledger_info(_status, _retyped),
         )
 
-    _sigma_rules, _sigma_skipped = _scan_embedded_sigma_rules(report_text) if indicators else ([], [])
     for _title, _reason in _sigma_skipped:
         # A rule the report states and the bundle does not carry: said, with why (#997).
         led.entity(_title, "indicator", "dropped", reason=_reason, pattern_type="sigma")
@@ -2778,7 +2800,7 @@ def build_stix_bundle(
         if original_filename:
             ref_kwargs: dict = {
                 "source_name": "original_document",
-                "description": f"Original CTI report: {original_filename}",
+                "description": f"Original CTI report: {_markdown_filename(original_filename)}",
             }
             if source_hash:
                 ref_kwargs["hashes"] = {"SHA-256": source_hash}
@@ -3778,9 +3800,21 @@ def _escape_stix_like(v: str) -> str:
         v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"))
 
 
+def _markdown_filename(name: str) -> str:
+    """A file name in a description that is rendered as Markdown: escaped as
+    report_markdown.py does, except an underscore between two letters or digits,
+    which cannot mark emphasis, so that an ordinary name reads as it is."""
+    pieces = escape_inline(collapse_whitespace(name)).split("\\_")
+    out = pieces[0]
+    for left, right in zip(pieces, pieces[1:], strict=False):
+        out += ("_" if left[-1:].isalnum() and right[:1].isalnum() else "\\_") + right
+    return out
+
+
 def _schemeless_url_indicator_props(value: str, report_text: str, *,
                                     written: str | None = None,
-                                    evidence_text: str | None = None) -> dict:
+                                    evidence_text: str | None = None,
+                                    live: Callable[[], tuple] | None = None) -> dict:
     """Custom properties of the Indicator of a host+path written without a scheme
     (#1006): the form the report wrote (x_ctiparsor_written) and the sentence that
     holds it (x_evidence_text, the key relationships carry).  Empty dict for any
@@ -3789,7 +3823,7 @@ def _schemeless_url_indicator_props(value: str, report_text: str, *,
     `report_text`."""
     if _schemeless_url_path(value) is None:
         return {}
-    written = written or _written_form_in_report(report_text, value) or value
+    written = written or _written_form_in_report(report_text, value, live=live) or value
     citation = evidence_text or _citation_in_report(report_text, value)
     props: dict = {"allow_custom": True, "x_ctiparsor_written": written}
     if citation:
@@ -3797,13 +3831,21 @@ def _schemeless_url_indicator_props(value: str, report_text: str, *,
     return props
 
 
-def _written_form_in_report(report_text: str, value: str) -> str | None:
-    """The form `report_text` writes `value` in (the inverse of refang), or None."""
-    if not report_text:
-        return None
+def _live_report(report_text: str) -> tuple:
+    """(the refanged report in lower case, the offset in `report_text` of each of its characters)."""
     from pipeline.stage2_extraction import refang_with_offsets
     refanged, offsets = refang_with_offsets(report_text)
-    i = refanged.lower().find(value.lower())
+    return refanged.lower(), offsets
+
+
+def _written_form_in_report(report_text: str, value: str, *,
+                            live: Callable[[], tuple] | None = None) -> str | None:
+    """The form `report_text` writes `value` in (the inverse of refang), or None.
+    `live` gives _live_report(report_text), computed once per build."""
+    if not report_text:
+        return None
+    lowered, offsets = live() if live else _live_report(report_text)
+    i = lowered.find(value.lower())
     if i == -1:
         return None
     j = i + len(value)
@@ -3943,6 +3985,8 @@ _NET_RULE_ACTIONS = ("alert", "drop", "reject", "pass", "log")
 _RE_SIGMA_TITLE = compile_pattern(r"(?m)^title[" + PY_WHITESPACE + "]*:[" + PY_WHITESPACE + "]*[^"
                                   + PY_WHITESPACE + "]")
 _RE_SIGMA_NEXT_TITLE = compile_pattern(r"^title[" + PY_WHITESPACE + "]*:")
+# The same, over the whole text: every line a candidate ends before.
+_RE_SIGMA_TITLE_LINE = compile_pattern(r"(?m)^title[" + PY_WHITESPACE.replace("\n", "") + "]*:")
 
 
 def _add_embedded_rule_indicator(
@@ -4023,6 +4067,13 @@ def _add_embedded_rule_indicator(
             ledger.object(rel, "embedded_rule_title", title=title, name=candidate_name)
 
 
+_MAX_EMBEDDED_RULES = 500     # quoted rules checked per report
+_RULE_LIMIT = "rule_limit_reached"
+# Characters handed to the YAML parser for all the Sigma candidates of a report.  A
+# candidate is parsed up to 60 times, and a parse costs up to about 6 µs a character.
+_MAX_SIGMA_YAML_CHARS = 4_000_000
+
+
 def _find_embedded_net_rules(report_text: str) -> list[tuple[str, str, str]]:
     """
     Find Suricata/Snort rules embedded verbatim in report text (ADR-0042).
@@ -4087,7 +4138,8 @@ def _find_embedded_sigma_rules(report_text: str) -> list[tuple[str, dict]]:
     return _scan_embedded_sigma_rules(report_text)[0]
 
 
-def _scan_embedded_sigma_rules(report_text: str) -> tuple[list[tuple[str, dict]], list[tuple[str, str]]]:
+def _scan_embedded_sigma_rules(report_text: str, *, limit: int | None = None,
+                               ) -> tuple[list[tuple[str, dict]], list[tuple[str, str]]]:
     """
     The scan behind _find_embedded_sigma_rules, which also says what it gave up
     on (#997).
@@ -4096,7 +4148,9 @@ def _scan_embedded_sigma_rules(report_text: str) -> tuple[list[tuple[str, dict]]
     and skipped as (title, reason) pairs, the title being the rule's `title:`
     line.  Reasons: "sigma_rule_end_not_found" (the window ran out before the
     rule did), "sigma_rule_invalid_yaml" (no reduction of the candidate parses
-    with title and detection).
+    with title and detection).  `limit` bounds the candidates parsed, and
+    _MAX_SIGMA_YAML_CHARS what they hand to the parser; the ones beyond either
+    are skipped as "rule_limit_reached".
     """
     results: list[tuple[str, dict]] = []
     skipped: list[tuple[str, str]] = []
@@ -4111,16 +4165,17 @@ def _scan_embedded_sigma_rules(report_text: str) -> tuple[list[tuple[str, dict]]
     # oversized rule (a long file-hash/path allowlist) gets caught by the
     # guard below instead of parsed.
     _MAX_CANDIDATE_CHARS = 200_000
+    examined = parsed_chars = 0
+    # Found once: splitting a whole window for each "title:" line cost its size each time.
+    boundaries = [b.start() for b in _RE_SIGMA_TITLE_LINE.finditer(report_text)]
     for m in _RE_SIGMA_TITLE.finditer(report_text):
         window_end = min(m.start() + _MAX_CANDIDATE_CHARS, len(report_text))
-        lines = report_text[m.start():window_end].split("\n")
+        k = bisect_right(boundaries, m.start())
+        found_boundary = k < len(boundaries) and boundaries[k] < window_end
+        lines = report_text[m.start():boundaries[k] if found_boundary else window_end].split("\n")
+        if found_boundary:
+            lines.pop()         # the empty text before the next "title:" line
         end_idx = len(lines)
-        found_boundary = False
-        for i in range(1, len(lines)):
-            if _RE_SIGMA_NEXT_TITLE.match(lines[i]):
-                end_idx = i
-                found_boundary = True
-                break
         if window_end < len(report_text) and not found_boundary:
             # The window ran out before finding either the next rule or the
             # document's end: where this rule actually stops is unknown, and
@@ -4129,11 +4184,23 @@ def _scan_embedded_sigma_rules(report_text: str) -> tuple[list[tuple[str, dict]]
             # function's own contract -- skip rather than guess.
             skipped.append((_sigma_title_line(lines[0]), "sigma_rule_end_not_found"))
             continue
-        parsed = False
+        # A candidate that never says "detection" cannot parse to a rule: it is not parsed
+        # and does not count against the limit.
+        if not any("detection" in ln for ln in lines[:end_idx]):
+            continue
+        if limit is not None and examined >= limit:
+            skipped.append((_sigma_title_line(lines[0]), _RULE_LIMIT))
+            continue
+        examined += 1
+        parsed = out_of_budget = False
         for shrink in range(min(end_idx, 60)):
             candidate = "\n".join(lines[:end_idx - shrink]).strip()
             if not candidate:
                 break
+            if parsed_chars + len(candidate) > _MAX_SIGMA_YAML_CHARS:
+                out_of_budget = True
+                break
+            parsed_chars += len(candidate)
             try:
                 doc = yaml.safe_load(candidate)
             except yaml.YAMLError:
@@ -4142,6 +4209,9 @@ def _scan_embedded_sigma_rules(report_text: str) -> tuple[list[tuple[str, dict]]
                 results.append((candidate, doc))
                 parsed = True
                 break
+        if out_of_budget:
+            skipped.append((_sigma_title_line(lines[0]), _RULE_LIMIT))
+            continue
         # A `title:` line in prose with no `detection:` block is no rule given up
         # on, only a word: the ledger records the candidates that were rules.
         if not parsed and any(ln.lstrip().startswith("detection:") for ln in lines[:end_idx]):
