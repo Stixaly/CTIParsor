@@ -40,12 +40,17 @@ logger = get_logger(__name__)
 COMPILES = "compiles"
 DOES_NOT_COMPILE = "does_not_compile"
 UNVERIFIED = "unverified"
+TOO_LARGE = "rule_too_large"      # not handed to the compiler: over MAX_RULE_CHARS
 
 _SECTION = re.compile(r"^\s*(meta|strings|condition)\s*:")
 _META_STRING = re.compile(r'^\s*\w+\s*=\s*"')
 # A wrapped meta value is one sentence, cut once or twice by the layout.
 # Past this, the open quote is more likely a mistake than a wrap.
 _MAX_CONTINUATION_LINES = 3
+# The largest rule handed to the compiler, in this process.  A rule quoted in a
+# report is a few kilobytes; packer and hash-list rules of public corpora reach tens.
+# Larger than pattern_check's bound for net rules, which fits one line.
+MAX_RULE_CHARS = 65_536
 
 _warned_unverified = False
 
@@ -53,7 +58,7 @@ _warned_unverified = False
 @dataclass(frozen=True)
 class PreparedRule:
     pattern: str
-    status: str                       # COMPILES | DOES_NOT_COMPILE | UNVERIFIED
+    status: str                       # COMPILES | DOES_NOT_COMPILE | TOO_LARGE | UNVERIFIED
     error: str | None = None          # the compiler's message, when it refused
     rejoined_lines: int = 0           # continuation lines joined back into a meta string
     added_imports: tuple[str, ...] = ()
@@ -181,6 +186,8 @@ def compile_status(source: str) -> tuple[str, str | None]:
     # for the Sigma and Suricata parsers).
     if not source.strip():
         return DOES_NOT_COMPILE, "empty rule: nothing to compile"
+    if len(source) > MAX_RULE_CHARS:
+        return TOO_LARGE, f"longer than {MAX_RULE_CHARS} characters: not compiled"
     try:
         import yara
     except ImportError:

@@ -987,6 +987,30 @@ OCR'd whole; otherwise only those pages are, in place.
 Another language needs its `tesseract-ocr-<lang>` package added to the
 `Dockerfile` and an image rebuild.
 
+## Size bounds on a report
+
+```env
+# MAX_REPORT_CHARS=10000000
+```
+
+After ingestion, at most `MAX_REPORT_CHARS` characters of a report's text are
+kept (1000 to 50000000). A longer text is cut at the end of a line, and the
+Stage 1 entry of the stage report says how much was read.
+
+The other bounds are fixed:
+
+- A PDF page is rendered (OCR, figures) to at most 40 million pixels. A larger
+  page is rendered at a lower resolution, down to 72 DPI; below that it is
+  skipped, and the stage report says so.
+- A figure image above 10 MiB is not sent to the vision model.
+- A YARA rule above 65,536 characters is not compiled, so it is not exported.
+  The mapping ledger says `rule_too_large`, for a rule quoted in a report and
+  for one of a baseline bundle.
+- At most 500 quoted detection rules of one report are checked, all formats
+  together, and at most 4 million characters are handed to the YAML parser for
+  its Sigma rules. The others are not exported, and the mapping ledger says how
+  many (`rule_limit_reached`).
+
 ## Logging
 
 ```env

@@ -26,7 +26,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 logger = logging.getLogger(__name__)
 
@@ -116,10 +116,24 @@ def _normalize_extensions(extensions: frozenset[str]) -> frozenset[str]:
     return frozenset(normalized)
 
 
+def open_regular(path: Path) -> BinaryIO:
+    """Open a deposited file for reading.  Never through a link, and never a pipe or
+    a device: the entry may have been swapped since it was looked at, so the check is
+    made on what is open.  Raises OSError (ELOOP for a link)."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(errno.ELOOP, "not a regular file", str(path))
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def _sha256_file(path: Path) -> str:
     """Compute the SHA-256 hex digest of a regular file using 64 KiB chunks."""
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with open_regular(path) as handle:
         while True:
             chunk = handle.read(_HASH_CHUNK_BYTES)
             if not chunk:
@@ -665,7 +679,12 @@ class InboxDropProcessor:
         if st.st_size > _MAX_TLP_SIDECAR_BYTES:
             return None, f"TLP sidecar exceeds {_MAX_TLP_SIDECAR_BYTES} bytes"
         try:
-            raw = tlp_path.read_bytes().decode("utf-8").strip().upper()
+            with open_regular(tlp_path) as handle:
+                raw = handle.read(_MAX_TLP_SIDECAR_BYTES + 1).decode("utf-8").strip().upper()
+        except FileNotFoundError:
+            return None, None
+        except OSError:
+            return None, "TLP sidecar must be a readable regular file"
         except UnicodeDecodeError:
             return None, "TLP sidecar is not valid UTF-8"
         if raw not in VALID_TLP_LEVELS:
@@ -1078,7 +1097,19 @@ class InboxDropProcessor:
             digest = _sha256_file(claim_path)
         except FileNotFoundError:
             return None
-        except PermissionError:
+        except OSError as err:
+            if err.errno == errno.ELOOP:        # swapped for a link or a pipe since the lstat
+                return self._quarantine_entry(
+                    entry_path=claim_path,
+                    filename=entry_name,
+                    status="rejected",
+                    reason_code="non_regular_file",
+                    detail="Claimed entry is no longer a regular file",
+                    tlp=tlp_value,
+                    cleanup_paths=cleanup_sidecars,
+                )
+            if not isinstance(err, PermissionError):
+                raise
             refused = self._quarantine_entry(
                 entry_path=claim_path,
                 filename=entry_name,

@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Iterator, Set
 
 from pipeline.bundle_export import PROP_REVIEW_STATUS
+from pipeline.markdown_text import defang
 
 DOMAIN_CHAINS = {
     "enterprise-attack": "mitre-attack",
@@ -130,7 +131,8 @@ def build_layer(
         if not isinstance(review, str) or review not in _REVIEW:
             review = "unreviewed"
         citation = pattern.get("description")
-        comment = citation[:MAX_COMMENT_CHARS] if isinstance(citation, str) else ""
+        # Defanged: a baseline bundle's description ships as received (ADR-0090).
+        comment = defang(citation)[:MAX_COMMENT_CHARS] if isinstance(citation, str) else ""
         # Compare comments at equal review strength to break ties independently of object order.
         annotation = (_REVIEW_PRIORITY[review], comment, review)
         stix_id = pattern.get("id")

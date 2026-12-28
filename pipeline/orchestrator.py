@@ -26,6 +26,7 @@ import os
 import re
 import threading
 import time
+from array import array
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
@@ -292,7 +293,7 @@ class RunResult:
     # The report as written and the offset in it of each character of `text`, which
     # is refanged (#1392).  Kept up to Stage 2, and only when the report wrote a
     # technology's name defanged ("asp[.]net"): it is then an indicator.
-    source: tuple[str, list[int]] | None = None
+    source: "tuple[str, array[int]] | None" = None
     reference_date: datetime | None = None
     # The document anchor relationship dates resolve against, with its source
     # (ADR-0063 §4): a pipeline.temporal.Anchor, or None.
@@ -826,6 +827,7 @@ class _Run:
 
     def ingest(self) -> None:
         from pipeline.stage1_ingestion import (
+            cap_report_text,
             chunk_text,
             extract_anchor,
             extract_reference_date,
@@ -867,6 +869,8 @@ class _Run:
         else:
             raise ValueError("Document needs a file_path or a text")
         self.hooks.check_timeout()
+        # Cut before anything keeps an offset per character of it.
+        raw_text, text_cut = cap_report_text(raw_text)
         # Refang immediately so entity values (stored refanged) can be found in
         # the displayed text.  "keepassxc[.]us[.]org" → "keepassxc.us.org"
         self.r.text = refang(raw_text)
@@ -941,7 +945,8 @@ class _Run:
         details["language"] = language_record(self.r.text)
         self.record("1", DEGRADED if pages_failed or notes else RAN, reason, t_ingest + time.monotonic() - t0,
                     details=details,
-                    chars=len(self.r.text), chunks=len(self.r.chunks))
+                    chars=len(self.r.text), chunks=len(self.r.chunks),
+                    partial_reads=[text_cut.as_dict()] if text_cut else None)
         self.hooks.progress("stage", {
             "stage": 1, "label": "Ingestion",
             "chars": len(self.r.text), "chunks": len(self.r.chunks),
@@ -985,6 +990,7 @@ class _Run:
         from pipeline.stage1f_figures import (
             count_unexpected_kind,
             figures_partial_read,
+            figures_too_large_partial_read,
             find_figures_error,
             inject_append,
             map_verbatim,
@@ -993,7 +999,7 @@ class _Run:
         from pipeline.stage2_extraction import refang
 
         t0 = time.monotonic()
-        figure_cut = None
+        figure_cuts: list[PartialRead] = []
         try:
             # The head of the report is MM-AttacKG's Global-Context: title and
             # opening paragraphs tell a model which campaign a bare hostname
@@ -1001,7 +1007,7 @@ class _Run:
             reads = read_figures(str(pdf), vision, cache=SqliteReadCache(),
                                  global_context=self.r.text[:2000])
             # #940: a figure bound that cut says so in the stage report.
-            figure_cut = figures_partial_read()
+            figure_cuts = [c for c in (figures_partial_read(), figures_too_large_partial_read()) if c]
             reads = map_verbatim(reads, refang)
             self.r.text, self.r.figure_spans = inject_append(self.r.text, reads)
             self.r.figure_provider = vision.name
@@ -1032,9 +1038,9 @@ class _Run:
             reason += f"; figures not detected: {not_detected}"
         self.record("1f", DEGRADED if unexpected or not_detected else RAN, reason, time.monotonic() - t0,
                     details=egress_note, figures=len(reads), read=kept, unexpected_kind=unexpected,
-                    partial_reads=[figure_cut.as_dict()] if figure_cut else None)
+                    partial_reads=[c.as_dict() for c in figure_cuts] or None)
 
-    def _chunk_sources(self) -> list[tuple[str, list[int]] | None]:
+    def _chunk_sources(self) -> "list[tuple[str, array[int]] | None]":
         """What `extract_entities` needs to know how each chunk was written (#1392);
         None for each chunk when no name of the text depends on it."""
         if self.r.source is None:
@@ -1045,9 +1051,9 @@ class _Run:
         # The figures Stage 1f appended were not in the report's own text: they are
         # read as they stand.
         appended = self.r.text[len(offsets):]
-        offsets = [*offsets, *range(len(written), len(written) + len(appended))]
+        offsets = offsets + array("I", range(len(written), len(written) + len(appended)))
         self.r.source = (written + appended, offsets)
-        return [(self.r.source[0], [offsets[i] for i in at])
+        return [(self.r.source[0], array("I", map(offsets.__getitem__, at)))
                 for at in chunk_offsets(self.r.text, chunk_size_for(len(self.r.text)))]
 
     def extract(self) -> None:

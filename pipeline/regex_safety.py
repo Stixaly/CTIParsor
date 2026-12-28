@@ -25,6 +25,7 @@ except ImportError:
 #: and runs each entry on adversarial input; a new one fails it until it is
 #: rewritten for RE2 or measured and added there.
 FALLBACKS: list[tuple[str, str]] = []
+_warned_no_re2 = False
 
 # RE2 has no equivalent of re's integer flags -- it takes them as an inline
 # prefix in the pattern itself ("(?i)", "(?m)", "(?s)", combinable "(?im)").
@@ -102,6 +103,11 @@ def compile_pattern(pattern: str, flags: int = 0):
     flag re2's inline syntax has no equivalent for, or if re2 rejects the
     pattern itself (e.g. a backreference, which RE2's syntax does not support).
     """
+    global _warned_no_re2
+    if not _RE2_AVAILABLE and not _warned_no_re2:
+        _warned_no_re2 = True
+        _logger.warning("google-re2 is not installed: patterns run with re on report text, "
+                        "with no linear-time guarantee (ADR-0049)")
     if _RE2_AVAILABLE:
         if flags & ~_RE2_MAPPABLE_FLAGS == 0:
             prefix_letters = "".join(
