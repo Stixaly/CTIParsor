@@ -11206,17 +11206,17 @@ with its volumes:</p>
    <code>tests/fixtures/baselines/opencti_report.txt</code> with <code>opencti_report.json</code> as
    its baseline; <code>rejected</code>, the same job exported again after the malware
    WellMess is rejected. Each job's <code>git_rev</code> is read from the database;</li>
-<li>OpenCTI 7.261215.0 and its backing services from
+<li>OpenCTI 7.261224.0 and its backing services from
    <code>docker/opencti-test/compose.yaml</code>, in the project <code>ctiparsor-opencti-check</code>,
    only the platform's port published, on <code>127.0.0.1:4000</code>, with secrets made for
    the run: <code>docker/opencti-test/.env</code> is not read;</li>
-<li><code>scripts/opencti_import_check.py</code>, with pycti 7.261215.0 in a venv of its
+<li><code>scripts/opencti_import_check.py</code>, with pycti 7.261224.0 in a venv of its
    own: the analyst's baseline, then <code>enriched</code> as a user whose maximum
    confidence is 50, then <code>enriched</code>, <code>rejected</code> and <code>full</code> as admin.</li>
 </ol>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="c1"># once: the pycti venv, outside the project's .venv, from its hashed lock</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>~/.cache/ctiparsor-pycti-7.261215.0
-<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>~/.cache/ctiparsor-pycti-7.261215.0/bin/pip<span class="w"> </span>install<span class="w"> </span>--require-hashes<span class="w"> </span>--no-deps<span class="w"> </span>-r<span class="w"> </span>requirements/requirements-opencti.lock.txt
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>python3<span class="w"> </span>-m<span class="w"> </span>venv<span class="w"> </span>~/.cache/ctiparsor-pycti-7.261224.0
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a>~/.cache/ctiparsor-pycti-7.261224.0/bin/pip<span class="w"> </span>install<span class="w"> </span>--require-hashes<span class="w"> </span>--no-deps<span class="w"> </span>-r<span class="w"> </span>requirements/requirements-opencti.lock.txt
 <a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="c1"># from the checkout, as root when Docker needs root (sudo)</span>
 <a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>bash<span class="w"> </span>scripts/check_opencti_candidate.sh<span class="w"> </span>--image<span class="w"> </span>ghcr.io/stixaly/ctiparsor:sha-&lt;commit&gt;
 </code></pre></div>
@@ -11320,7 +11320,7 @@ checks of step 7 of <a href="../../releases/1.0-real-use/">the real-use protocol
 what OpenCTI holds. It needs the pycti venv above and an admin token (the import
 of marking definitions and of the bundle's objects needs the capabilities the
 A4 check grants):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>~/.cache/ctiparsor-pycti-7.261215.0/bin/python<span class="w"> </span>scripts/opencti_import_bundle.py<span class="w"> </span>BUNDLE.json<span class="w"> </span><span class="se">\</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>~/.cache/ctiparsor-pycti-7.261224.0/bin/python<span class="w"> </span>scripts/opencti_import_bundle.py<span class="w"> </span>BUNDLE.json<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="w">    </span>--token-file<span class="w"> </span>TOKEN_FILE<span class="w"> </span><span class="o">[</span>--url<span class="w"> </span>http://127.0.0.1:4000<span class="o">]</span><span class="w"> </span><span class="o">[</span>--timeout<span class="w"> </span><span class="m">120</span><span class="o">]</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="w">    </span><span class="o">[</span>--image-digest<span class="w"> </span>sha256:&lt;<span class="m">64</span><span class="w"> </span>hex&gt;<span class="o">]</span>
 </code></pre></div>
