@@ -109,7 +109,7 @@ entry per real-world thing, not per mention.
   between two merely co-cited entities counts as a false positive.
 * Every relation carries an **`assertion`** (gold format v2, mandatory):
   * `assertion: "stated"` — the report states the relation, with the `quote`
-    that shows it. The primary relation score (`relations.stated`) holds the
+    that shows it. The relation score (`relations.stated`, and `relations.covered` drawn from it) holds the
     pipeline to exactly these.
   * `assertion: "enrichment"` — the relation is verifiable in an external
     base (ATT&CK, a public database) but is ABSENT from the report. It must

@@ -1321,7 +1321,7 @@ def cmd_inhouse_score(args) -> None:
     printed.
 
     The relations score is doubled (gold format v2, issue #933):
-    `relations.stated` against the stated relations — the primary metric — and
+    `relations.stated` against the stated relations — the historical metric — and
     `relations.with_enrichment` against the whole gold, each with tp/fp/fn and
     precision/recall/f1, in micro AND macro, per document AND per STIX type of
     the triple.  The report is format "inhouse-score/3" when both exist, else

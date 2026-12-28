@@ -31,7 +31,7 @@ or `enrichment` — verifiable in an external base (ATT&CK, say) but ABSENT from
 the report; an enrichment carries `provenance` (`source`, `version`, optional
 `ref_id`) and never a report `quote`.  A v1 file (no `format`) is accepted: a
 relation without `assertion` then counts as `stated`.  The relations score is
-doubled: `relations.stated` (predictions vs the stated relations — the primary
+doubled: `relations.stated` (predictions vs the stated relations — the historical
 metric) and `relations.with_enrichment` (predictions vs the whole gold).
 Two entities merely co-mentioned never make a relation.
 
