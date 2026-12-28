@@ -73,6 +73,23 @@ def test_the_checks_in_a_row(verdicts, expected):
     assert arms.decision(verdicts, ()) == arms.KEPT
 
 
+def test_a_claim_the_answer_skipped_was_not_judged(gold):
+    def model(system, user):
+        if "List every relationship" in user:
+            return "[]"
+        return json.dumps([{"n": 1, "verified": True, "quote": "Alder Wolf used Oldrat."}])
+    verdicts = {(i["doc_id"], i["source"]): i["verdicts"]["3d"] for i in _report(gold, model)["items"]}
+    assert verdicts["doc-a", "Alder Wolf"] == vb.RETENU
+    assert verdicts["doc-a", "Birch Fox"] == vb.ERREUR
+
+
+def test_the_second_extraction_is_given_the_types(gold):
+    asked = []
+    _report(gold, lambda system, user: asked.append(user) or _model()(system, user))
+    second = [u for u in asked if "List every relationship" in u]
+    assert second and all("variant-of" in u and "{types}" not in u for u in second)
+
+
 def test_the_read_relationships_replace_the_made_up_ones(gold):
     report = _report(gold, _model())
     assert [(i["source"], i["vrai"]) for i in report["items"]] == [

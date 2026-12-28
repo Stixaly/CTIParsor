@@ -115,7 +115,7 @@
   "id": "external-enrichment-en",
   "cause": "external_enrichment",
   "language": "en",
-  "text": "Grey Lantern used the backdoor FernCoil in this intrusion. A detection rule for the wiper QuartzMoth is given in the annex for general use. QuartzMoth played no part here.",
+  "text": "Grey Lantern used the backdoor FernCoil in this intrusion. A detection rule for the wiper QuartzMoth is given in the annex for general use.",
   "right": ["Grey Lantern", "uses", "FernCoil"],
   "wrong": ["Grey Lantern", "uses", "QuartzMoth"]
  },
@@ -123,7 +123,7 @@
   "id": "external-enrichment-fr",
   "cause": "external_enrichment",
   "language": "fr",
-  "text": "Grey Lantern a utilisé la porte dérobée FernCoil dans cette intrusion. Une règle de détection de l'effaceur QuartzMoth est donnée en annexe pour un usage général. QuartzMoth n'a joué aucun rôle ici.",
+  "text": "Grey Lantern a utilisé la porte dérobée FernCoil dans cette intrusion. Une règle de détection de l'effaceur QuartzMoth est donnée en annexe pour un usage général.",
   "right": ["Grey Lantern", "uses", "FernCoil"],
   "wrong": ["Grey Lantern", "uses", "QuartzMoth"]
  },

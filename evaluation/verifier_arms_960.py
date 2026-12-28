@@ -12,7 +12,11 @@ checks one after the other.  A candidate that one check could not judge (no answ
 arm, so all the arms are read on the same candidates.  The intervals draw the events again, not the relationships:
 two reports of one event are drawn together.
 
-3e counts here as a refusal when the second model does not find the relationship.  The product only lowers its
+A relationship that 3d keeps but marks denied or hypothetical is `marked`: the check saw that the text does not affirm
+it, so it is not kept here.
+
+3e is a second extraction by the same model, which does not see the relationships; the product asks another provider
+(CONSENSUS_PROVIDER).  It counts here as a refusal when it does not find the relationship.  The product only lowers its
 confidence: `3b+3d+3e` is what a strict use of the three would keep, not what ships."""
 from __future__ import annotations
 
@@ -27,8 +31,8 @@ from typing import Any
 from evaluation import verifier_bench as vb
 from evaluation.relation_readings_1022 import family_of
 
-KEPT, REVIEW, REFUSED, ERROR = "kept", "review", "refused", "error"
-_READ = {vb.RETENU: KEPT, vb.CORROBORE: KEPT, vb.INDETERMINE: REVIEW, vb.REJETE: REFUSED,
+KEPT, MARKED, REVIEW, REFUSED, ERROR = "kept", "marked", "review", "refused", "error"
+_READ = {vb.RETENU: KEPT, vb.CORROBORE: KEPT, vb.MARQUE: MARKED, vb.INDETERMINE: REVIEW, vb.REJETE: REFUSED,
          vb.NON_CORROBORE: REFUSED, vb.ERREUR: ERROR}
 ARMS: dict[str, tuple[str, ...]] = {"none": (), "3b": ("3b",), "3d": ("3d",), "3e": ("3e",),
                                     "3b+3d": ("3b", "3d"), "3b+3d+3e": ("3b", "3d", "3e")}
@@ -40,9 +44,10 @@ Row = dict[str, Any]
 
 
 def decision(verdicts: dict[str, str], checks: Sequence[str]) -> str:
-    """What the checks decide one after the other: one refusal refuses, then an error, then a review."""
+    """What the checks decide one after the other: one refusal refuses, then an error, then a
+    review, then a mark."""
     seen = {_READ[verdicts[c]] for c in checks}
-    return next((d for d in (REFUSED, ERROR, REVIEW) if d in seen), KEPT)
+    return next((d for d in (REFUSED, ERROR, REVIEW, MARKED) if d in seen), KEPT)
 
 
 def scores(rows: Sequence[Row], arm: str) -> dict[str, float | None]:
@@ -108,12 +113,13 @@ def compare(report: dict[str, Any]) -> dict[str, Any]:
             if rows:
                 categories[category] = {
                     "right": rows[0]["vrai"], "candidates": len(rows),
-                    **{d: sum(r["arms"][arm] == d for r in rows) for d in (KEPT, REVIEW, REFUSED)},
+                    **{d: sum(r["arms"][arm] == d for r in rows) for d in (KEPT, MARKED, REVIEW, REFUSED)},
                     "kept_share": _round(_share(rows, arm)),
                     "ci95": interval(rows, lambda sample, a=arm: _share(sample, a))}   # type: ignore[misc]
         out["arms"][arm] = {
             **{k: _round(v) for k, v in scores(judged, arm).items()},
             "review_share": round(sum(r["arms"][arm] == REVIEW for r in judged) / len(judged), 4),
+            "marked_share": round(sum(r["arms"][arm] == MARKED for r in judged) / len(judged), 4),
             "difference": None if arm == REFERENCE else {
                 m: {"observed": _round(_difference(arm, m)(judged)), "ci95": interval(judged, _difference(arm, m))}
                 for m in ("precision", "recall", "f1")},
@@ -131,12 +137,14 @@ def markdown(result: dict[str, Any]) -> str:
     """The two tables: the arms, then the share kept by kind of candidate."""
     lines = [f"{result['judged']} candidates judged by every check, {result['right']} of them right, "
              f"{result['events']} events. {result['in_error']} left out: a check gave no readable answer.", "",
-             f"| Checks | Precision | Recall | F1 | To review | F1 against {REFERENCE} |", "|---|--:|--:|--:|--:|---|"]
+             f"| Checks | Precision | Recall | F1 | To review | Marked | Precision against {REFERENCE} "
+             f"| Recall against {REFERENCE} | F1 against {REFERENCE} |", "|---|--:|--:|--:|--:|--:|---|---|---|"]
     for arm, a in result["arms"].items():
         d = a["difference"]
-        against = _show(d["f1"]["observed"], d["f1"]["ci95"]) if d else "reference"
+        against = " | ".join(_show(d[m]["observed"], d[m]["ci95"]) if d else "reference"
+                             for m in ("precision", "recall", "f1"))
         lines.append(f"| {arm} | {_show(a['precision'])} | {_show(a['recall'])} | {_show(a['f1'])} "
-                     f"| {a['review_share']:.3f} | {against} |")
+                     f"| {a['review_share']:.3f} | {a['marked_share']:.3f} | {against} |")
     names = [a for a in result["arms"] if a != "none"]
     kinds = result["arms"]["none"]["categories"]
     lines += ["", "Share kept, by kind of candidate:", "", "| Kind | Number | " + " | ".join(names) + " |",

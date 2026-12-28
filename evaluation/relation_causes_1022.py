@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""One wrong relationship and its right neighbour for each cause of error of #1022, before each check.
+"""One wrong relationship and its right neighbour for ten causes of error of #1022, before each check.
 
     python -m evaluation.relation_causes_1022 --out <folder> [--llm auto]
 
 The passages of `relation_causes_1022.json` are invented and were written before any model read them.  Each holds a
 right relationship and a wrong one with the same words around them.  A check that drops the wrong one and the right one
-does not see the cause: it refuses everything.  The bench of #960 judges them, with nothing changed.
+does not see the cause: it refuses everything.  The bench of #960 judges them, with nothing changed.  The two are not
+always given in the same order, so that an answer cut after its first line does not look like a check that works.
+
+Two causes of the taxonomy have no passage, `temporal_error` and `attribution_error`: there the triple is right, and
+what is wrong is its time or its source, which these checks are not asked about.
 
 Two passages by cause, one in English and one in French: this shows what a check can see, not how often."""
 from __future__ import annotations
@@ -31,7 +35,7 @@ def load() -> list[Case]:
 def write_set(cases: Sequence[Case], root: Path) -> dict[str, Any]:
     """The cases as an annotated set under `root`, and the readings that say which relationship is right."""
     relations = []
-    for case in cases:
+    for number, case in enumerate(cases):
         folder = root / case["id"]
         folder.mkdir(parents=True)
         (folder / "source.txt").write_text(case["text"] + "\n", encoding="utf-8")
@@ -40,7 +44,7 @@ def write_set(cases: Sequence[Case], root: Path) -> dict[str, Any]:
             "doc_id": case["id"], "format": 2, "status": "gold", "layers": ["relations"],
             "relations": [{"source": source, "type": verb, "target": target, "assertion": "stated"}],
         }, ensure_ascii=False), encoding="utf-8")
-        for name in ("right", "wrong"):
+        for name in ("right", "wrong") if number % 2 == 0 else ("wrong", "right"):
             reading = {"verdict": name, "cause": None if name == "right" else case["cause"]}
             relations.append({"id": f"{case['id']}-{name}", "document": case["id"], "triple": case[name],
                               "in_gold": name == "right", "automatic": None, "kind": "relation",
@@ -62,23 +66,29 @@ def by_cause(report: dict[str, Any], cases: Sequence[Case]) -> dict[str, dict[st
 
 
 def markdown(causes: dict[str, dict[str, list[list[str]]]]) -> str:
-    """By cause and arm: right ones kept, then wrong ones not kept.  A check without an answer counts for neither."""
+    """By cause and arm: right ones kept, then wrong ones not kept.  A passage where one check gave no answer on one of
+    its two relationships leaves every arm, and the number of passages read is given."""
     names = list(next(iter(causes.values())))
-    lines = ["Right ones kept / wrong ones not kept, on two passages by cause:", "",
-             "| Cause | " + " | ".join(names) + " |", "|---|" + "---|" * len(names)]
+    read = {cause: [n for n in range(len(row[names[0]])) if all(arms.ERROR not in row[a][n] for a in names)]
+            for cause, row in causes.items()}
+    every = sum(len(row[names[0]]) for row in causes.values())
+    lines = ["Right ones kept / wrong ones not kept:", "",
+             "| Cause | Passages | " + " | ".join(names) + " |", "|---|--:|" + "---|" * len(names)]
     total = {a: [0, 0] for a in names}
     passages = 0
     for cause, row in causes.items():
         cells = []
-        passages += len(row[names[0]])
-        for arm, pairs in row.items():
+        passages += len(read[cause])
+        for arm in names:
+            pairs = [row[arm][n] for n in read[cause]]
             kept = sum(right == arms.KEPT for right, _ in pairs)
-            stopped = sum(wrong in (arms.REFUSED, arms.REVIEW) for _, wrong in pairs)
+            stopped = sum(wrong in (arms.REFUSED, arms.REVIEW, arms.MARKED) for _, wrong in pairs)
             total[arm][0] += kept
             total[arm][1] += stopped
             cells.append(f"{kept} / {stopped}")
-        lines.append(f"| {cause} | " + " | ".join(cells) + " |")
-    lines.append(f"| all, of {passages} | " + " | ".join(f"{k} / {s}" for k, s in total.values()) + " |")
+        lines.append(f"| {cause} | {len(read[cause])} | " + " | ".join(cells) + " |")
+    lines.append(f"| all | {passages} | " + " | ".join(f"{k} / {s}" for k, s in total.values()) + " |")
+    lines += ["", f"{every - passages} of {every} passages left out: a check gave no readable answer."]
     return "\n".join(lines) + "\n"
 
 

@@ -22,10 +22,11 @@ Barrières mesurées séparément, sur le texte du document :
   - 3d  `verify_relationships(text, result, llm_fn, ...)` — `llm_fn` est INJECTÉ
     (point d'ancrage du banc) : avec `--llm auto` c'est le vrai `_call_llm`,
     avec `--llm off` la barrière est `non_mesuree` et `llm_fn` n'est jamais
-    appelé. Verdicts : retenu (vérifiée avec une quote dans le texte), rejeté
+    appelé. Verdicts : retenu (vérifiée avec une quote dans le texte), marqué
+    (gardée avec le statut nié ou hypothétique, ADR-0119 : non affirmée), rejeté
     (réfutée), indéterminé (mise de côté pour revue, ADR-0082) ;
   - 3e  `reconcile(primary, secondary)` — `secondary` est produit par un appel
-    LLM réel (`--llm auto`) qui liste les relations du texte ; corrobore
+    LLM réel (`--llm auto`) au MÊME modèle, qui liste les relations du texte ; corrobore
     (confiance augmentée) ou non_corroboré (pénalisé : -0.20, observed ->
     reported). `non_mesuree` avec `--llm off`.
 
@@ -38,7 +39,7 @@ L'item sort du P/R/F1 de la barrière et son nombre est affiché.
 Avec `lectures`, les items sont les relations d'un run jugées par des lecteurs (#1022) au lieu des mutations.
 Les barrières ensemble, les parts par catégorie et leurs intervalles : `evaluation/verifier_arms_960.py`.
 
-Sortie : JSON (schéma `verifier-bench/2`) + rapport Markdown, avec P/R/F1 par
+Sortie : JSON (schéma `verifier-bench/3`) + rapport Markdown, avec P/R/F1 par
 barrière, comptage par catégorie, matrice barrière × catégorie, et la
 re-baseline du F1 relations du code actuel sur le gold (même branche que
 `inhouse.score`, triples stricts). `non_mesuree` est un état affiché, jamais
@@ -56,8 +57,9 @@ from typing import cast
 
 from evaluation import inhouse, metrics
 from evaluation import relation_readings_1022 as readings
+from models.schemas import STIX_RELATIONSHIP_TYPES
 
-FORMAT = "verifier-bench/2"
+FORMAT = "verifier-bench/3"
 
 # ── Constantes du schéma de sortie (testées par tests/test_verifier_bench.py) ──
 
@@ -70,8 +72,9 @@ BARRIERES = ("3b", "3d", "3e")
 
 RETENU = "retenu"
 REJETE = "rejete"
+MARQUE = "marque"                  # 3d : kept, but marked denied or hypothetical (ADR-0119): not affirmed
 INDETERMINE = "indetermine"        # 3d : claim held for review (ADR-0082), not shipped
-CORROBORE = "corrobore"            # 3e : proposed by the secondary model too
+CORROBORE = "corrobore"            # 3e : proposed by the secondary extraction too
 NON_CORROBORE = "non_corroboré"    # 3e : penalised (confidence -0.20, observed -> reported)
 ERREUR = "erreur"                  # no answer, or one that cannot be read: no verdict at all
 NON_MESUREE = "non_mesuree"
@@ -285,14 +288,16 @@ def _verdict_3b(item: Item, texte: str) -> str:
 
 
 # The reasons Stage 3d gives when the model did not answer, or not readably.
-_PANNES_3D = {"verification call failed", "verification answer unparseable"}
+# A claim the answer skipped, or gave no true/false for, was not judged either.
+_PANNES_3D = {"verification call failed", "verification answer unparseable",
+              "verification answer silent on this claim", "verification gave no true/false verdict"}
 
 
 def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str, str], str]:
     """Stage 3d on one document's whole item list, one call per batch of claims
     (STIX_VERIFY_BATCH_SIZE), exactly as the orchestrator runs it on the
     document-level pass.  `llm_fn` is injected — the bench's anchor point."""
-    from models.schemas import EvidenceLabel
+    from models.schemas import AssertionModality, AssertionPolarity, EvidenceLabel
     from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, LLMEnrichmentResult, RelationshipExtracted
     from pipeline.stage3d_verify import verify_relationships
 
@@ -303,10 +308,14 @@ def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
         texte, LLMEnrichmentResult(relationships=rels), llm_fn,
         enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True))
     retenus = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships}
+    marques = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships
+               if r.assertion.polarity == AssertionPolarity.DENIED
+               or r.assertion.modality == AssertionModality.HYPOTHETICAL}
     indeter = {(r.source_value, r.relationship_type, r.target_value) for r in out.rel_review}
     pannes = {(r.source_value, r.relationship_type, r.target_value) for r in out.rel_review
               if getattr(r, "reason", None) in _PANNES_3D}
-    return {(i.doc_id, i.source, i.type, i.target): (RETENU if (i.source, i.type, i.target) in retenus
+    return {(i.doc_id, i.source, i.type, i.target): (MARQUE if (i.source, i.type, i.target) in marques
+                                                      else RETENU if (i.source, i.type, i.target) in retenus
                                                       else ERREUR if (i.source, i.type, i.target) in pannes
                                                       else INDETERMINE if (i.source, i.type, i.target) in indeter
                                                       else REJETE)
@@ -318,7 +327,7 @@ You are a Cyber Threat Intelligence (CTI) expert. You extract only what the text
 
 # The JSON example below is literal output text: its braces are escaped ({{ }}) so
 # `str.format` (pipeline.llm_parse.fit_text_kept) does not read them as fields —
-# only {text} is a placeholder.
+# only {text} is a placeholder left to it.
 _SECONDARY_TEMPLATE = """\
 Text excerpt:
 ---
@@ -327,14 +336,16 @@ Text excerpt:
 
 List every relationship the text explicitly states between two named entities
 (threat actors, malware families, tools, campaigns, IoCs).
+"type" is one of: {types}.
 Return ONLY a JSON array, one object per relationship, no surrounding text:
-[{{"source": "APT29", "type": "uses", "target": "SUNBURST"}}, ...]"""
+[{{"source": "APT29", "type": "uses", "target": "SUNBURST"}}, ...]""".replace(
+    "{types}", ", ".join(sorted(STIX_RELATIONSHIP_TYPES)))
 
 
 def _extraction_secondaire(texte: str, llm_fn) -> list | None:
-    """The secondary model of Stage 3e, as one real LLM call through the injected
-    `llm_fn`: the relationships the text states, as the second model would list
-    them; None when there is no answer or it cannot be read."""
+    """The secondary extraction of Stage 3e, as one real LLM call through the injected
+    `llm_fn`: the relationships the text states, listed by the same model without
+    seeing the claims; None when there is no answer or it cannot be read."""
     from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report
     from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, RelationshipExtracted
 
@@ -598,8 +609,9 @@ def markdown(report: dict) -> str:
          "bundle. Une barrière `non mesurée` est un état affiché, jamais un score.", "",
          "## P/R/F1 par barrière", "",
          "Retenu = la barrière laisse passer la relation (3b : les deux extrémités dans le texte ; "
-         "3d : vérifiée avec une quote dans le texte ; 3e : corroborée par le second modèle). "
-         "Indéterminé (3d, ADR-0082) et non corroboré (3e) comptent comme non retenus. "
+         "3d : vérifiée avec une quote dans le texte ; 3e : trouvée aussi par une seconde extraction du même "
+         "modèle). Marqué nié ou hypothétique (3d, ADR-0119), "
+         "indéterminé (3d, ADR-0082) et non corroboré (3e) comptent comme non retenus. "
          "Une erreur (pas de réponse, ou illisible) ne compte pas.", "",
          "| Barrière | État | TP | FP | FN | Précision | Rappel | F1 | Erreurs | Appels | Secondes |",
          "|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
