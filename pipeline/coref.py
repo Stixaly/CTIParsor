@@ -101,11 +101,21 @@ _TYPED: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\b(?:the|this|that)\s+(?:malware|loader|payload|backdoor|implant|dropper|rat|"
                 r"trojan|virus|worm|spyware|stealer|ransomware)\b", re.I), "malware"),
     (re.compile(r"\b(?:the|this|that)\s+tool\b", re.I), "tool"),
+    # The same nouns in French (#951).
+    (re.compile(r"\b(?:(?:les?|ces?|cet)\s+|l['\u2019])(?:groupe|acteur|attaquants?|assaillants?|op\u00e9rateurs?|"
+                r"mode\s+op\u00e9ratoire)\b", re.I), "threat_actor"),
+    (re.compile(r"\b(?:la|cette)\s+campagne\b", re.I), "campaign"),
+    (re.compile(r"\b(?:(?:la|le|ce|cet|cette)\s+|l['\u2019])(?:maliciel|(?:logiciel|programme|code)\s+malveillant|"
+                r"chargeur|charge\s+utile|porte\s+d\u00e9rob\u00e9e|implant|cheval\s+de\s+troie|virus|ver|"
+                r"ran\u00e7ongiciel)\b", re.I), "malware"),
+    (re.compile(r"\b(?:cet\s+|l['\u2019])outil\b", re.I), "tool"),
 )
 
 # A bare pronoun / demonstrative carries no type: it attaches to the nearest
 # preceding mention, whatever its type.
-_PRONOUN = re.compile(r"\b(?:it|they|this|that|its|their)\b", re.I)
+# The French ones are not read in capitals ("IL" is a place), nor when they stand for nothing ("il est possible").
+_PRONOUN = re.compile(r"\b(?:(?i:it|they|this|that|its|their)|[Ii]ls|[Ee]lles?|[Cc]el(?:ui|le)-ci|"
+                      r"[Ii]l(?!\s+(?:s['\u2019]agit|y\s+a|faut|semble|convient|est\s+(?:possible|probable))))\b")
 
 #: Every anaphoric expression this module looks for — shared with the
 #: evaluation harness (evaluation/coref_951.py) so the counting and the
@@ -437,6 +447,7 @@ Rules:
   of APT29.
 - When an anaphor could refer to two entities of the same type, assign it to
   NEITHER: omit it (the caller treats an omitted anaphor as ambiguous).
+- The report may be in French: "il", "ce groupe", "le maliciel" are anaphors too.
 - Omit entities with no anaphor.
 """
 
@@ -510,6 +521,7 @@ def resolve_llm(text: str, entities: Iterable[Any], llm_fn: Callable[[str, str],
     res = CorefResolution()
     if not text:
         return res
+    entities = list(entities)
     ents = []
     seen = set()
     for e in entities:
@@ -614,6 +626,10 @@ def resolve_llm(text: str, entities: Iterable[Any], llm_fn: Callable[[str, str],
             taken[key] = entity
             res.notes.append(CorefNote(surface=surf, start=s, end=e, resolves_to=entity,
                                        entity_type=etype, via="llm"))
+    # Rule 4: the model is told to omit an anaphor that can mean two entities.  The rules say which ones can.
+    read = [(n.start, n.end) for n in (*res.notes, *res.ambiguous)]
+    res.ambiguous += [n for n in resolve_local(text, entities).ambiguous
+                      if not any(n.start < e and s < n.end for s, e in read)]
     return res
 
 

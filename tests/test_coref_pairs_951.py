@@ -4,6 +4,7 @@ import json
 import pytest
 
 from evaluation import coref_pairs_951 as c
+from models.schemas import EntityType, RawEntity
 
 GOLD = {
     "doc_id": "d1", "layers": ["entities", "relations"],
@@ -39,10 +40,26 @@ def test_the_pairs_come_by_two_in_both_languages():
         assert all(v in text for v, _ in case.names if v == case.answer)
 
 
-def test_the_rules_never_name_the_wrong_group_and_read_no_french():
+def test_the_rules_never_name_the_wrong_group_and_read_french_as_english():
     totals = c.run_pairs("local")["totals"]
-    assert totals["en"] == {"right": 7, "not seen": 2, "held open": 1}
-    assert totals["fr"] == {"not seen": 10}                  # a known limit, published in docs/eval/coref-pairs-951.md
+    assert totals["en"] == totals["fr"] == {"right": 7, "not seen": 2, "held open": 1}
+
+
+@pytest.mark.parametrize("lang", ["en", "fr"])
+def test_what_the_model_leaves_out_between_two_groups_is_kept_open(lang):
+    case = next(k for k in c.CASES if k.pair == "second group" and k.lang == lang and k.answer == c.OPEN)
+    assert c.outcome(case, "llm", lambda s, u: json.dumps({"chains": []})) == "right"
+    text, start, end = c.plain(case)
+    chain = {"entity": "Birch Fox", "mentions": [{"surface": text[start:end], "start": start, "end": end}]}
+    assert c.outcome(case, "llm", lambda s, u: json.dumps({"chains": [chain]})) == "guessed"  # one note, not two
+
+
+@pytest.mark.parametrize("words", ["il est possible", "il s'agit", "il y a", "IL", "file", "le groupement"])
+def test_a_french_word_that_stands_for_nothing_is_no_reference(words):
+    from pipeline.coref import resolve_local
+    entity = RawEntity(value="Alder Wolf", entity_type=EntityType.THREAT_ACTOR)
+    found = resolve_local(f"Alder Wolf a visé une banque et {words} ...", [entity])
+    assert not found.notes and not found.ambiguous
 
 
 @pytest.mark.parametrize("named, expected", [("Alder Wolf", "right"), ("Birch Fox", "wrong name")])
