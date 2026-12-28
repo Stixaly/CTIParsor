@@ -106,7 +106,11 @@ def test_the_figures_of_the_qualified_model_are_read_by_it_too(eval_dir):
 
 
 def test_the_summary_of_a_candidate_says_that_nothing_is_decided(eval_dir):
+    seeds = {}
+
     def runner(argv, **kwargs):
+        if "inhouse-run" in argv:
+            seeds[argv[argv.index("--name") + 1]] = int(kwargs["env"]["LLM_SEED"])
         if "inhouse-score" in argv:
             path = eval_dir / "inhouse-runs" / argv[argv.index("--name") + 1] / "score-bundle.json"
             path.parent.mkdir(parents=True)
@@ -123,6 +127,9 @@ def test_the_summary_of_a_candidate_says_that_nothing_is_decided(eval_dir):
     assert summary["other_settings"]["LLM_TIMEOUT"] == "600"
     assert any("cannot be reproduced" in n for n in summary["notes"])
     assert "annoctr_test" not in summary
+    assert summary["llm_seed"] == seeds == dict(zip(CANDIDATE_RUNS, (13, 14), strict=True))
+    same = measure.run_seeds(settings | {"temperature": "0"})
+    assert set(same.values()) == {"13"}                       # at 0 the spread is what the server does not repeat
     assert summary["inhouse"]["spread_micro"]["iocs"]["f1"]["difference"] == 0
 
 

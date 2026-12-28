@@ -12,7 +12,9 @@ the code. Every run of it is billed per call, and Anthropic takes no seed.
 `--candidate MODEL` measures another model of a vLLM-compatible server before it
 is qualified: two runs on the in-house set only. Reading AnnoCTR test is a
 decision of its own (ADR-0060). Its runs are named after the model. Seed and
-timeout stay those of the qualified configuration. Thinking, temperature,
+timeout stay those of the qualified configuration, except that above temperature 0
+the second run takes the next seed: with the same one, a server may give the same
+answers again, and the spread would say nothing. Thinking, temperature,
 LLM_MAX_OUTPUT_TOKENS and LLM_MAX_RESPONSE_LENGTH are the candidate's own: they
 must be set, and the summary records them, with LLM_PARALLELISM and
 TTP_SELECT_MAX_OUTPUT_TOKENS when they are set. Before the first run, the server
@@ -294,6 +296,13 @@ def child_environment(settings: dict, environ: dict) -> dict:
     return env
 
 
+def run_seeds(settings: dict) -> dict[str, str]:
+    """The seed of each in-house run of a candidate; the qualified model keeps one seed, at temperature 0."""
+    first, second = run_names(settings["provider"], settings["candidate"])["inhouse"]
+    seed = int(settings["seed"])
+    return {first: str(seed), second: str(seed + (float(settings["temperature"]) > 0))}
+
+
 def served_model(base_url: str, model: str, api_key: str = "") -> tuple[dict | None, str | None]:
     """What the server says of `model` at /v1/models, or why the measurement must not start.
     A server may answer with the model it has loaded, whatever name the request gives."""
@@ -410,6 +419,7 @@ def summarise(settings: dict) -> dict:
     if candidate:
         sampled = float(settings["temperature"]) > 0
         summary |= {
+            "llm_seed": {name: int(seed) for name, seed in run_seeds(settings).items()},
             "limits": settings["limits"],
             "other_settings": settings.get("other_settings", {}),
             "served_model": settings.get("served_model"),
@@ -435,10 +445,12 @@ def summarise(settings: dict) -> dict:
 def measure(steps: list[tuple[str, list[str], bool]], settings: dict, environ: dict,
             runner=subprocess.run) -> int:
     env = child_environment(settings, environ)
+    seeds = run_seeds(settings) if settings.get("candidate") else {}
     captured = ""
     for label, argv, capture in steps:
         print(f"== {label}", flush=True)
-        proc = runner(argv, cwd=REPO, env=env, check=False,
+        name = argv[argv.index("--name") + 1] if "--name" in argv else None
+        proc = runner(argv, cwd=REPO, env={**env, "LLM_SEED": seeds[name]} if name in seeds else env, check=False,
                       capture_output=capture, text=True)
         if proc.returncode != 0:
             print(f"step failed: {label} (exit {proc.returncode}); no summary written", file=sys.stderr)
