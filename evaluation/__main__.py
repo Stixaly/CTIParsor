@@ -1304,6 +1304,9 @@ def _doc_counts(s: dict) -> dict:
                                 "undirected_untyped": b["undirected_untyped"].as_dict(),
                                 "by_type": {t: c.as_dict() for t, c in sorted(b["by_type"].items())}}
                             for k, b in s["relations"].items()}
+    if "relations_covered" in s:
+        covered = s["relations_covered"]
+        out["relations_covered"] = {"strict": covered["strict"].as_dict(), "set_aside": covered["set_aside"]}
     out["negatives"] = s["negatives"]
     return out
 
@@ -1318,7 +1321,7 @@ def cmd_inhouse_score(args) -> None:
     printed.
 
     The relations score is doubled (gold format v2, issue #933):
-    `relations.stated` against the stated relations — the primary metric — and
+    `relations.stated` against the stated relations — the historical metric — and
     `relations.with_enrichment` against the whole gold, each with tp/fp/fn and
     precision/recall/f1, in micro AND macro, per document AND per STIX type of
     the triple.  The report is format "inhouse-score/3" when both exist, else
@@ -1335,6 +1338,8 @@ def cmd_inhouse_score(args) -> None:
     totals: dict[str, metrics.Counts] = {}
     rel_counts: dict[str, list[metrics.Counts]] = {"stated": [], "with_enrichment": []}
     rel_by_type: dict[str, dict[str, metrics.Counts]] = {"stated": {}, "with_enrichment": {}}
+    covered: list[metrics.Counts] = []
+    set_aside: dict[str, dict[str, int]] = {}
     negatives = [0, 0]
     obs_cases = 0
     obs_as_indicator: int | None = 0
@@ -1380,6 +1385,14 @@ def cmd_inhouse_score(args) -> None:
                 rel_counts[k].append(block["strict"])
                 for t, c in block["by_type"].items():
                     rel_by_type[k][t] = rel_by_type[k].get(t, metrics.Counts()) + c
+        if "relations_covered" in s:
+            block = s["relations_covered"]
+            covered.append(block["strict"])
+            totals["relations.covered"] = totals.get("relations.covered", metrics.Counts()) + block["strict"]
+            for left_out, counts in block["set_aside"].items():
+                total = set_aside.setdefault(left_out, {"found": 0, "annotated": 0})
+                for side in total:
+                    total[side] += counts[side]
         if "entities" in s:
             entities_scored = True
         for et, c in s.get("entities", {}).items():
@@ -1417,6 +1430,8 @@ def cmd_inhouse_score(args) -> None:
         report["relations"] = {k: {"macro": metrics.macro(rel_counts[k]),
                                   "by_type": {t: c.as_dict() for t, c in sorted(rel_by_type[k].items())}}
                               for k in ("stated", "with_enrichment")}
+    if covered:
+        report["relations_covered"] = {"macro": metrics.macro(covered), "set_aside": set_aside}
     report |= {"micro": {k: v.as_dict() for k, v in sorted(totals.items())},
                "negatives": {"cases": negatives[0], "violated": negatives[1]},
                "observables": {"cases": obs_cases, "as_indicator": obs_as_indicator},
@@ -1462,6 +1477,8 @@ def _layer_rows(entry: dict) -> dict[str, dict]:
         rows["relations.with_enrichment"] = rel["with_enrichment"]["strict"]
     elif isinstance(rel, dict):
         rows["relations"] = rel
+    if "relations_covered" in entry:
+        rows["relations.covered"] = entry["relations_covered"]["strict"]
     rows.update({f"entity:{t}": c for t, c in entry.get("entities", {}).items()})
     return rows
 
@@ -1571,6 +1588,9 @@ def cmd_inhouse_compare(args) -> None:
     out: dict = {"source": a["source"], "run_a": a.get("run"), "run_b": b.get("run"),
                  "format": fa,
                  "micro": {}, "micro_common": {},
+                 # what relations.covered does not see (#1022); None for a report made before it
+                 "set_aside": {side: (rep.get("relations_covered") or {}).get("set_aside")
+                               for side, rep in (("a", a), ("b", b))},
                  "micro_comparable": set(pa) == set(pb),
                  "micro_one_side_only": sorted(set(micro_a) ^ set(micro_b)),
                  "per_document": {}, "only_in_a": sorted(set(pa) - set(pb)),
