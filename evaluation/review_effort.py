@@ -26,7 +26,9 @@ tableau produit, un rapport (job) par ligne, vient du journal des décisions
         [--gold data/eval/inhouse] [--json PATH]
 
 Note un bundle exporté contre l'annotation d'un rapport, sans base : IoC, entités,
-techniques et relations, comme `inhouse-score --from bundle`.  Exporté avant la première
+techniques et relations, comme `inhouse-score --from bundle`.  Le fichier vient de
+l'application : validé par les schémas, en mode `all` (les fiches en attente comprises),
+sinon la commande s'arrête.  Exporté avant la première
 décision puis après la dernière, il donne la qualité avant et après la revue.
 
 Horodatage (constat de la tranche 1.2) : chaque décision écrite par
@@ -61,7 +63,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from evaluation import inhouse, metrics  # noqa: E402
+from evaluation import attack, inhouse, metrics  # noqa: E402
 from pipeline import decisions  # noqa: E402
 
 #: écart entre deux décisions compté comme une pause (secondes)
@@ -433,12 +435,18 @@ def build_report(conn, *, gold_root=None, pause_threshold: float = DEFAULT_PAUSE
 
 def score_export(bundle: dict, doc: inhouse.InhouseDoc) -> dict:
     """The score of one exported bundle against the report's annotation, on its annotated layers.
-    ValueError when the bundle cannot be read in full: a partial score would pass for a result."""
+    ValueError when the bundle cannot be read in full, was not validated, or leaves out the pending
+    cards: such a score would pass for a result."""
     from evaluation import __main__ as runner
     from evaluation import bundle as bundle_eval
+    from pipeline.bundle_export import PROP_EXPORT_MODE, PROP_VALIDATION
     projection = bundle_eval.project(bundle)
     if projection["problems"]:
         raise ValueError(f"bundle illisible : {projection['problems'][0]}")
+    stamps = [(o.get(PROP_VALIDATION), o.get(PROP_EXPORT_MODE)) for o in bundle["objects"]
+              if isinstance(o, dict) and o.get("type") == "report"]
+    if ("validated", "all") not in stamps:
+        raise ValueError(f"il faut un bundle validé, exporté en mode all ; verdict et mode lus : {stamps}")
     canonical, _ = runner._canonical_fn()
     return runner._doc_counts(inhouse.score_bundle(doc, projection, canonical))
 
@@ -466,9 +474,9 @@ def cmd_bundle(args, gold_root: Path) -> None:
     if args.json_path:
         path = Path(args.json_path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        gold = json.dumps(doc.gold, sort_keys=True).encode()
         path.write_text(json.dumps({
-            "doc_id": doc.doc_id, "gold_sha256": hashlib.sha256(gold).hexdigest(),
+            "doc_id": doc.doc_id, "gold_sha256": inhouse.gold_sha256(gold_root / doc.doc_id / "gold.json"),
+            "guide_version": doc.gold.get("guide_version"), "attack_release": attack.default_release(),
             "bundle_sha256": hashlib.sha256(raw).hexdigest(), "score": score}, indent=2, ensure_ascii=False),
             encoding="utf-8")
         print(f"json -> {path}")
@@ -586,6 +594,8 @@ def cmd(args) -> None:
     if getattr(args, "bundle", None) or getattr(args, "doc", None):
         if not (args.bundle and args.doc):
             sys.exit("--bundle et --doc vont ensemble")
+        if any(getattr(args, name, None) for name in ("db", "job", "markdown")):
+            sys.exit("--bundle n'ouvre pas de base et n'écrit pas de Markdown : retirer --db, --job, --markdown")
         cmd_bundle(args, Path(args.gold or (_ROOT / "data" / "eval" / "inhouse")))
         return
     url = args.db or (os.getenv("DATABASE_URL") or "").strip() or None

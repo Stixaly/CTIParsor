@@ -169,8 +169,13 @@ _GROUP = "intrusion-set--00000000-0000-4000-8000-000000000001"
 _MALWARE = "malware--00000000-0000-4000-8000-000000000002"
 
 
-def _export(*, wrong=False, target=_MALWARE):
-    objects = [{"type": "intrusion-set", "id": _GROUP, "name": "Glass Heron"},
+def _export(*, wrong=False, target=_MALWARE, verdict="validated", mode="all"):
+    objects = [{"type": "report", "id": "report--00000000-0000-4000-8000-000000000006", "name": "r",
+                "x_ctiparsor_validation": verdict, "x_ctiparsor_export_mode": mode},
+               {"type": "ipv4-addr", "id": "ipv4-addr--00000000-0000-4000-8000-000000000007", "value": "198.51.100.7"},
+               {"type": "attack-pattern", "id": "attack-pattern--00000000-0000-4000-8000-000000000008", "name": "t",
+                "external_references": [{"source_name": "mitre-attack", "external_id": "T1059"}]},
+               {"type": "intrusion-set", "id": _GROUP, "name": "Glass Heron"},
                {"type": "malware", "id": _MALWARE, "name": "WellMess"},
                {"type": "relationship", "id": "relationship--00000000-0000-4000-8000-000000000003",
                 "relationship_type": "uses", "source_ref": _GROUP, "target_ref": target}]
@@ -191,6 +196,9 @@ def _export_gold(tmp_path):
     gold = json.loads(folder.read_text(encoding="utf-8"))
     gold["entities"].append({"type": "threat_actor", "value": "Glass Heron"})
     gold["relations"] = [{"source": "Glass Heron", "type": "uses", "target": "WellMess"}]
+    gold["layers"] += ["iocs", "techniques"]
+    gold["iocs"] = [{"type": "ipv4", "value": "198.51.100.7"}]
+    gold["techniques"] = [{"id": "T1059", "kind": "explicit"}, {"id": "T1105", "kind": "explicit"}]
     folder.write_text(json.dumps(gold), encoding="utf-8")
 
 
@@ -206,7 +214,10 @@ def test_the_exported_bundle_is_scored_before_and_after_the_review(tmp_path, cap
     assert (before["entities"]["malware"]["tp"], before["entities"]["malware"]["fp"]) == (1, 1)
     assert after["entities"]["malware"]["fp"] == 0
     assert after["relations"]["stated"]["strict"]["tp"] == 1
-    assert scores[0]["gold_sha256"] == scores[1]["gold_sha256"]
+    assert after["iocs"]["tp"] == 1
+    assert (after["techniques"]["tp"], after["techniques"]["fn"]) == (1, 1)
+    gold = tmp_path / "gold" / "rapport-x" / "gold.json"
+    assert {s["gold_sha256"] for s in scores} == {review_effort.inhouse.gold_sha256(gold)}
     assert scores[0]["bundle_sha256"] != scores[1]["bundle_sha256"]
     assert "entités malware" in capsys.readouterr().out
 
@@ -217,6 +228,11 @@ def test_a_bundle_that_cannot_be_scored_stops_the_command(tmp_path):
         review_effort.cmd(_bundle_args(tmp_path, _export(), doc="autre-rapport"))
     with pytest.raises(SystemExit, match="bundle illisible"):
         review_effort.cmd(_bundle_args(tmp_path, _export(target="malware--00000000-0000-4000-8000-00000000dead")))
+    for stamps in ({"verdict": "unverified"}, {"mode": "reviewed_only"}):
+        with pytest.raises(SystemExit, match="mode all"):
+            review_effort.cmd(_bundle_args(tmp_path, _export(**stamps)))
+    with pytest.raises(SystemExit, match="retirer"):
+        review_effort.cmd(_bundle_args(tmp_path, _export(), db="postgresql://unused"))
     with pytest.raises(SystemExit, match="vont ensemble"):
         review_effort.cmd(_bundle_args(tmp_path, _export(), doc=None))
 

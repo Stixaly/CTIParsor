@@ -39,14 +39,17 @@ Whoever prepares the session, not the reviewer, does this for each report:
 
 ```text
 python -m evaluation review-effort --bundle before-danfoss.json --doc danfoss-cold-chain-2026 \
-    --gold <annotated set> --json before-danfoss-score.json
+    --gold data/eval/inhouse --json before-danfoss-score.json
 ```
 
-4. Start only if the command printed the scores. It stops with an error when the annotation is not found or the bundle
-   cannot be read. The state before the review cannot be rebuilt afterwards: an edited name replaces the former one.
+4. Start only if the command printed the scores and the score file says `"guide_version": "3"`. The command stops with
+   an error when the annotation is not found, or when the bundle cannot be read, was not validated or leaves the
+   pending cards out. The state before the review cannot be rebuilt afterwards: an edited name replaces the former one.
 
-The annotated set is version 3 of the in-house set. The score file keeps the hash of the annotation, so that the same
-one is used on both sides.
+**No session starts before these three reports are in `data/eval/inhouse`, with their source file and version 3 of the
+annotation.** On the day of writing they are not: an older version is in another folder, and it would give other
+figures without a warning. The score file keeps the hash of the annotation and the ATT&CK release: both must be the
+same before and after.
 
 ## The session
 
@@ -63,10 +66,13 @@ One session per report, without the annotation at hand. The instruction is:
 
 ## After the session
 
-1. Finalize the report, download the bundle, and run the same command on it with other file names.
+1. Finalize the report and wait until its status is "completed" and the page no longer says that the bundle is older than
+   the review. Then download the bundle from the page, which refuses an old one, and run the same command with other
+   file names.
 2. Read the journal: `python -m evaluation review-effort --db <store> --job <id> --json effort-danfoss.json`.
-3. An AI compares the bundle after the review with the annotation and lists what is still wrong or missing. For each
-   one it says whether the page showed it.
+3. List what is still wrong or missing in the bundle after the review, against the annotation. For each error, look in
+   the store whether the page had a card for it: an error with a card was left by the review, one without a card was
+   lost before it. An AI prepares the list. If it does not run on the machine, the page of the results says so.
 
 ## What is measured
 
@@ -92,4 +98,4 @@ Three limits of the journal, known beforehand:
 - The three sessions are published, also when the review does not improve the bundle.
 - Each figure is given per report. No average over three reports is given as a result.
 - No threshold and no setting changes because of this trial.
-- The report, the bundles and the store stay on the machine. The commands above only read them.
+- The commands above send nothing out. The extraction sends the text of the report to the configured model.
