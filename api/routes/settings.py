@@ -12,7 +12,7 @@ import itertools
 import string
 from pathlib import Path
 from typing import overload
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import unquote, urlsplit, urlunsplit
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, field_validator
@@ -193,6 +193,8 @@ _MASK = "***"
 #: Prefixes of GitHub and GitLab tokens.
 _TOKEN_PREFIXES = ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-")
 _TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "_-")
+#: Characters of a URL scheme (RFC 3986).
+_SCHEME_CHARS = frozenset(string.ascii_letters + string.digits + "+-.")
 #: Characters of the user in a scp-style `user@host:path` remote.
 _SCP_USER_CHARS = frozenset(string.ascii_letters + string.digits + "_.+-")
 
@@ -213,13 +215,15 @@ def _looks_like_token(user: str) -> bool:
     return len(user) >= 20 and all(c in _TOKEN_CHARS for c in user)
 
 
-def _mask_url(url: str | None) -> str | None:
+def _mask_url(url: str | None, *, every_param: bool = False) -> str | None:
     """Return `url` with its secret parts replaced by `***`, for responses only.
 
     Masked: the password of the userinfo (`https://user:***@host`), a userinfo name
     shaped like a token — alone (`https://***@host`) or with a password
     (`https://***:***@host`, the `https://<token>:x-oauth-basic@host` shape of a git
-    remote, #1216) — and the value of each query parameter in `_SECRET_QUERY_PARAMS`.
+    remote, #1216) — and the value of each query parameter in `_SECRET_QUERY_PARAMS`,
+    or of every one with `every_param`.  A userinfo whose `:` is percent-encoded is
+    masked whole.
     The rest is kept as written. Storage and the fetch keep the real URL. A URL with
     no secret comes back unchanged.
     """
@@ -233,7 +237,9 @@ def _mask_url(url: str | None) -> str | None:
     if "@" in netloc:
         userinfo, _, hostport = netloc.rpartition("@")
         user, colon, password = userinfo.partition(":")
-        if colon and password:
+        if not colon and ":" in unquote(userinfo):
+            userinfo = _MASK
+        elif colon and password:
             userinfo = f"{_MASK if _looks_like_token(user) else user}:{_MASK}"
         elif not colon and _looks_like_token(user):
             userinfo = _MASK
@@ -243,17 +249,19 @@ def _mask_url(url: str | None) -> str | None:
         pairs = []
         for pair in query.split("&"):
             name, eq, _value = pair.partition("=")
-            pairs.append(f"{name}={_MASK}" if eq and name.lower() in _SECRET_QUERY_PARAMS else pair)
+            secret = every_param or name.lower() in _SECRET_QUERY_PARAMS
+            pairs.append(f"{name}={_MASK}" if eq and secret else pair)
         query = "&".join(pairs)
     return urlunsplit((parts.scheme, netloc, parts.path, query, parts.fragment))
 
 
 def _mask_word(word: str) -> str:
     """Mask a URL, or the token-shaped user of a scp-style remote, in one word."""
-    found = [i for i in (word.find("https://"), word.find("http://")) if i != -1]
-    if found:
-        at = min(found)
-        return word[:at] + (_mask_url(word[at:]) or _MASK)
+    at = word.find("://")
+    if at > 0:
+        while at > 0 and word[at - 1] in _SCHEME_CHARS:      # back to the start of the scheme
+            at -= 1
+        return word[:at] + (_mask_url(word[at:], every_param=True) or _MASK)
     at = word.find("@")
     if at > 0:
         start = at
@@ -269,7 +277,8 @@ def _mask_text(text: str) -> str: ...
 @overload
 def _mask_text(text: None) -> None: ...
 def _mask_text(text: str | None) -> str | None:
-    """Mask every URL in a message (a sync result or an error), with `_mask_url`.
+    """Mask every URL in a message (a sync result or an error), with `_mask_url`, every
+    query value included.
 
     A git error can echo the remote it failed on, with its token in the userinfo.
     A scp-style `user@host:path` remote has no password, so only a token-shaped

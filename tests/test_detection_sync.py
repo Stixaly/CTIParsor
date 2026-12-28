@@ -128,7 +128,7 @@ def test_sync_refuses_a_registry_remote_that_is_not_https(tmp_path: Path, monkey
     calls: list = []
     monkeypatch.setattr(sync_mod.subprocess, "run", lambda *a, **k: calls.append(a))
     ok, detail = sync_corpus({"name": "t", "path": str(tmp_path / "c"), "git": "ssh://git@h/x.git"})
-    assert (ok, detail) == (False, "git remote refused: only https:// remotes are fetched ('ssh://git@h/x.git')")
+    assert (ok, detail) == (False, "git remote refused: only https:// remotes are fetched")
     assert calls == []
 
 

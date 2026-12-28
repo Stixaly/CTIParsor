@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import random
+from array import array
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def check(doc_id: str, text: str, ttps: list[dict], gold_spans: dict[str, list[t
     from pipeline.stage2_extraction import refang_with_offsets
 
     gold = set(gold_spans) if gold_techs is None else gold_techs
-    live: tuple[str, list[int]] | None = None
+    live: "tuple[str, array[int]] | None" = None
     rows = []
     for t in ttps:
         quote = (t.get("evidence_text") or "").strip()

@@ -33,7 +33,8 @@ An admin also has an Access page. The Users table lists every account with its r
 identity provider), state and last sign-in. From it an admin creates a local user (username, display name,
 role, a password of 12 characters or more), changes a role, disables or enables an account (disabling asks
 first, ends the user's sessions and revokes no token), and sets a local user's password (it ends their
-sessions and lifts their sign-in lock). Your own row cannot be disabled or demoted. The Tokens table lists
+sessions, revokes their tokens and lifts their sign-in lock). A change of role ends their sessions and
+revokes their tokens. Your own row cannot be disabled or demoted. The Tokens table lists
 every token, creates one for a user and revokes one (it asks first). The server's error messages are shown
 as they come. With `AUTH_MODE=off` neither page exists.
 

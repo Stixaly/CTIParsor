@@ -78,7 +78,7 @@ def test_cache_key_separates_two_contexts():
 
 def test_prompt_version_was_bumped_for_the_new_contract():
     """Reads cached against the context-free prompt answered another question."""
-    assert PROMPT_VERSION == 2
+    assert PROMPT_VERSION == 3
 
 
 def test_two_figures_on_one_page_get_different_context(monkeypatch):

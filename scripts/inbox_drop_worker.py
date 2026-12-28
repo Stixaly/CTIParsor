@@ -30,6 +30,7 @@ from pipeline.inbox_drop import (  # noqa: E402
     InboxDropProcessor,
     InboxLayoutError,
     append_json_line,
+    open_regular,
 )
 
 # A deposit that stays where it is until someone acts on the machine, not on the file (#1672).
@@ -44,7 +45,7 @@ def exit_code(receipts: Iterable[DepositReceipt]) -> int:
 def _sha256_file(path: Path) -> str:
     """Compute SHA-256 hex digest of ``path`` in 64 KiB chunks."""
     digest = hashlib.sha256()
-    with path.open("rb") as handle:
+    with open_regular(path) as handle:
         while True:
             chunk = handle.read(65536)
             if not chunk:

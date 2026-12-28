@@ -431,6 +431,7 @@ def _ip_is_public(ip: str) -> bool:
         or obj.is_multicast
         or obj.is_unspecified
         or obj in _SHARED_ADDRESS_SPACE
+        or getattr(obj, "is_site_local", False)      # fec0::/10, IPv6 only
     ):
         return False
 

@@ -3,17 +3,21 @@
 CLEAR and GREEN reports go to any configured provider.  AMBER, AMBER+STRICT and
 RED reports go to a local provider only: `vllm`, `ollama` or `lmstudio` whose
 base URL points at a loopback or private address, or at a name the operator
-lists in LLM_LOCAL_HOSTS.  A report without a marking is AMBER, or whatever
+lists in LLM_LOCAL_HOSTS
+and which resolves to such addresses (or 100.64.0.0/10) only.  A report without a marking is AMBER, or whatever
 STIX_TLP says, because that is the marking its bundle carries.
 
-Pure: the environment is read, nothing is resolved and nothing is sent.  A
-hostname that is not in the list is external, whatever it resolves to.
+The environment is read, a listed name is resolved and nothing is sent.  A
+hostname that is not in the list is external, whatever it resolves to; a listed
+one that does not resolve is external too.
 """
 from __future__ import annotations
 
 import ipaddress
 import logging
 import os
+import socket
+import time
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -62,9 +66,13 @@ class EgressDecision:
                 "local": self.local, "allowed": self.allowed}
 
 
+class TlpRefused(ValueError):
+    """A marking that cannot be read; the message names the level and where it came from."""
+
+
 def effective_tlp(doc_tlp: str | None) -> str:
     """The report's own marking, else the default its bundle gets (STIX_TLP,
-    AMBER when unset).  Raises ValueError, saying which setting is wrong, on an
+    AMBER when unset).  Raises TlpRefused, saying which setting is wrong, on an
     unknown level."""
     from pipeline.stage4_stix_mapping import normalise_tlp, tlp_default
 
@@ -72,11 +80,11 @@ def effective_tlp(doc_tlp: str | None) -> str:
         try:
             return normalise_tlp(doc_tlp)
         except ValueError as exc:
-            raise ValueError(f"the report's TLP marking is refused: {exc}") from exc
+            raise TlpRefused(f"the report's TLP marking is refused: {exc}") from exc
     try:
         return tlp_default()
     except ValueError as exc:
-        raise ValueError(f"STIX_TLP is refused: {exc}") from exc
+        raise TlpRefused(f"STIX_TLP is refused: {exc}") from exc
 
 
 def _host_of(base: str) -> str | None:
@@ -173,13 +181,12 @@ def proxied(host: str | None) -> bool:
     return not _no_proxy_covers(host)
 
 
-def _host_is_local(host: str) -> bool:
-    name = host.strip().strip("[]").lower().rstrip(".")
-    try:
-        # A scoped IPv6 address (fe80::1%eth0) carries a zone.
-        addr = ipaddress.ip_address(name.split("%", 1)[0])
-    except ValueError:
-        return name in local_hosts()
+#: How long the answer for a listed name is kept, and the answers: name -> (when, local).
+_RESOLVE_TTL_S = 30.0
+_RESOLVED: dict[str, tuple[float, bool]] = {}
+
+
+def _address_is_local(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     # Link-local (169.254.169.254, the cloud metadata address) and unspecified
     # addresses are private to ipaddress, and are not a model server.
     if addr.is_link_local or addr.is_unspecified:
@@ -187,9 +194,46 @@ def _host_is_local(host: str) -> bool:
     return addr.is_loopback or addr.is_private
 
 
+#: RFC 6598 shared space (carrier-grade NAT, VPN overlays): not private to ipaddress, not
+#: reachable from the Internet.  Accepted for a name the operator listed, and only there.
+_SHARED_ADDRESS_SPACE = ipaddress.ip_network("100.64.0.0/10")
+
+
+def _listed_address_is_local(addr: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    mapped = getattr(addr, "ipv4_mapped", None)
+    return _address_is_local(addr) or (mapped or addr) in _SHARED_ADDRESS_SPACE
+
+
+def _resolves_locally(name: str) -> bool:
+    """True when every address `name` resolves to is loopback, private or in 100.64.0.0/10;
+    False when it does not resolve."""
+    hit = _RESOLVED.get(name)
+    now = time.monotonic()
+    if hit is not None and now - hit[0] < _RESOLVE_TTL_S:
+        return hit[1]
+    try:
+        found = [ipaddress.ip_address(str(info[4][0]).split("%", 1)[0])
+                 for info in socket.getaddrinfo(name, None, type=socket.SOCK_STREAM)]
+        local = bool(found) and all(_listed_address_is_local(addr) for addr in found)
+    except (OSError, UnicodeError, ValueError):
+        local = False
+    _RESOLVED[name] = (now, local)
+    return local
+
+
+def _host_is_local(host: str) -> bool:
+    name = host.strip().strip("[]").lower().rstrip(".")
+    try:
+        # A scoped IPv6 address (fe80::1%eth0) carries a zone.
+        addr = ipaddress.ip_address(name.split("%", 1)[0])
+    except ValueError:
+        return name in local_hosts() and _resolves_locally(name)
+    return _address_is_local(addr)
+
+
 def is_local(provider: str, host: str | None) -> bool:
-    """True when `provider` is a local kind, `host` is a loopback or private address
-    or a declared name, and no proxy sits in between.  No DNS lookup."""
+    """True when `provider` is a local kind, `host` is a loopback or private address,
+    or a declared name that resolves to such ones, and no proxy sits in between."""
     if provider.strip().lower() not in _BASE_URLS or not host:
         return False
     return _host_is_local(host) and not proxied(host)
@@ -205,6 +249,9 @@ def decide(tlp: str, provider: str) -> EgressDecision:
     where = f" ({host})" if host else ""
     why = (f"a proxy is configured for {host}; "
            if prov in _BASE_URLS and host and _host_is_local(host) and proxied(host) else "")
+    if not why and prov in _BASE_URLS and host in local_hosts() and not _host_is_local(host):
+        why = (f"{host} does not resolve to private or loopback addresses only (put the server's "
+               f"private IP address in {_BASE_URLS[prov][0]}); ")
     return EgressDecision(False, local, tlp, prov, host,
                           f"TLP:{tlp} forbids sending the report to {prov}{where}: "
                           f"{why}only a local provider may process it (ADR-0097)")

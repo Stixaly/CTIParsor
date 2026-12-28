@@ -15,8 +15,10 @@
 # volume restore for the two things `bootstrap` populates at runtime
 # (cti-cache: HF models + corpus clones; the rule store: a pg_dump of the schema
 # and the rules, not a raw pg-data tar -- see package_offline_docker.sh for why). The
-# checksum-before-sourcing-config ordering and the zip-slip tar guard carry
-# over unchanged; they were never venv-specific.
+# zip-slip tar guard carries over unchanged; it was never venv-specific.
+#
+# A bundle is trusted only once its SHA256SUMS is proven to come from whoever
+# built it (signature or digest), and bundle.env is read as data, never run.
 # =============================================================================
 
 # The alpine image the volume tar steps run (not a compose service, so
@@ -52,22 +54,161 @@ $bad"
     fi
 }
 
-# Verifies bundle.env + SHA256SUMS exist and every checksum matches BEFORE
-# sourcing bundle.env -- deliberate ordering: nothing bundle-supplied runs as
-# shell (or is trusted for anything) until its integrity is proven. Sets
-# BUNDLE_* variables as a side effect (sourced into the caller's shell).
+# The namespace of the bundle signature (`ssh-keygen -Y sign -n`): a signature
+# the same key made for something else is not one of a bundle.
+OFFLINE_SIGNATURE_NAMESPACE="ctiparsor-offline-bundle"
+
+# Every key bundle.env may carry (offline_read_bundle_env).
+OFFLINE_BUNDLE_KEYS="BUNDLE_ARCH BUNDLE_GIT_REV BUNDLE_BUILT_AT BUNDLE_IMAGES BUNDLE_DB_USER BUNDLE_DB_NAME BUNDLE_OLLAMA_MODEL BUNDLE_OLLAMA_MODELS BUNDLE_KIND BUNDLE_CORPORA"
+
+# Reads bundle.env as KEY=VALUE data into the BUNDLE_* variables. It is never
+# sourced: a key outside OFFLINE_BUNDLE_KEYS, or a value outside the characters
+# its key needs, stops here. A value may sit between one pair of double quotes.
+# Every key is emptied first, so nothing comes from the caller's environment.
+offline_read_bundle_env() {
+    local file="$1" line key value pattern number=0
+    local LC_ALL=C
+    local word='[A-Za-z0-9._-]+'
+    local model='[A-Za-z0-9._/:][A-Za-z0-9._/:-]*'
+    local image='[A-Za-z0-9][A-Za-z0-9._/:@-]*'
+    local line_re='^([A-Z_]+)=(.*)$' quoted_re='^"(.*)"$'
+    for key in $OFFLINE_BUNDLE_KEYS; do printf -v "$key" '%s' ""; done
+    while IFS= read -r line || [ -n "$line" ]; do
+        number=$((number + 1))
+        if [ -z "$line" ] || [[ "$line" == \#* ]]; then continue; fi
+        [[ "$line" =~ $line_re ]] || offline_die "$file: line $number is not a KEY=VALUE line"
+        key="${BASH_REMATCH[1]}"; value="${BASH_REMATCH[2]}"
+        if [[ "$value" =~ $quoted_re ]]; then value="${BASH_REMATCH[1]}"; fi
+        case "$key" in
+            BUNDLE_ARCH|BUNDLE_GIT_REV|BUNDLE_DB_USER|BUNDLE_DB_NAME) pattern="^$word\$" ;;
+            BUNDLE_BUILT_AT) pattern='^[0-9TZ:.+-]+$' ;;
+            BUNDLE_KIND) pattern='^[a-z]+$' ;;
+            BUNDLE_IMAGES) pattern="^$image( $image)*\$" ;;
+            BUNDLE_OLLAMA_MODEL) pattern="^$model\$" ;;
+            BUNDLE_OLLAMA_MODELS) pattern="^$model( $model)*\$" ;;
+            BUNDLE_CORPORA) pattern="^$word( $word)*\$" ;;
+            *) offline_die "$file: line $number: unknown key" ;;
+        esac
+        [[ "$value" =~ $pattern ]] || offline_die "$file: line $number: unexpected value for $key"
+        printf -v "$key" '%s' "$value"
+    done < "$file"
+}
+
+# The sha256 of a bundle's SHA256SUMS: what the sender passes on apart from the
+# bundle (OFFLINE_BUNDLE_DIGEST on the target).
+offline_bundle_digest() {
+    sha256sum "$1/SHA256SUMS" | cut -d' ' -f1
+}
+
+# Proves SHA256SUMS comes from whoever built the bundle: the checksums travel
+# with the files they cover, so alone they only catch accidental damage. The
+# caller gives OFFLINE_ALLOWED_SIGNERS (an ssh allowed_signers file, checked
+# against SHA256SUMS.sig) or OFFLINE_BUNDLE_DIGEST (offline_bundle_digest, got
+# by another channel), or says OFFLINE_ALLOW_UNVERIFIED=1. Every proof given
+# must hold, and a signature that does not match SHA256SUMS is always refused.
+offline_check_bundle_origin() {
+    local sums="$1/SHA256SUMS" sig="$1/SHA256SUMS.sig"
+    local namespace="$OFFLINE_SIGNATURE_NAMESPACE" principal digest proven=false
+    if [ -f "$sig" ] && command -v ssh-keygen >/dev/null 2>&1; then
+        ssh-keygen -Y check-novalidate -n "$namespace" -s "$sig" < "$sums" >/dev/null 2>&1 \
+            || offline_die "SHA256SUMS.sig is not a valid signature of SHA256SUMS — the bundle is corrupt or tampered"
+    fi
+    if [ -n "${OFFLINE_ALLOWED_SIGNERS:-}" ]; then
+        [ -f "$OFFLINE_ALLOWED_SIGNERS" ] || offline_die "OFFLINE_ALLOWED_SIGNERS: $OFFLINE_ALLOWED_SIGNERS is not a file"
+        [ -f "$sig" ] || offline_die "OFFLINE_ALLOWED_SIGNERS is set, but the bundle is not signed (no SHA256SUMS.sig)"
+        command -v ssh-keygen >/dev/null 2>&1 || offline_die "ssh-keygen (OpenSSH) is needed to check the signature"
+        principal=$(ssh-keygen -Y find-principals -f "$OFFLINE_ALLOWED_SIGNERS" -s "$sig" 2>/dev/null | head -n 1) || principal=""
+        principal="${principal%%,*}"
+        [ -n "$principal" ] || offline_die "the bundle is signed by a key that $OFFLINE_ALLOWED_SIGNERS does not list"
+        ssh-keygen -Y verify -f "$OFFLINE_ALLOWED_SIGNERS" -I "$principal" -n "$namespace" -s "$sig" < "$sums" >/dev/null 2>&1 \
+            || offline_die "signature verification failed — the bundle is corrupt or tampered"
+        echo "  ✔  signature OK (signer: $principal)"
+        proven=true
+    fi
+    if [ -n "${OFFLINE_BUNDLE_DIGEST:-}" ]; then
+        digest=$(offline_bundle_digest "$1") || offline_die "cannot read $sums"
+        [ "${OFFLINE_BUNDLE_DIGEST,,}" = "$digest" ] \
+            || offline_die "SHA256SUMS does not match OFFLINE_BUNDLE_DIGEST (it is $digest) — the bundle is not the one that was built"
+        echo "  ✔  SHA256SUMS matches OFFLINE_BUNDLE_DIGEST"
+        proven=true
+    fi
+    [ "$proven" = false ] || return 0
+    [ "${OFFLINE_ALLOW_UNVERIFIED:-}" = "1" ] || offline_die "nothing proves where this bundle comes from. Run again with one of:
+  OFFLINE_ALLOWED_SIGNERS=<allowed_signers file>   # a signed bundle (ssh-keygen allowed_signers format)
+  OFFLINE_BUNDLE_DIGEST=<sha256 of SHA256SUMS>     # printed by the packaging script; get it by another channel than the bundle
+  OFFLINE_ALLOW_UNVERIFIED=1                       # install it anyway, trusting how it reached this host"
+    echo "  ⚠  OFFLINE_ALLOW_UNVERIFIED=1: the origin of this bundle is NOT verified. Its images run on this host." >&2
+}
+
+# Refuses a bundle holding anything SHA256SUMS does not list: `sha256sum -c`
+# only looks at the files that are listed.
+offline_check_bundle_coverage() {
+    local dir="$1" line entry found
+    # In a file, not a pipe: a directory find cannot read must stop here.
+    found=$(mktemp) || offline_die "mktemp failed"
+    ( cd "$dir" && find . ! -type d ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sig -print0 ) > "$found" \
+        || { rm -f "$found"; offline_die "cannot list every file of $dir"; }
+    local -A listed=()
+    while IFS= read -r line || [ -n "$line" ]; do
+        line="${line:66}"   # 64 hex digits and the two separator characters
+        listed["./${line#./}"]=1
+    done < "$dir/SHA256SUMS"
+    while IFS= read -r -d '' entry; do
+        if [ -L "$dir/$entry" ] || [ ! -f "$dir/$entry" ] || [ -z "${listed[$entry]:-}" ]; then
+            rm -f "$found"
+            offline_die "$(printf '%q' "$entry") is not a file listed in SHA256SUMS — remove it, or get the bundle again"
+        fi
+    done < "$found"
+    rm -f "$found"
+}
+
+# Build side: a signing key that cannot be used stops the packaging before the
+# long steps, not after them.
+offline_check_signing_key() {
+    [ -n "${OFFLINE_SIGNING_KEY:-}" ] || return 0
+    command -v ssh-keygen >/dev/null 2>&1 || offline_die "OFFLINE_SIGNING_KEY is set, but ssh-keygen is not on PATH"
+    [ -f "$OFFLINE_SIGNING_KEY" ] || offline_die "OFFLINE_SIGNING_KEY: $OFFLINE_SIGNING_KEY is not a file"
+}
+
+# Build side: writes SHA256SUMS over every file of the staged bundle, signs it
+# when OFFLINE_SIGNING_KEY names an SSH private key, and prints its digest.
+offline_seal_bundle() {
+    local dir="$1"
+    # A manifest the target would refuse fails here.
+    offline_read_bundle_env "$dir/bundle.env"
+    rm -f "$dir/SHA256SUMS" "$dir/SHA256SUMS.sig"
+    ( cd "$dir" && find . -type f ! -path ./SHA256SUMS ! -path ./SHA256SUMS.sig -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS ) \
+        || offline_die "could not write $dir/SHA256SUMS"
+    echo "  ✔  SHA256SUMS ($(wc -l < "$dir/SHA256SUMS" | tr -d ' ') files)"
+    if [ -n "${OFFLINE_SIGNING_KEY:-}" ]; then
+        ssh-keygen -Y sign -f "$OFFLINE_SIGNING_KEY" -n "$OFFLINE_SIGNATURE_NAMESPACE" "$dir/SHA256SUMS" >/dev/null \
+            || offline_die "signing $dir/SHA256SUMS failed"
+        echo "  ✔  SHA256SUMS.sig (signed with OFFLINE_SIGNING_KEY)"
+    else
+        echo "  –  not signed (set OFFLINE_SIGNING_KEY to sign it)"
+    fi
+    echo "  →  SHA256SUMS sha256: $(offline_bundle_digest "$dir")"
+}
+
+# Proves the bundle's origin, then that SHA256SUMS covers every file and every
+# checksum matches, and only then reads bundle.env -- deliberate ordering:
+# nothing bundle-supplied is trusted for anything before. Sets the BUNDLE_*
+# variables in the caller's shell.
 offline_validate_bundle() {
     local dir="$1"
+    [ ! -L "${dir%/}" ]        || offline_die "$dir is a link — give the directory the bundle was unpacked in"
     [ -f "$dir/bundle.env" ]   || offline_die "not a bundle: $dir/bundle.env missing"
     [ -f "$dir/SHA256SUMS" ]   || offline_die "not a bundle: $dir/SHA256SUMS missing"
 
+    offline_check_bundle_origin "$dir"
+
     echo "  → verifying checksums…"
-    ( cd "$dir" && sha256sum --quiet -c SHA256SUMS ) \
+    offline_check_bundle_coverage "$dir"
+    ( cd "$dir" && sha256sum --quiet --strict -c SHA256SUMS ) \
         || offline_die "checksum verification failed — the bundle is corrupt or tampered"
     echo "  ✔  checksums OK"
 
-    # shellcheck disable=SC1091
-    source "$dir/bundle.env"
+    offline_read_bundle_env "$dir/bundle.env"
 
     local host_arch
     host_arch=$(uname -m)

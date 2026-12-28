@@ -418,6 +418,7 @@ def test_reader_cannot_see_duplicate_details_on_any_import_route(client, temp_db
     assert created.status_code == 200, created.text
     assert _upload(client).status_code == 409
     reader = store.create_user("test-reader", "reader", auth_source="oidc", oidc_subject="test-subject")
+    store.mark_login(reader.id)          # the token of an OIDC account needs a recent sign-in
     token, _ = store.create_token(reader.id, "test token")
     monkeypatch.setenv("AUTH_MODE", "local")
     headers = {"Authorization": f"Bearer {token}"}

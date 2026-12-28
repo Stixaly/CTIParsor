@@ -372,9 +372,13 @@ AMBER when unset.
 
 A provider is **local** when it is `vllm`, `ollama` or `lmstudio` and the host of
 its base URL (`VLLM_BASE_URL`, `OLLAMA_BASE_URL`, `LMSTUDIO_BASE_URL`) is a loopback
-or private address (IPv4 or IPv6), or a name listed in `LLM_LOCAL_HOSTS`. No DNS
-lookup is made: a hostname that is not in the list is external, whatever it
-resolves to. Link-local (169.254.0.0/16, the cloud metadata address, and fe80::/10)
+or private address (IPv4 or IPv6), or a name listed in `LLM_LOCAL_HOSTS` that
+resolves to such addresses, or to 100.64.0.0/10, only (the answer is kept 30 seconds; a name that does not
+resolve is external). A hostname that is not in the list is external, whatever it
+resolves to. A listed name refused for what it resolves to (a public address, a global
+IPv6 one) is made local by putting the server's private IP address in the base URL.
+The HTTP client resolves the name again when it connects, so an answer that changes in
+between is not seen. Link-local (169.254.0.0/16, the cloud metadata address, and fe80::/10)
 and unspecified (0.0.0.0, ::) addresses are not local, nor is a base URL with a
 backslash, a space or a control character. An `LLM_LOCAL_HOSTS` entry is a bare
 hostname: one with a colon is ignored, with a warning. When `HTTPS_PROXY`,
@@ -529,7 +533,7 @@ HF_TOKEN=
 | | `select` (default) | `verify` |
 |---|---|---|
 | Stage 2c | only **retrieves** ranked candidates per passage, from ATT&CK descriptions *and* procedure examples, BM25 and dense rankings fused — it emits no technique | emits techniques from cosine similarity to ATT&CK descriptions |
-| Stage 3f | **chooses** among those candidates and the LLM's own proposals, each with a quote the code must find in the text; a failed call ships nothing and sends its candidates to review | checks the LLM's techniques after the fact; a high-confidence 2c match skips the check; a failed call keeps the claims |
+| Stage 3f | **chooses** among those candidates and the LLM's own proposals, each with a quote the code must find in the text; a failed call ships nothing and sends its candidates to review | checks the LLM's techniques after the fact; a high-confidence 2c match skips the check; a technique the check gave no verdict on goes to review |
 | Measured on AnnoCTR dev ([baseline-2026-10](eval/baseline-2026-10.md)) | technique F1 **0.607** (P 0.587, R 0.628), +18% time per report | 0.465 with Stage 2c off, the best `verify` configuration |
 
 Keep `ENABLE_TTP_VERIFICATION=true`: with 3f off, select mode drops the
@@ -661,11 +665,9 @@ dimensions, thresholds) for Stage 2c. The CAPEC entries of
 is not in the repository cannot be selected from the image. Each track is about
 40 MB (v20.0: 39,900,662 bytes).
 
-`scripts/download_attack.py` without `--release` still fetches the master branch
-of mitre/cti, which is the latest release (20.0 on 2026-10-18), not necessarily
-the default track's. The evaluation protocol maps its gold against a bundle it
-finds by sha256 (docs/eval/README.md), so that file is refused for the default
-track.
+`scripts/download_attack.py` without `--release` fetches the default track's
+release, checks it as `--release` does, and copies its Enterprise bundle to
+`data/enterprise-attack.json`.
 
 ### What the run manifest records
 
@@ -857,6 +859,9 @@ feature** (it was 50 MB). Behind another proxy, allow as much: 72 MiB, that is
 # WORKER_MAX_CONCURRENT x 4.4 GB is above it (ADR-0037).  The value is never
 # changed, and an unreadable limit is silence; nothing is set automatically.
 # WORKER_MAX_CONCURRENT=1
+# Bundle rebuilds (after a finalize) one worker runs at the same time, 1 to 16; they do not
+# take a report's place.
+# REBUILD_MAX_CONCURRENT=1
 # Seconds one report may run (figures and LLM included) before it is cancelled.
 # A local LLM needs more: ~100 s for one short chunk with 3d and 3f on was
 # measured with Qwen3.8-27B on vLLM.
@@ -987,6 +992,30 @@ OCR'd whole; otherwise only those pages are, in place.
 Another language needs its `tesseract-ocr-<lang>` package added to the
 `Dockerfile` and an image rebuild.
 
+## Size bounds on a report
+
+```env
+# MAX_REPORT_CHARS=10000000
+```
+
+After ingestion, at most `MAX_REPORT_CHARS` characters of a report's text are
+kept (1000 to 50000000). A longer text is cut at the end of a line, and the
+Stage 1 entry of the stage report says how much was read.
+
+The other bounds are fixed:
+
+- A PDF page is rendered (OCR, figures) to at most 40 million pixels. A larger
+  page is rendered at a lower resolution, down to 72 DPI; below that it is
+  skipped, and the stage report says so.
+- A figure image above 10 MiB is not sent to the vision model.
+- A YARA rule above 65,536 characters is not compiled, so it is not exported.
+  The mapping ledger says `rule_too_large`, for a rule quoted in a report and
+  for one of a baseline bundle.
+- At most 500 quoted detection rules of one report are checked, all formats
+  together, and at most 4 million characters are handed to the YAML parser for
+  its Sigma rules. The others are not exported, and the mapping ledger says how
+  many (`rule_limit_reached`).
+
 ## Logging
 
 ```env
@@ -1108,7 +1137,20 @@ map that is empty or names a role other than `reader`, `analyst`, `admin`, or wi
 # OIDC_GROUPS_CLAIM=groups
 # The username of a new account: this claim, else email, else sub.
 # OIDC_USERNAME_CLAIM=preferred_username
+# The role is read at sign-in only: this many hours after the last one (1 second to 8760),
+# the account's sessions and API tokens are refused until its owner signs in again.
+# OIDC_ROLE_MAX_AGE_HOURS=24
 ```
+
+A new password (`set-password`, or an administrator) revokes the account's API tokens and
+ends its sessions; so does a change of role.
+
+**Scripts under `AUTH_MODE=oidc`.** A token of an OIDC account stops
+`OIDC_ROLE_MAX_AGE_HOURS` after its owner's last sign-in. For an unattended script, create a
+local account (`python -m api.admin create-user`, then `create-token`): local sign-in stays
+refused in this mode, the account's tokens are accepted until they expire or are revoked.
+Raising `OIDC_ROLE_MAX_AGE_HOURS` is the other way, and delays what a change in the identity
+provider does.
 
 Five sign-in attempts for a username within 15 minutes lock it for 15 minutes; the
 attempt is counted before the password is checked, so the account's real owner is
@@ -1236,8 +1278,11 @@ scope.
 # TAXII_ALLOWED_HOSTS=
 # Dev/test only: comma-separated host[:port] entries allowed over plain http (loopback only).
 # TAXII_DEV_ALLOWLIST=
-# Verify TLS certificate chain and hostname (set false only with TAXII_CERT_SHA256).
+# Verify TLS certificate chain and hostname.  false is refused unless TAXII_CERT_SHA256
+# pins the certificate, or TAXII_ALLOW_INSECURE_TLS=1 is set.
 # TAXII_TLS_VERIFY=true
+# Send to an unverified TAXII server (credentials included).  Testing only.
+# TAXII_ALLOW_INSECURE_TLS=0
 # Optional 64-hex-char SHA-256 leaf certificate fingerprint (colons allowed).
 # TAXII_CERT_SHA256=
 # Seconds per HTTP attempt (connect phase capped at 10 s).

@@ -112,6 +112,7 @@ from pipeline.llm_parse import (
     model_response_schema,
     parse_blind_answers,
     parse_numbered_claims,
+    quoted_name,
     response_schema_ctx,
 )
 
@@ -276,9 +277,9 @@ def verify_enabled() -> bool:
 
 # After the claims, only when the text's anaphors were resolved (#951).
 _REFERENCES_NOTE = """\
-In this text, these expressions refer to the entity after the "=" sign (only at
-that position, where one is given). A sentence that uses one states the claim
-about that entity as if it named it:"""
+In the report, each expression listed after "References:" refers to the entity
+after its "=" sign (only at that position, where one is given). A sentence that
+uses one states the claim about that entity as if it named it."""
 
 
 def prompt_form(prompt: str, *, context: bool) -> str:
@@ -928,7 +929,7 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
             if key not in seen:
                 seen.add(key)
                 questions.append(r.source_value)
-        questions_str = "\n".join(f'{i + 1}. "{q}"' for i, q in enumerate(questions))
+        questions_str = "\n".join(f'{i + 1}. "{quoted_name(q)}"' for i, q in enumerate(questions))
         prompt, spotlight = fit_report(_VERIFY_BLIND_USER_TEMPLATE, text, max_prompt_chars,
                                        questions=questions_str)
         token = response_schema_ctx.set(verify_response_schema(
@@ -936,13 +937,15 @@ def _verify_batch(text: str, text_words: str, rels: list, llm_fn: Callable[[str,
     else:
         # Build numbered claims list  (compact — saves tokens)
         claims_str = "\n".join(
-            f'{i + 1}. "{r.source_value}" {r.relationship_type} "{r.target_value}"'
+            f'{i + 1}. "{quoted_name(r.source_value)}" {r.relationship_type} "{quoted_name(r.target_value)}"'
             for i, r in enumerate(rels)
         )
         references = references_to(coref, [v for r in rels for v in (r.source_value, r.target_value)],
                                    whole_text or text, passage=text)
         if references:
-            claims_str += "\n\n" + _REFERENCES_NOTE + "\n" + "\n".join(references)
+            # The list is data; what to do with it is said in the system prompt.
+            claims_str += "\n\nReferences:\n" + "\n".join(references)
+            system = f"{system}\n\n{_REFERENCES_NOTE}"
             llm_stats.bump("rel_verification_references", len(references))
         template = _VERIFY_USER_TEMPLATE_BASE
         if cite_first and multiclass:

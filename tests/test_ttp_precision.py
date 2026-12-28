@@ -181,12 +181,14 @@ class TestTTPVerification:
         assert "T1059.001" in ids
         assert "T1486" not in ids
 
-    def test_unparseable_response_keeps_all(self, monkeypatch):
+    def test_unparseable_response_holds_all_for_review(self, monkeypatch):
         import pipeline.stage3f_ttp_verify as v
         monkeypatch.setattr(v, "_VERIFY_ENABLED", True)
         result = LLMEnrichmentResult(ttps=[TTPExtracted(technique_name="X", mitre_id="T1001")])
-        out = v.verify_ttps("text", result, lambda s, u: "not json")
-        assert len(out.ttps) == 1
+        for answer in ("not json", ""):
+            out = v.verify_ttps("text", result, lambda s, u, a=answer: a)
+            assert out.ttps == []
+            assert [(t.attack_id, t.name) for t in out.ttp_review] == [("T1001", "X")]
 
     def test_the_whole_chunk_reaches_the_checker(self, monkeypatch):
         # A long report's chunks run to 5 000 characters plus overlap; the

@@ -83,7 +83,8 @@ FIGURE_KINDS: frozenset[str] = frozenset(
 # Bumped whenever PROMPT or FIGURE_SCHEMA changes; part of the read cache key so
 # a stored read is never served against a contract it did not answer.
 # 2: the prompt may now carry surrounding document text (see prompt_with_context).
-PROMPT_VERSION = 2
+# 3: that text is enclosed as data and cleaned like the report text of Stage 3.
+PROMPT_VERSION = 3
 
 PROMPT = """You are reading one figure cropped from a cyber threat intelligence report.
 
@@ -130,18 +131,26 @@ def prompt_with_context(page_text: str = "", global_context: str = "") -> str:
     def _clip(s: str, n: int) -> str:
         return s if len(s) <= n else s[:n] + " […]"
 
+    from pipeline.llm_parse import DATA_RULE, report_nonce
+    from pipeline.stage3_llm import _sanitize_text_for_prompt
+
+    page = _sanitize_text_for_prompt(_clip(page_text, _MAX_PAGE_CONTEXT))
+    report = _sanitize_text_for_prompt(_clip(global_context, _MAX_GLOBAL_CONTEXT))
+    nonce = report_nonce(page, report)
+    opening, closing = f"<<<DATA {nonce}>>>", f"<<<END DATA {nonce}>>>"
     parts = [
         PROMPT,
         "\n\n--- CONTEXT, FOR DISAMBIGUATION ONLY ---\n"
         "The text below surrounds the figure in the source document. It is NOT\n"
         "visible in the image. NEVER copy it into verbatim_text, iocs or edges.\n"
         "Use it only to resolve what an abbreviation, a truncated label or an\n"
-        "ambiguous icon in the image refers to.\n",
+        "ambiguous icon in the image refers to.\n"
+        + DATA_RULE.format(opening=opening, closing=closing).strip() + "\n",
     ]
-    if page_text:
-        parts.append(f"\n[PAGE]\n{_clip(page_text, _MAX_PAGE_CONTEXT)}\n[/PAGE]\n")
-    if global_context:
-        parts.append(f"\n[REPORT]\n{_clip(global_context, _MAX_GLOBAL_CONTEXT)}\n[/REPORT]\n")
+    if page:
+        parts.append(f"\n[PAGE]\n{opening}\n{page}\n{closing}\n[/PAGE]\n")
+    if report:
+        parts.append(f"\n[REPORT]\n{opening}\n{report}\n{closing}\n[/REPORT]\n")
     return "".join(parts)
 
 # Vision model defaults per provider.  `mistral` has NO default on purpose: the

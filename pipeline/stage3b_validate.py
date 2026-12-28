@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from api.logging_config import get_logger
 from pipeline import decisions
 from pipeline.evidence_span import stated_in, words
-from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report, parse_numbered_claims
+from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report, parse_numbered_claims, quoted_name
 from pipeline.stage3_llm import (
     ENTITY_TYPE_CHOICES,
     TYPE_NONE,
@@ -681,7 +681,7 @@ def _verify_type_batch(text: str, text_words: str, batch: list[TypeCandidate], l
             quote=_cut_type_quote(quote) if quote else None))
 
     entities_str = "\n".join(
-        f'{i + 1}. "{c.name}" (claimed: {c.entity_type})' for i, c in enumerate(batch)
+        f'{i + 1}. "{quoted_name(c.name)}" (claimed: {c.entity_type})' for i, c in enumerate(batch)
     )
     prompt, spotlight = fit_report(template, text, max_prompt_chars, entities=entities_str)
     raw = llm_fn(f"{system}\n\n{spotlight}", prompt)

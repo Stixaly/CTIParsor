@@ -18,6 +18,7 @@ import posixpath
 import re
 import zipfile
 import zlib
+from array import array
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -45,7 +46,9 @@ from pptx.enum.shapes import MSO_SHAPE_TYPE
 # Initialize logging
 from api.logging_config import get_logger
 from pipeline.env_flags import env_bounded_int
+from pipeline.partial_reads import PartialRead, partial_read
 from pipeline.regex_safety import compile_pattern
+from pipeline.render_limits import page_pixels, render_dpi
 
 logger = get_logger(__name__)
 
@@ -146,6 +149,23 @@ def _read_corrupt_as_value_error(path: Path, reader: Callable[[Path], str], ext:
             raise
         raise ValueError(f"{path.name}: unreadable or corrupt {ext} file "
                          f"({type(exc).__name__}: {exc})") from exc
+
+
+def cap_report_text(text: str) -> tuple[str, PartialRead | None]:
+    """The report's text cut to MAX_REPORT_CHARS, and the cut for the stage report
+    (None when nothing was cut).
+
+    Called once, after ingestion and before any pass that keeps an offset per
+    character.  The text is cut at the end of a line; a text with no line end in
+    the second half of the bound is cut at the bound."""
+    limit = env_bounded_int("MAX_REPORT_CHARS", default=10_000_000)
+    if len(text) <= limit:
+        return text, None
+    end = text.rfind("\n", limit // 2, limit)
+    kept = text[:end if end >= 0 else limit]
+    logger.warning(f"[Stage 1] report text cut at {len(kept):,} of {len(text):,} characters (MAX_REPORT_CHARS)")
+    return kept, partial_read("max_report_chars", "report text", "characters",
+                              read=len(kept), total=len(text), limit=limit, env="MAX_REPORT_CHARS")
 
 
 def ingest(file_path: str) -> str:
@@ -531,6 +551,8 @@ def _is_scanned_pdf(path: Path) -> bool:
 # Batching bounds peak RAM to roughly this many pages regardless of document
 # length, at the cost of one extra poppler invocation per batch.
 _OCR_BATCH_PAGES = 10
+# ... and at most about this many pixels, since a page may be far larger than A4.
+_OCR_BATCH_PIXELS = 100_000_000
 
 # The most pages one PDF is OCR'd for (all its pages for a scan, its scanned
 # pages for a mixed one).  OCR_MAX_PAGES caps a scan of
@@ -573,12 +595,42 @@ def _check_ocr_stop() -> None:
         check()
 
 
+def _ocr_batches(dpis: list[int | None], pixels: list[int]) -> Iterator[tuple[int, int, int | None]]:
+    """(first page, last page, dpi) of each rasterizing call, pages from 1: at most
+    _OCR_BATCH_PAGES pages and _OCR_BATCH_PIXELS pixels, rendered at one
+    resolution.  A page too large to render (dpi None) comes alone."""
+    start = 0
+    while start < len(dpis):
+        end, held = start + 1, pixels[start]
+        while (dpis[start] is not None and end < len(dpis) and dpis[end] == dpis[start]
+               and end - start < _OCR_BATCH_PAGES and held + pixels[end] <= _OCR_BATCH_PIXELS):
+            held += pixels[end]
+            end += 1
+        yield start + 1, end, dpis[start]
+        start = end
+
+
+def _note_reduced_page() -> None:
+    """A page read at less than 300 DPI: its text may be less accurate."""
+    _note_once("large pages were read by OCR below 300 DPI")
+
+
+def _note_oversized_page(path: Path, page_number: int) -> None:
+    """A page whose rendering would exceed the pixel bound at any readable resolution."""
+    logger.warning(f"OCR skipped page {page_number} of {path.name}: page too large to render")
+    _note_once("pages too large to render were not read by OCR")
+    _note_failed()
+
+
 def _read_pdf_ocr(path: Path) -> str:
     """OCR path for scanned PDFs — rasterizes and OCRs in fixed-size page
     batches so a large scan never holds every page as an image in RAM at once."""
     try:
         with pdfplumber.open(path) as pdf:
             num_pages = len(pdf.pages)
+            max_pages = _ocr_max_pages()
+            dpis = [render_dpi(page, 300) for page in pdf.pages[:max_pages or None]]
+            pixels = [page_pixels(page, dpi or 0) for page, dpi in zip(pdf.pages, dpis, strict=False)]
     except Exception as e:
         logger.warning(f"OCR failed: could not open {path.name}: {e}")
         _note_unavailable(f"PDF could not be opened for OCR: {e}")
@@ -591,7 +643,6 @@ def _read_pdf_ocr(path: Path) -> str:
         _note_failed(num_pages)
         return ""
 
-    max_pages = _ocr_max_pages()
     if 0 < max_pages < num_pages:
         # #1225: a scan of thousands of pages would hold a worker for hours;
         # OCR only the first OCR_MAX_PAGES pages and stop cleanly, as an
@@ -605,11 +656,15 @@ def _read_pdf_ocr(path: Path) -> str:
         num_pages = max_pages
 
     pages_text: list[str] = []
-    for start in range(1, num_pages + 1, _OCR_BATCH_PAGES):
+    for start, end, dpi in _ocr_batches(dpis, pixels):
         _check_ocr_stop()   # #1225: the job timeout / cancel apply between batches
-        end = min(start + _OCR_BATCH_PAGES - 1, num_pages)
+        if dpi is None:
+            _note_oversized_page(path, start)
+            continue
+        if dpi < 300:
+            _note_reduced_page()
         try:
-            images = convert_from_path(str(path), dpi=300, first_page=start, last_page=end)
+            images = convert_from_path(str(path), dpi=dpi, first_page=start, last_page=end)
         except Exception as e:
             logger.warning(f"OCR failed on pages {start}-{end} of {path.name}: {e}")
             _note_failed(end - start + 1)
@@ -968,14 +1023,14 @@ def _page_is_scanned(page) -> bool:
     return covered / area >= _SCAN_IMAGE_COVERAGE or _outlined_glyphs(page) >= _OUTLINED_GLYPHS
 
 
-def _ocr_page(path: Path, page_number: int) -> str:
+def _ocr_page(path: Path, page_number: int, dpi: int = 300) -> str:
     """OCR one page (1-based); "" when OCR is unavailable or fails."""
     if not _OCR_AVAILABLE:
         _note_unavailable(_OCR_LIBS_MISSING)
         _note_failed()
         return ""
     try:
-        images = convert_from_path(str(path), dpi=300, first_page=page_number, last_page=page_number)
+        images = convert_from_path(str(path), dpi=dpi, first_page=page_number, last_page=page_number)
     except Exception as e:
         logger.warning(f"OCR failed on page {page_number} of {path.name}: {e}")
         _note_failed()
@@ -1100,6 +1155,7 @@ def _read_pdf(path: Path) -> str:
         with pdfplumber.open(path) as pdf:
             n_pages = len(pdf.pages)
             scanned = frozenset(i for i, page in enumerate(pdf.pages) if _page_is_scanned(page))
+            dpis = {i: render_dpi(pdf.pages[i], 300) for i in scanned}
             page_texts = (
                 [((page.extract_text() or "") if i in scanned else _read_pdf_text(path, page))
                  for i, page in enumerate(pdf.pages)]
@@ -1139,7 +1195,14 @@ def _read_pdf(path: Path) -> str:
         for i, text in enumerate(page_texts):
             _check_ocr_stop()   # #1225: the job timeout / cancel apply per page here too
             if i in within_cap:
-                page_texts[i] = _ocr_page(path, i + 1) or text
+                dpi = dpis[i]
+                if dpi is None:
+                    _note_oversized_page(path, i + 1)      # the text layer is kept
+                elif dpi == 300:
+                    page_texts[i] = _ocr_page(path, i + 1) or text
+                else:
+                    _note_reduced_page()
+                    page_texts[i] = _ocr_page(path, i + 1, dpi) or text
             elif i in tables:
                 page_texts[i] = f"{text}\n\n{tables[i]}"
         return "\n".join(text for text in page_texts if text.strip())
@@ -2407,7 +2470,7 @@ def _cut(text: str, max_chars: int) -> tuple[list[str], str, list[str] | None]:
     return chunks, separator, joins
 
 
-def chunk_offsets(text: str, max_chars: int = 3000, overlap: int = 400) -> list[list[int]]:
+def chunk_offsets(text: str, max_chars: int = 3000, overlap: int = 400) -> list["array[int]"]:
     """For each chunk of `chunk_text(text, max_chars, overlap)`, the offset in `text`
     of each of its characters.
 
@@ -2415,14 +2478,14 @@ def chunk_offsets(text: str, max_chars: int = 3000, overlap: int = 400) -> list[
     whitespace only.  Their positions are counted without it, not searched: a report
     that repeats the same lines has several places where a chunk could be found.  A
     whitespace character gets the offset of the character before it."""
-    kept = [i for i, ch in enumerate(text) if not ch.isspace()]
-    out: list[list[int]] = []
+    kept = array("I", (i for i, ch in enumerate(text) if not ch.isspace()))
+    out: list[array[int]] = []
     end = 0                                 # of the chunk before, in `kept`
     bodies, separator, joins = _cut(text, max_chars)
     for body, chunk in zip(bodies, _apply_overlap(bodies, overlap, separator, joins), strict=True):
         end += sum(not ch.isspace() for ch in body)
         n = first = end - sum(not ch.isspace() for ch in chunk)
-        offsets: list[int] = []
+        offsets = array("I")
         for ch in chunk:
             if not ch.isspace():
                 offsets.append(kept[n])

@@ -584,9 +584,13 @@ class TaxiiConfig:
         )
 
         tls_verify = env_bool("TAXII_TLS_VERIFY", default=True)
-        if not tls_verify:
-            logger.warning("[taxii] TAXII_TLS_VERIFY=false: TLS certificate verification is disabled")
         cert_sha256 = parse_cert_sha256(os.getenv("TAXII_CERT_SHA256"))
+        if not tls_verify:
+            if cert_sha256 is None and not env_bool("TAXII_ALLOW_INSECURE_TLS", default=False):
+                raise TaxiiConfigError(
+                    "TAXII_TLS_VERIFY=false is refused: pin the server certificate with TAXII_CERT_SHA256, "
+                    "or set TAXII_ALLOW_INSECURE_TLS=1 to send the credentials to an unverified server")
+            logger.warning("[taxii] TAXII_TLS_VERIFY=false: TLS certificate verification is disabled")
 
         timeout_s = env_float("TAXII_TIMEOUT_S", default=DEFAULT_TIMEOUT_S)
         max_attempts = env_int("TAXII_MAX_ATTEMPTS", default=DEFAULT_MAX_ATTEMPTS)

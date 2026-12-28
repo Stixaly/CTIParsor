@@ -9,6 +9,7 @@ prompt (_sanitize_text_for_prompt()), and a failed call is retried with tenacity
 The document-level relationship pass and the provider clients live here too.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -45,6 +46,7 @@ from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_
 from pipeline.coref import resolve as resolve_coref
 from pipeline.env_flags import env_bool, env_bounded_int, env_int
 from pipeline.llm_parse import (
+    DATA_RULE,
     SPOTLIGHT_RULE,
     JsonScan,
     ScanExhausted,
@@ -57,12 +59,14 @@ from pipeline.llm_parse import (
     model_response_schema,
     parse_numbered_claims,
     provider_json_constraint,
+    quoted_name,
     response_schema_ctx,
     strip_reasoning,
 )
 from pipeline.llm_providers import DEFAULT_ANTHROPIC_MODEL as _DEFAULT_ANTHROPIC_MODEL
 from pipeline.llm_providers import PROVIDER_MODEL_ENV as _PROVIDER_MODEL_ENV
 from pipeline.partial_reads import PartialRead, partial_read
+from pipeline.redact import describe_error, safe_url
 from pipeline.stage3f_ttp_select import TtpReview
 from pipeline.stix_rel_spec import (
     all_relationship_verbs,
@@ -521,14 +525,14 @@ def _get_provider_diagnostics():
         else:
             _ollama_base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
             _OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
-            logger.info(f"LLM_PROVIDER=ollama — endpoint: {_ollama_base} — model: {_OLLAMA_MODEL}")
+            logger.info(f"LLM_PROVIDER=ollama — endpoint: {safe_url(_ollama_base)} — model: {_OLLAMA_MODEL}")
     elif _PROVIDER == "lmstudio":
         if not _OPENAI_SDK_AVAILABLE:
             logger.warning("LLM_PROVIDER=lmstudio requires the 'openai' package: pip install openai")
         else:
             _lmstudio_base = os.environ.get("LMSTUDIO_BASE_URL", "http://localhost:1234").rstrip("/")
             _LMSTUDIO_MODEL = os.environ.get("LMSTUDIO_MODEL", "lmstudio-model")
-            logger.info(f"LLM_PROVIDER=lmstudio — endpoint: {_lmstudio_base} — model: {_LMSTUDIO_MODEL}")
+            logger.info(f"LLM_PROVIDER=lmstudio — endpoint: {safe_url(_lmstudio_base)} — model: {_LMSTUDIO_MODEL}")
     elif _PROVIDER == "vllm":
         if not _OPENAI_SDK_AVAILABLE:
             logger.warning("LLM_PROVIDER=vllm requires the 'openai' package: pip install openai")
@@ -536,7 +540,7 @@ def _get_provider_diagnostics():
             _vllm_base = os.environ.get("VLLM_BASE_URL", "http://localhost:8000").rstrip("/")
             _VLLM_MODEL = os.environ.get("VLLM_MODEL", "vllm-model")
             _thinking = vllm_extra_body()["chat_template_kwargs"]["enable_thinking"]
-            logger.info(f"LLM_PROVIDER=vllm — endpoint: {_vllm_base} — model: {_VLLM_MODEL} "
+            logger.info(f"LLM_PROVIDER=vllm — endpoint: {safe_url(_vllm_base)} — model: {_VLLM_MODEL} "
                         f"— thinking: {'on' if _thinking else 'off'}")
     else:
         logger.warning(
@@ -1360,7 +1364,7 @@ def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) 
         logger.error("Cannot reach Anthropic API — check network")
         raise
     except Exception as e:
-        logger.error(f"Anthropic ({time.monotonic()-t0:.1f}s): {e}")
+        logger.error(f"Anthropic ({time.monotonic()-t0:.1f}s): {describe_error(e)}")
         raise
 
 
@@ -1385,12 +1389,12 @@ def _call_anthropic(system: str, user: str, max_tokens: int | None = None) -> st
         _record_call(str(e))
         return ""
     except RetryError as e:
-        logger.error(f"Anthropic failed after {_MAX_RETRIES} retries: {e}")
-        _record_call(f"Anthropic failed after {_MAX_RETRIES} retries: {e}")
+        logger.error(f"Anthropic failed after {_MAX_RETRIES} retries: {describe_error(e)}")
+        _record_call(f"Anthropic failed after {_MAX_RETRIES} retries: {describe_error(e)}")
         return ""
     except Exception as e:
-        logger.error(f"Anthropic call failed: {e}")
-        _record_call(f"Anthropic: {e}")
+        logger.error(f"Anthropic call failed: {describe_error(e)}")
+        _record_call(f"Anthropic: {describe_error(e)}")
         return ""
 
 
@@ -1472,7 +1476,7 @@ def _call_openai_compatible_impl(client_param, model: str, system: str, user: st
         if "timeout" in str(e).lower() or "timed out" in str(e).lower():
             logger.error(f"{label} timed out after {_LLM_TIMEOUT}s — raise LLM_TIMEOUT in .env if your model is slow")
         else:
-            logger.error(f"{label} ({elapsed:.1f}s): {e}")
+            logger.error(f"{label} ({elapsed:.1f}s): {describe_error(e)}")
         raise
 
 
@@ -1490,12 +1494,12 @@ def _call_openai_compatible(client_param, model: str, system: str, user: str, la
         _record_call(str(e))
         return ""
     except RetryError as e:
-        logger.error(f"{label} failed after {_MAX_RETRIES} retries: {e}")
-        _record_call(f"{label} failed after {_MAX_RETRIES} retries: {e}")
+        logger.error(f"{label} failed after {_MAX_RETRIES} retries: {describe_error(e)}")
+        _record_call(f"{label} failed after {_MAX_RETRIES} retries: {describe_error(e)}")
         return ""
     except Exception as e:
-        logger.error(f"{label} call failed: {e}")
-        _record_call(f"{label}: {e}")
+        logger.error(f"{label} call failed: {describe_error(e)}")
+        _record_call(f"{label}: {describe_error(e)}")
         return ""
 
 
@@ -1660,7 +1664,7 @@ def provider_missing(provider: str | None = None) -> list[str]:
 def prompt_fingerprint() -> str:
     """Short hash of the Stage 3 extraction prompts — changes whenever their wording does."""
     import hashlib
-    digest = hashlib.sha256("\x00".join((_SYSTEM_PROMPT, _USER_PROMPT_TEMPLATE, SPOTLIGHT_RULE))
+    digest = hashlib.sha256("\x00".join((_SYSTEM_PROMPT, _USER_PROMPT_TEMPLATE, SPOTLIGHT_RULE, DATA_RULE))
                             .encode("utf-8"))
     return digest.hexdigest()[:16]
 
@@ -1681,7 +1685,7 @@ def all_prompts_fingerprint() -> str:
              stage3f_ttp_verify._VERIFY_SYSTEM, stage3f_ttp_verify._VERIFY_USER_TEMPLATE,
              stage3f_ttp_select._SELECT_SYSTEM, stage3f_ttp_select._SELECT_USER_TEMPLATE,
              _TYPE_VERIFY_SYSTEM, _TYPE_VERIFY_USER_TEMPLATE,
-             SPOTLIGHT_RULE,
+             SPOTLIGHT_RULE, DATA_RULE,
              _coref._COREF_SYSTEM, _coref._COREF_USER_TEMPLATE, stage3d_verify._REFERENCES_NOTE]
     return hashlib.sha256("\x00".join(parts).encode("utf-8")).hexdigest()[:16]
 
@@ -2407,7 +2411,8 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
             logger.warning("LLM response was truncated — salvaged partial results from complete array items")
 
     if parsed_json is None:
-        logger.warning(f"LLM returned no valid JSON (raw preview: {raw_text[:120]!r})")
+        digest = hashlib.sha256(raw_text.encode("utf-8", "replace")).hexdigest()[:12]
+        logger.warning(f"LLM returned no valid JSON ({len(raw_text)} characters, sha256 {digest})")
         return None
 
     # Normalise field names/types before Pydantic validation.
@@ -3571,8 +3576,8 @@ def classify_relationship_pairs(
         lines = []
         for n, p in enumerate(group, 1):
             verbs = ", ".join([*p.verbs, PAIR_NONE])
-            lines.append(f'{n}. "{p.source_value}" [{p.source_type}] / '
-                         f'"{p.target_value}" [{p.target_type}] — allowed verbs: {verbs}')
+            lines.append(f'{n}. "{quoted_name(p.source_value)}" [{p.source_type}] / '
+                         f'"{quoted_name(p.target_value)}" [{p.target_type}] — allowed verbs: {verbs}')
         # Past the ceiling the TEXT is cut, never the pair list and answer
         # format after it: without them the questions cannot be answered.
         prompt, spotlight = fit_report(_PAIR_USER_TEMPLATE, text, max_chars,
@@ -3857,7 +3862,7 @@ def _merge_results(
     review_map: dict[str, TtpReview] = {}
     for r in results:
         for rv in r.ttp_review:
-            review_map.setdefault(rv.attack_id.upper(), rv)
+            review_map.setdefault(rv.attack_id.upper() or rv.name.lower(), rv)   # some have no id
     # Undecided relationships (ADR-0082), the same way: once per claim, and
     # only while no chunk (nor the document pass) verified it, with as much certainty.
     rel_review_map: dict[tuple, RelationshipReview] = {}
@@ -3915,6 +3920,8 @@ def _merge_results(
     )
 
     selected_ids = {(t.mitre_id or "").upper() for t in normalized_ttps}
+    selected_names = {t.technique_name.lower() for t in normalized_ttps}
+    selected_without_id = {t.technique_name.lower() for t in normalized_ttps if not t.mitre_id}
 
     # Campaigns (#977): grouped by NORMALISED name across chunks — no vote, a
     # report describing two operations keeps both.  One entry per distinct name,
@@ -3982,6 +3989,9 @@ def _merge_results(
         campaigns=campaigns,
         campaign_name=campaign_name,
         course_of_action=_dedup_names(all_coas),
-        ttp_review=[rv for key, rv in review_map.items() if key not in selected_ids],
+        # Where one side has no id, the name says that they are the same technique.
+        ttp_review=[rv for rv in review_map.values()
+                    if (rv.attack_id.upper() not in selected_ids and rv.name.lower() not in selected_without_id
+                        if rv.attack_id else rv.name.lower() not in selected_names)],
         rel_review=list(rel_review_map.values()),
     )

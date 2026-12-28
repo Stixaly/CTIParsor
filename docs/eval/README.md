@@ -44,9 +44,9 @@ python -m evaluation prepare               # layer registry, ATT&CK mapping, nea
 `--release X.Y` downloads the three bundles (Enterprise, Mobile, ICS) of that
 release of mitre-attack/attack-stix-data into `data/attack-stix/vX.Y/` and
 checks each against the sha256 GitHub publishes. Without `--release` the
-script fetches `enterprise-attack.json` from the master branch of mitre/cti,
-which is the latest release (20.0 on 2026-10-18). The default track's mapping
-refuses that file: it looks for the release's Enterprise bundle by sha256
+script fetches the default track's release the same way and copies its
+`enterprise-attack.json` to `data/`. The default track's mapping
+looks for the release's Enterprise bundle by sha256
 (`data/enterprise-attack.json` at `f7eaf37f…`, or
 `data/attack-stix/v19.2/enterprise-attack.json` at `dc1639…`), never by name,
 and says what to download when neither is there (ADR-0087).

@@ -12,6 +12,8 @@ set -euo pipefail
 #   bash scripts/package_offline_docker.sh [--with-llm[=MODEL[,MODEL...]]] [--with-proxy] [--output DIR]
 #
 # Produces dist/cti-parsor-offline-docker-<rev>-<arch>.tar (+ .sha256).
+# OFFLINE_SIGNING_KEY=<SSH private key> signs the bundle's SHA256SUMS; its
+# sha256 is printed either way, to pass to the target by another channel.
 # Install it on the target with the steps the script prints at the end: the
 # bundle plus the source tree at this commit, then bash setup.sh --offline=<dir>
 #
@@ -48,6 +50,8 @@ Usage: bash scripts/package_offline_docker.sh [options]
                         (its nginx image, docs/docker.md), so it runs air-gapped.
   --output DIR          Where to write the packed tarball (default: dist)
   -h, --help            Show this help
+
+  OFFLINE_SIGNING_KEY   SSH private key that signs the bundle (environment)
 EOF
 }
 
@@ -65,8 +69,8 @@ done
 
 # One comma-separated list; the first name is the text model. An empty name
 # (`a,,b`, `,a`, `a,`, `--with-llm=`) is refused, not silently dropped. Names are
-# limited to Ollama's characters: BUNDLE_OLLAMA_MODEL is sourced by setup.sh on
-# the target, and a `;` or `$` in it would run as shell there.
+# limited to Ollama's characters: BUNDLE_OLLAMA_MODEL is read by setup.sh on
+# the target, which refuses anything else (offline_read_bundle_env).
 OLLAMA_MODELS=()
 if $WITH_LLM; then
     if [ "$MODEL_GIVEN" = true ]; then LLM_LIST="$MODEL_ARG"; else LLM_LIST="$OLLAMA_MODEL"; fi
@@ -84,6 +88,7 @@ command -v docker >/dev/null 2>&1 || offline_die "docker not found on PATH"
 docker compose version >/dev/null 2>&1 || offline_die "docker compose plugin not found"
 [ -f .secrets/db_password ] || offline_die ".secrets/db_password missing — run 'bash setup.sh' first"
 
+offline_check_signing_key
 offline_check_patched_override
 GIT_REV=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 ARCH=$(uname -m)
@@ -204,8 +209,8 @@ echo "=== [8/8] Manifest, checksums, pack ==="
     fi
 } > "$STAGE_DIR/bundle.env"
 
-( cd "$STAGE_DIR" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS )
-echo "  ✔  SHA256SUMS ($(wc -l < "$STAGE_DIR/SHA256SUMS" | tr -d ' ') files)"
+offline_seal_bundle "$STAGE_DIR"
+DIGEST=$(offline_bundle_digest "$STAGE_DIR")
 
 TARBALL="$OUTPUT_DIR/cti-parsor-offline-docker-${GIT_REV}-${ARCH}.tar"
 tar -cf "$TARBALL" -C "$(dirname "$STAGE_DIR")" "$(basename "$STAGE_DIR")"
@@ -223,5 +228,12 @@ echo ""
 echo "  On this machine, archive the source tree at this commit ($GIT_REV):"
 echo "      git archive --format=tar.gz -o ctiparsor-src.tar.gz HEAD"
 echo "  Copy both files to the target, then install there:"
-echo "      mkdir ctiparsor && tar xzf ctiparsor-src.tar.gz -C ctiparsor && cd ctiparsor"
-echo "      tar xf ../$(basename "$TARBALL") && bash setup.sh --offline=$STAGE_DIR"
+echo "      mkdir ctiparsor && tar xzf ctiparsor-src.tar.gz -C ctiparsor"
+echo "      mkdir bundle && tar xf $(basename "$TARBALL") -C bundle && cd ctiparsor"
+echo "      OFFLINE_BUNDLE_DIGEST=<digest> bash setup.sh --offline=../bundle/$(basename "$STAGE_DIR")"
+echo ""
+echo "  <digest> is the sha256 of SHA256SUMS. Send it by another channel than the bundle:"
+echo "      $DIGEST"
+if [ -n "${OFFLINE_SIGNING_KEY:-}" ]; then
+    echo "  The bundle is signed: OFFLINE_ALLOWED_SIGNERS=<allowed_signers file> works instead."
+fi

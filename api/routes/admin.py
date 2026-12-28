@@ -151,7 +151,8 @@ def create_user(body: NewUser, user: store.User | None = Depends(current_user)):
               responses={**_OFF, 404: {"description": "No such user, or authentication is off."},
                          409: {"description": "An admin changing themself, or the last enabled admin."}})
 def patch_user(user_id: str, body: UserPatch, user: store.User | None = Depends(current_user)):
-    """Change the role, the disabled flag or the display name.  Disabling ends the user's
+    """Change the role, the disabled flag or the display name.  A change of role ends the user's
+    sessions and revokes their tokens.  Disabling ends the user's
     sessions and revokes no token (a disabled user's tokens are refused until it is enabled)."""
     _on()
     actor = _actor(user)
@@ -173,7 +174,8 @@ def patch_user(user_id: str, body: UserPatch, user: store.User | None = Depends(
 @router.post("/admin/users/{user_id}/password", response_model=PasswordChanged, response_model_exclude_unset=True,
              responses={**_OFF, 400: {"description": "The password policy refuses it, or the user is an OIDC one."}})
 def set_user_password(user_id: str, body: NewPassword, user: store.User | None = Depends(current_user)):
-    """Set a local user's password; it ends that user's sessions and clears their sign-in lock."""
+    """Set a local user's password; it ends that user's sessions, revokes their API tokens and clears their
+    sign-in lock."""
     _on()
     target = _user(user_id)
     try:

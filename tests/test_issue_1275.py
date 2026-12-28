@@ -127,7 +127,7 @@ def test_progress_stream_closes_on_cancelled_status_issue_1275(monkeypatch):
     monkeypatch.setattr(progress, "_POLL_INTERVAL_SECONDS", 0.01)
 
     async def run() -> list[str]:
-        request = Request({"type": "http", "headers": []})
+        request = Request({"type": "http", "path": "/api/jobs/j1/progress", "headers": []})
         response = await progress.progress_stream("j1", request)
         chunks = []
         async for chunk in response.body_iterator:

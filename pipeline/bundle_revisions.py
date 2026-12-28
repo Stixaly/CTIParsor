@@ -520,6 +520,15 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "The model marks a relationship as past only when the report says it was over before the activity described; a "
      "verb in the past tense is current (#954)",
      "extraction"),
+    ("9ff39ca8", "2026-12-28",
+     "The lists and names quoted in the prompts are enclosed like the report text; with TTP_MODE=verify a technique "
+     "without a clear verdict is held for review; only well-formed ATT&CK and CAPEC ids become references",
+     "extraction"),
+    ("6d9bb13a", "2026-12-28",
+     "The source file's name is escaped as Markdown in the Report's original_document reference, and at most "
+     "500 quoted detection rules of a report are checked and exported; a YARA rule over 65,536 characters "
+     "is left out, also from a baseline bundle",
+     "mapping"),
 )
 
 

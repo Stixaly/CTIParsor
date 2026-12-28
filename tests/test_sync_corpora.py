@@ -92,7 +92,7 @@ def test_a_remote_that_is_not_https_fails_before_git_runs(monkeypatch, capsys, t
     status, out = sync(monkeypatch, capsys, [ssh, good], command=sc.git_command, run=sc._run)
 
     assert status == 1
-    assert "! ssh: git remote refused: only https:// remotes are fetched ('ssh://git@example.org/x.git')" in out
+    assert "! ssh: git remote refused: only https:// remotes are fetched" in out
     assert [cmd[-1] for cmd in ran] == [str(tmp_path / "good")]
     assert out.splitlines()[-1] == f"[sync] 1/2 corpora synced, 1 failed. {LAST}"
 

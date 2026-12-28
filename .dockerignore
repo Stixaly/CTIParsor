@@ -1,8 +1,10 @@
 # Secrets and local state - never in an image layer
-.env
-.env.*
-.secrets/
-!.env.example
+# `**/`: a pattern without it only matches at the root of the context, and the
+# Dockerfile copies whole directories (docker/, scripts/, ...).
+**/.env
+**/.env.*
+**/.secrets/
+!**/.env.example
 *.db
 *.db-wal
 *.db-shm
