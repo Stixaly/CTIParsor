@@ -523,13 +523,16 @@ def _counts_delta(legacy: metrics.Counts, current: metrics.Counts) -> dict[str, 
 
 
 def _classify_negative_case_kind(n: dict) -> str:
-    """Classify a gold negative entry as explicit denial vs absent/ungrounded (#1407)."""
+    """The kind of a gold negative entry (#1407): an explicit denial, a link the report
+    leaves open (`inconclusive`, a person's ruling), or absent / ungrounded."""
     if n.get("denial") is True:
         return "explicit_denial"
     if _opt_lower(n.get("polarity")) == "denied":
         return "explicit_denial"
     if _opt_lower(n.get("kind_detail")) == "explicit_denial":
         return "explicit_denial"
+    if _opt_lower(n.get("kind_detail")) == "inconclusive":
+        return "inconclusive"
     reason = _opt_lower(n.get("reason"))
     if reason and any(tok in reason for tok in ("explicit_denial", "explicit denial", "explicitly denied", "denied")):
         return "explicit_denial"

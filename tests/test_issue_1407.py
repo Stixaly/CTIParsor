@@ -323,6 +323,8 @@ def test_negative_case_taxonomy_explicit_denial_vs_absent_or_ungrounded() -> Non
             {"kind": "relation", "triple": ["A", "uses", "4"], "reason": "Explicit denial in section 2"},
             {"kind": "relation", "triple": ["A", "uses", "5"], "why": "generic"},
             {"kind": "relation", "triple": ["A", "uses", "6"]},
+            {"kind": "relation", "triple": ["A", "uses", "7"], "kind_detail": "inconclusive",
+             "reason": "neither stated nor denied"},
         ],
     }
     s = inhouse.score(_doc(gold, ()), {"entities": [], "ttp_ids": [], "relations": []}, lambda t: t)
@@ -334,6 +336,7 @@ def test_negative_case_taxonomy_explicit_denial_vs_absent_or_ungrounded() -> Non
         "explicit_denial",
         "absent_or_ungrounded",
         "absent_or_ungrounded",
+        "inconclusive",
     ]
 
 
