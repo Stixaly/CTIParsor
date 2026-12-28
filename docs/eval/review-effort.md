@@ -31,6 +31,7 @@ Pour chaque rapport, `--json` donne aussi :
 | `fiches` | les fiches décidées une à une, celles décidées seulement en lot, et le total |
 | `ajouts` | les entités ajoutées, avec ou sans un passage du rapport |
 | `corrections_repetees` | la même fiche décidée ou modifiée plusieurs fois, à part des ajouts |
+| `livre` | précision et rappel de ce qui partirait maintenant par défaut, fiches en attente comprises |
 
 Aucune valeur extraite du rapport n'est dans ce détail.
 
@@ -48,7 +49,8 @@ sur la même fiche est maintenant comptée une seule fois, comme décision.
 - **Le lien avec les erreurs les plus coûteuses (#666, #667).** Il faut savoir quel refus corrige quelle erreur, donc
   des revues humaines et des cas arbitrés. La base de mesure n'en contient aucun.
 
-Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue.
+Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue. Leurs règles sont fixées d'avance dans
+[review-pilot-protocol.md](review-pilot-protocol.md).
 
 ## Horodatage des décisions : constat (preuve)
 

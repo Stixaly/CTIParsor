@@ -165,6 +165,29 @@ def test_report_counts_duration_bulk_and_gold(temp_db, tmp_path):
     assert "| rapport | job |" in md and "rapport-x.txt" in md
 
 
+def test_what_ships_now_is_the_quality_before_and_after_the_review(temp_db, tmp_path):
+    job = _job(temp_db)
+    _entity(temp_db, job, value="WellMess", etype="malware")
+    wrong = _entity(temp_db, job, value="NotAMalware", etype="malware")
+    held = _entity(temp_db, job, value="HeldBack", etype="malware")
+    with temp_db.get_conn() as conn:
+        conn.execute("UPDATE entities SET held_reason=? WHERE id=?", (decisions.TYPE_HELD_REASONS[0], held))
+        conn.commit()
+
+    def livre():
+        report = review_effort.build_report(temp_db.get_conn(), gold_root=_gold)
+        assert "livré maintenant, rapport-x.txt, entités" in review_effort.format_table(report)
+        assert "livré maintenant" in review_effort.format_markdown(report)
+        return report["jobs"][0]["livre"]["entities"]
+
+    _gold = _gold_root(tmp_path)
+    before = livre()                             # nothing is decided: the pending rows ship, the held one does not
+    assert (before["tp"], before["fp"]) == (1, 1)
+    _decide(temp_db, "entity", "id=?", (wrong,), accepted=False, origin=decisions.HUMAN, at=_ts(0))
+    after = livre()
+    assert (after["tp"], after["fp"], after["precision"]) == (1, 0, 1.0)
+
+
 def _patched(db, job_id, row_id, at, *, rel=False):
     """The audit row of one PATCH, `at` seconds after the start."""
     kind = "relationships/{rel_id}" if rel else "entities/{entity_id}"

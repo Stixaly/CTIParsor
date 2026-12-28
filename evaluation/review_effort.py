@@ -20,7 +20,10 @@ tableau produit, un rapport (job) par ligne, vient du journal des décisions
   'manual'`) — le journal des décisions ne les enregistre pas ;
 - précision/rappel du bundle APRÈS revue (`accepted = 1`), contre le gold
   in-house quand le nom du fichier du rapport correspond à un document du
-  gold (`--gold`, défaut data/eval/inhouse).
+  gold (`--gold`, défaut data/eval/inhouse) ;
+- `livre` : la même mesure sur ce qui partirait maintenant par défaut (EXPORT_MODE=all),
+  fiches en attente comprises.  Lancée avant la première décision, la commande donne donc
+  la qualité AVANT revue ; relancée après, celle qui reste.
 
 Horodatage (constat de la tranche 1.2) : chaque décision écrite par
 `decisions.record()` est journalisée avec `review_decisions.created_at` (UTC
@@ -270,16 +273,17 @@ def review_detail(conn, job_id: str, journal, audit: bool) -> dict:
     }
 
 
-def score_after_review(conn, job_id: str, doc: inhouse.InhouseDoc) -> dict:
+def score_after_review(conn, job_id: str, doc: inhouse.InhouseDoc, rows: str = "accepted = 1") -> dict:
     """Precision/recall of the bundle AFTER review (`accepted = 1`) against the
     document's gold, on the annotated layers only: entities per type (micro), and
-    the stated relations as strict (source, type, target) triples."""
+    the stated relations as strict (source, type, target) triples.  `rows` is the SQL
+    condition that chooses the rows: a constant of this code, never an input."""
     g = doc.gold
     out: dict[str, metrics.Counts] = {}
     if "entities" in doc.layers:
         # only the types the layer annotates, as inhouse.score: an accepted IoC is not a FP here
         pred_ent: list[tuple[str, str]] = [(r["entity_type"], r["value"]) for r in conn.execute(
-            "SELECT entity_type, value FROM entities WHERE job_id=? AND accepted=1", (job_id,),
+            f"SELECT entity_type, value FROM entities WHERE job_id=? AND {rows}", (job_id,),
         ).fetchall() if r["entity_type"] in inhouse.ENTITY_LAYER_TYPES]
         gold_ent: list[tuple[str, str, set[str]]] = [
             (e["type"], e["value"], set(e.get("aliases") or [])) for e in g.get("entities", [])
@@ -289,7 +293,7 @@ def score_after_review(conn, job_id: str, doc: inhouse.InhouseDoc) -> dict:
         pred_rel: set[tuple[str, str, str]] = {
             (r["source_value"], r["relationship_type"], r["target_value"]) for r in conn.execute(
                 "SELECT source_value, relationship_type, target_value FROM relationships "
-                "WHERE job_id=? AND accepted=1", (job_id,),
+                f"WHERE job_id=? AND {rows}", (job_id,),
             ).fetchall()
         }
         gold_rel: set[tuple[str, str, str]] = {
@@ -329,6 +333,7 @@ def job_report(conn, job, gold_index, pause_threshold: float, audit: bool) -> di
     detail = review_detail(conn, job_id, rows, audit)
     doc = match_gold(gold_index, job["original_filename"])
     scores = score_after_review(conn, job_id, doc) if doc is not None else {}
+    shipped = score_after_review(conn, job_id, doc, decisions.SHIPS) if doc is not None else {}
     return {
         "job_id": job_id,
         "rapport": job["original_filename"],
@@ -350,6 +355,7 @@ def job_report(conn, job, gold_index, pause_threshold: float, audit: bool) -> di
         "pauses": sess["pauses"],
         "pause_s": round(sess["pause_s"], 1),
         "gold": doc.doc_id if doc else None,
+        "livre": {layer: counts.as_dict() for layer, counts in shipped.items()},
         "ent_counts": scores.get("entities"),
         "rel_counts": scores.get("relations"),
     }
@@ -420,6 +426,7 @@ def build_report(conn, *, gold_root=None, pause_threshold: float = DEFAULT_PAUSE
             "les lignes d'un même lot font une opération et plusieurs décisions",
             "modifications : requêtes PATCH qui ne portent pas une décision sur la même ligne",
             "précision/rappel calculés sur accepted=1 (bundle après revue), gold in-house seulement",
+            "livre : la même mesure sur ce qui partirait maintenant, fiches en attente comprises (EXPORT_MODE=all)",
         ],
     }
 
@@ -453,6 +460,14 @@ def _detail_lines(report: dict) -> list[str]:
     return lines
 
 
+def _shipped_lines(report: dict) -> list[str]:
+    """What would ship now, pending rows included: one line per report of the gold and per layer."""
+    names = {"entities": "entités", "relations": "relations"}
+    return [f"livré maintenant, {r['rapport'][:40]}, {names[layer]} : P {c['precision']:.4f}  R {c['recall']:.4f}  "
+            f"F1 {c['f1']:.4f}  (tp {c['tp']}, fp {c['fp']}, fn {c['fn']})"
+            for r in report["jobs"] for layer, c in r["livre"].items()]
+
+
 def format_table(report: dict) -> str:
     """The report as aligned text columns: one line per job, a totals line."""
     head = (f"{'rapport':<34} {'déc':>4} {'acc':>4} {'ref':>4} {'reset':>5} {'lot':>6} "
@@ -482,6 +497,7 @@ def format_table(report: dict) -> str:
         if rel:
             lines.append(f"  relations  P {rel['precision']:.4f}  R {rel['recall']:.4f}  F1 {rel['f1']:.4f}  "
                          f"(tp {rel['tp']}, fp {rel['fp']}, fn {rel['fn']})")
+    lines += _shipped_lines(report)
     for n in report["notes"]:
         lines.append(f"note: {n}")
     return "\n".join(lines)
@@ -514,9 +530,9 @@ def format_markdown(report: dict) -> str:
         if rel:
             lines.append(f"| relations | {rel['precision']:.4f} | {rel['recall']:.4f} | {rel['f1']:.4f} "
                          f"| {rel['tp']} | {rel['fp']} | {rel['fn']} |")
-    detail = _detail_lines(report)
+    detail = [*_shipped_lines(report), *_detail_lines(report)]
     if detail:
-        lines += ["", "```text", *detail[1:], "```"]
+        lines += ["", "```text", *(detail if detail[0] else detail[1:]), "```"]
     return "\n".join(lines) + "\n"
 
 
