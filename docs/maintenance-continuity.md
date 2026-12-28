@@ -229,6 +229,39 @@ collection is never reported as clean:
   `main` that did not pass, or collector error. The cause is under *Collection errors*.
 - `no_results`: no `last_success_at` snapshot recorded yet.
 
+### First scheduled run
+
+The [run of 2026-12-28](https://github.com/Stixaly/CTIParsor/actions/runs/52350664048) is the first one started by
+the schedule. It started at 17:45 UTC, ten hours after its time: GitHub may delay a scheduled run. It gave all six
+ecosystems a date, a commit and the page of the check. Three were clean; the three others, whose checks do not fail on all they
+find, were not shown as clean.
+
+| Ecosystem | Status | Last success (UTC) | Commit |
+|---|---|---|---|
+| `python` | `passed_clean` | 2026-12-28 16:51 | `eb1edcd53` |
+| `frontend` | `passed_clean` | 2026-12-28 16:51 | `eb1edcd53` |
+| `container-images` | `ran_findings_elsewhere` | 2026-12-28 15:00 | `6214b312e` |
+| `github-actions` | `ran_findings_elsewhere` | 2026-12-28 16:54 | `187a702af` |
+| `nlp-models` | `passed_clean` | 2026-12-28 16:59 | `187a702af` |
+| `cti-corpora` | `ran_findings_elsewhere` | 2026-12-28 17:16 | `187a702af` |
+
+It also listed one open update for `frontend` and one for the images, one exception that ends within 30 days, and the
+coverage gaps of each ecosystem.
+
+That run met no late or failed check. The other states were tried by hand the same day, on the snapshot that
+`dependency_snapshot.py` read from the same repository:
+
+| Input | Result |
+|---|---|
+| the snapshot, read ten days later (`--now 2027-01-07`) | six `stale`, and the exception reads `expired` |
+| a snapshot file cut in the middle | six `collection_failed`, and the cause under *Collection errors* |
+| no snapshot | six `no_results` |
+| the 78 closed Dependabot alerts of the repository | 46 advisories; one in several locks keeps the name of each file |
+| `--audience maintainer` with no role | refused, exit code 1 |
+
+The weekly workflow gives no advisory to the summary, which anyone can read. A maintainer passes them with
+`--advisories-snapshot` on their own machine.
+
 ### Cross-file advisory deduplication
 
 When `--advisories-snapshot` is provided, `deduplicate_advisories()` groups
