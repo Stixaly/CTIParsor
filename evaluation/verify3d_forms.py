@@ -165,7 +165,7 @@ def _verdicts_3e(items: list[FormItem], texte: str, llm_fn, *, disagree_review: 
         appels += 1
         return llm_fn(system, user)
 
-    secondary = LLMEnrichmentResult(relationships=vb._extraction_secondaire(texte, compteur))
+    secondary = LLMEnrichmentResult(relationships=vb._extraction_secondaire(texte, compteur) or [])
     primary = LLMEnrichmentResult(relationships=[
         RelationshipExtracted(source_value=i.source, relationship_type=i.type,
                               target_value=i.target, confidence=0.8,

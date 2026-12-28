@@ -161,7 +161,7 @@ def test_schema_json_de_sortie_stable(mini_gold, tmp_path):
     for b in vb.BARRIERES:
         e = report["barrieres"][b]
         if e["state"] == vb.MESUREE:
-            assert set(e) == {"state", "counts"}
+            assert set(e) == {"state", "counts", "erreurs", "appels", "secondes"}
             assert set(e["counts"]) == {"tp", "fp", "fn", "precision", "recall", "f1"}
         else:
             assert set(e) == {"state"}
@@ -171,7 +171,7 @@ def test_schema_json_de_sortie_stable(mini_gold, tmp_path):
     assert set(report["matrice"]) == set(vb.BARRIERES)
     assert report["matrice"]["3b"] is not None
     for cat in vb.CATEGORIES:
-        assert set(report["matrice"]["3b"][cat]) == {"retenu", "non_retenu"}
+        assert set(report["matrice"]["3b"][cat]) == {"retenu", "non_retenu", "erreur"}
     for it in report["items"]:
         assert set(it) == {"doc_id", "source", "type", "target", "categorie", "vrai", "base", "verdicts"}
         assert set(it["verdicts"]) == set(vb.BARRIERES)
