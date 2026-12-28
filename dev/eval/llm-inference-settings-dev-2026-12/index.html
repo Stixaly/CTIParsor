@@ -6592,6 +6592,12 @@
       
         
       
+        
+      
+        
+      
+        
+      
     
     
     
@@ -8302,6 +8308,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-whole-pipeline-with-passages-of-6000-characters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The whole pipeline with passages of 6,000 characters
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#to-run-it-again" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8580,6 +8597,62 @@
   
   
     <li class="md-nav__item">
+      <a href="../object-property-infer-1380/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Object Property Infer Evaluation Harness (#1380)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../office-format-qualification-678/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Office and Input Format Qualification Harness (#678)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../opencti-preview-1142/" class="md-nav__link">
         
   
@@ -8616,6 +8689,34 @@
     
   
     IP ranges and claims read back from OpenCTI (issues #1385 and #954)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../pipeline-api-coupling-1154/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Pipeline-to-API coupling audit (#1154)
   
 
     
@@ -10222,6 +10323,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-whole-pipeline-with-passages-of-6000-characters" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The whole pipeline with passages of 6,000 characters
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#to-run-it-again" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10255,8 +10367,9 @@
 <h1 id="passage-size-answer-ceiling-and-parallel-calls-on-annoctr-dev-1435">Passage size, answer ceiling and parallel calls, on AnnoCTR dev (#1435)<a class="headerlink" href="#passage-size-answer-ceiling-and-parallel-calls-on-annoctr-dev-1435" title="Permanent link">&para;</a></h1>
 <p><a href="../llm-inference-live-2026-12/">llm-inference-live-2026-12.md</a> ran the comparison tool on three synthetic texts. This
 page is a run on real annotated reports: the 16 of the AnnoCTR <strong>dev</strong> split, on 2026-12-27.</p>
-<p><strong>No default changes.</strong> Larger passages look better and faster here, and that has to be confirmed on the whole
-pipeline first.</p>
+<p><strong>No default changes.</strong> Larger passages look better and faster in the extraction alone. The whole pipeline does not
+confirm the gain in quality (<a href="#the-whole-pipeline-with-passages-of-6000-characters">below</a>), so passages stay at 3,000
+characters.</p>
 <h2 id="what-ran">What ran<a class="headerlink" href="#what-ran" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>What is measured:</strong> the Stage 3 extraction alone. Stage 2 does not run, so nothing it finds is in the figures or
@@ -10464,8 +10577,8 @@ it, the three readings of the baseline took 990, 993 and 994 s: the second and t
 <ul>
 <li><strong>Whether to change the passage size.</strong> It is not a setting today: <code>chunk_size_for</code> (<code>pipeline/orchestrator.py</code>) picks
   it, and <code>CHUNK_MAX_CHARS</code> has no effect on a run. Relationships are not scored here, and a passage of 6,000
-  characters may lose some. The other stages also catch part of what the extraction misses. The next step is a run of
-  the whole pipeline at 6,000 characters, on this split and on the in-house reports, which have relationships.</li>
+  characters may lose some. The other stages also catch part of what the extraction misses. The run of the
+  whole pipeline is in the next section.</li>
 <li><strong>How another model or server behaves</strong>, the qualified one first.</li>
 <li><strong>Memory, time per call and time to the first token:</strong> the server does not report them, or the tool does not.</li>
 <li>Combined settings: one factor changed at a time.</li>
@@ -10473,6 +10586,119 @@ it, the three readings of the baseline took 990, 993 and 994 s: the second and t
 <p>Several variants were compared on the same 16 reports, with no correction for it. The best of them is flattered by
 the choice, which is one more reason to confirm it elsewhere. Other work ran on the computer that sent the requests;
 the model runs on another machine.</p>
+<h2 id="the-whole-pipeline-with-passages-of-6000-characters">The whole pipeline with passages of 6,000 characters<a class="headerlink" href="#the-whole-pipeline-with-passages-of-6000-characters" title="Permanent link">&para;</a></h2>
+<p>The same model and server, every stage of an evaluation run, 4 calls at a time, on 2026-12-27 and 28. The only
+difference between the two runs is the passage size. Two sets of reports:</p>
+<ul>
+<li><strong>AnnoCTR dev, 14 reports of 16.</strong> The run at 6,000 characters was stopped in the 15th report, the longest: the server
+  was changing its model. Both sizes are compared on the 14 reports that both finished. The interval is a paired
+  bootstrap over those reports (4,000 draws, 95 %).</li>
+<li><strong>The 8 in-house reports</strong>, scored on the bundle. They have relationships. The run at 3,000 characters was made twice
+  and gave the same scores. This set is a check, not a set to choose a setting on
+  (<a href="../../adr/0060-evaluation-protocol/">ADR-0060</a>).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>AnnoCTR dev, F1</th>
+<th style="text-align: right;">3,000</th>
+<th style="text-align: right;">6,000</th>
+<th style="text-align: right;">Difference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Techniques</td>
+<td style="text-align: right;">0.540</td>
+<td style="text-align: right;">0.536</td>
+<td style="text-align: right;">−0.005 [−0.058; +0.062]</td>
+</tr>
+<tr>
+<td>Malware</td>
+<td style="text-align: right;">0.333</td>
+<td style="text-align: right;">0.333</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Threat actors</td>
+<td style="text-align: right;">0.538</td>
+<td style="text-align: right;">0.538</td>
+<td style="text-align: right;">0</td>
+</tr>
+<tr>
+<td>Tools</td>
+<td style="text-align: right;">0.488</td>
+<td style="text-align: right;">0.500</td>
+<td style="text-align: right;">+0.012 [−0.043; +0.102]</td>
+</tr>
+<tr>
+<td>Identities</td>
+<td style="text-align: right;">0.418</td>
+<td style="text-align: right;">0.413</td>
+<td style="text-align: right;">−0.005 [−0.043; +0.021]</td>
+</tr>
+<tr>
+<td>Locations</td>
+<td style="text-align: right;">0.481</td>
+<td style="text-align: right;">0.447</td>
+<td style="text-align: right;">−0.034 [−0.097; 0.000]</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>In-house reports, F1</th>
+<th style="text-align: right;">3,000</th>
+<th style="text-align: right;">6,000</th>
+<th style="text-align: right;">Difference</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Relationships</td>
+<td style="text-align: right;">0.369</td>
+<td style="text-align: right;">0.377</td>
+<td style="text-align: right;">+0.008</td>
+</tr>
+<tr>
+<td>Techniques</td>
+<td style="text-align: right;">0.729</td>
+<td style="text-align: right;">0.708</td>
+<td style="text-align: right;">−0.020</td>
+</tr>
+<tr>
+<td>Malware</td>
+<td style="text-align: right;">0.367</td>
+<td style="text-align: right;">0.360</td>
+<td style="text-align: right;">−0.007</td>
+</tr>
+<tr>
+<td>Tools</td>
+<td style="text-align: right;">0.549</td>
+<td style="text-align: right;">0.482</td>
+<td style="text-align: right;">−0.067</td>
+</tr>
+<tr>
+<td>Threat actors</td>
+<td style="text-align: right;">0.427</td>
+<td style="text-align: right;">0.427</td>
+<td style="text-align: right;">0</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The gain in precision of the extraction does not reach the result.</strong> No F1 of the dev split moves beyond what the
+  choice of reports explains. In-house, relationships win 0.008 (fewer false ones, 183 against 223, and fewer true ones,
+  117 against 123), while tools and techniques lose more.</li>
+<li><strong>The time gain is smaller:</strong> 19 % on the 14 dev reports, 14 % on the in-house reports, against 29 % for the
+  extraction alone. The other stages take the same time.</li>
+<li><strong>Longer answers are cut.</strong> On the dev split, 3 answers reached the ceiling of 8,192 tokens at 6,000 characters, and
+  none at 3,000. As many answers of the relationship check could not be read, against none.</li>
+</ul>
+<p>The passages stay at 3,000 characters: 14 to 19 % of time does not pay for cut answers with no gain in quality.</p>
+<p><strong>Not run:</strong> 12,000 characters on the whole pipeline, another server, another quantization, and the full report in one
+call. The memory of the server and the time to the first token are not reported by it.</p>
 <h2 id="to-run-it-again">To run it again<a class="headerlink" href="#to-run-it-again" title="Permanent link">&para;</a></h2>
 <p><code>scripts/compare_llm_inference.py</code> takes a matrix and a corpus
 (<a href="../llm-inference-comparison/">llm-inference-comparison.md</a>). AnnoCTR is not in the repository, so its texts are not
