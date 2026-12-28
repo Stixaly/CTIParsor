@@ -364,8 +364,9 @@ python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 -
   the remaining commands of the dry run by hand, then read the scores as above.
 * **`--candidate MODEL` measures a model that is not qualified**: two runs on the in-house set, never AnnoCTR test, named
   `candidate-<model>-inhouse-1` and `-2`. It keeps the seed and the timeout. The candidate's own `VLLM_ENABLE_THINKING`,
-  `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS` and `LLM_MAX_RESPONSE_LENGTH` must be set, and are recorded. The script stops
-  if the server does not list the model. Its summary, `data/eval/candidate-<model>-<timestamp>.json`, says that nothing is
+  `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS` and `LLM_MAX_RESPONSE_LENGTH` must be set, within the range the pipeline
+  accepts, and are recorded with the other settings that change the result. The script stops if the server does not list
+  the model. Its summary, `data/eval/candidate-<model>-<timestamp>.json`, says that nothing is
   decided. It does not satisfy the gate.
 * The summary goes to `data/eval/default-provider-<timestamp>.json` (git-ignored):
   commit, provider, model, temperature, figure-reading setting, the scores of

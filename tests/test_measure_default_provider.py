@@ -65,7 +65,8 @@ def test_a_candidate_sets_its_own_thinking_and_temperature_and_nothing_else(eval
     limits = {"LLM_MAX_OUTPUT_TOKENS": "16384", "LLM_MAX_RESPONSE_LENGTH": "100000", "LLM_PARALLELISM": "4"}
     assert limits.items() <= child.items()
     assert settings == {**measure.check(QUALIFIED_ENV, {})[0], "model": CANDIDATE, "candidate": CANDIDATE,
-                        "thinking": "true", "temperature": "0.6", "limits": limits}
+                        "thinking": "true", "temperature": "0.6", "limits": limits, "other_settings": {
+                            "LLM_SEED": "13", "LLM_TEMPERATURE": "0.60", "LLM_TIMEOUT": "600"}}
     for key, value in (("VLLM_ENABLE_THINKING", ""), ("LLM_TEMPERATURE", "warm"), ("LLM_TEMPERATURE", "3"),
                        ("LLM_MAX_OUTPUT_TOKENS", ""), ("LLM_MAX_RESPONSE_LENGTH", "0"), ("LLM_PARALLELISM", "many"),
                        ("VISION_MODEL", "another-model")):
@@ -76,6 +77,27 @@ def test_a_candidate_sets_its_own_thinking_and_temperature_and_nothing_else(eval
     assert any("LLM_SEED" in p for p in measure.check({**environ, "LLM_SEED": "1"}, {}, "vllm", CANDIDATE)[1])
     (eval_dir / "inhouse-runs" / CANDIDATE_RUNS[1]).mkdir(parents=True)
     assert any("already exists" in p for p in measure.check(environ, {}, "vllm", CANDIDATE)[1])
+
+
+@pytest.mark.parametrize("key, value", [
+    ("LLM_PARALLELISM", "64"), ("LLM_MAX_OUTPUT_TOKENS", "2000000"), ("LLM_MAX_RESPONSE_LENGTH", "50"),
+    ("TTP_SELECT_MAX_OUTPUT_TOKENS", "32768"),       # above LLM_MAX_OUTPUT_TOKENS
+    ("VLLM_BASE_URL", "http://192.0.2.10:8000/v1/"),
+])
+def test_a_setting_the_pipeline_would_not_apply_as_written_is_refused(eval_dir, key, value):
+    problems = measure.check({**CANDIDATE_ENV, key: value}, {}, "vllm", CANDIDATE)[1]
+    assert len(problems) == 1 and key in problems[0]
+
+
+def test_the_other_settings_that_change_the_result_are_recorded_without_address_or_key(eval_dir):
+    dotenv = {"ENABLE_CONSENSUS": "false", "TTP_MODE": "retrieve", "LLM_LOCAL_HOSTS": "secret-host",
+              "VLLM_API_KEY": "secret-key", "STIX_VERIFY_MIN_RELS": ""}
+    settings = measure.check({**CANDIDATE_ENV, "TTP_MODE": "select", "TTP_SELECT_MAX_OUTPUT_TOKENS": "4096"},
+                             dotenv, "vllm", CANDIDATE)[0]
+    assert settings["limits"]["TTP_SELECT_MAX_OUTPUT_TOKENS"] == "4096"
+    assert {k: v for k, v in settings["other_settings"].items() if not k.startswith("LLM_")} == {
+        "ENABLE_CONSENSUS": "false", "TTP_MODE": "select"}
+    assert "secret" not in str(settings)
 
 
 def test_the_figures_of_the_qualified_model_are_read_by_it_too(eval_dir):
@@ -90,13 +112,15 @@ def test_the_summary_of_a_candidate_says_that_nothing_is_decided(eval_dir):
             path.parent.mkdir(parents=True)
             path.write_text(json.dumps({"documents": 8, "micro": {"iocs": {"precision": 0.5, "recall": 1, "f1": 0.7}}}))
         return SimpleNamespace(returncode=0, stdout='{"layers": {}}')
-    settings = measure.check(CANDIDATE_ENV, {}, "vllm", CANDIDATE)[0]
+    settings = measure.check(CANDIDATE_ENV, {}, "vllm", CANDIDATE)[0] | {"served_model": {"id": CANDIDATE}}
     assert measure.measure(measure.plan("python", "vllm", CANDIDATE), settings, {}, runner) == 0
     assert not list(eval_dir.glob("default-provider-*.json"))
     summary = json.loads(next(eval_dir.glob("candidate-org-qwen4-35b-a3b-*.json")).read_text())
     assert summary["decision"].startswith("none yet") and summary["model"] == CANDIDATE
     assert (summary["llm_temperature"], summary["thinking"], summary["sampled"]) == (0.6, True, True)
     assert summary["limits"] == {"LLM_MAX_OUTPUT_TOKENS": "16384", "LLM_MAX_RESPONSE_LENGTH": "100000"}
+    assert summary["served_model"] == {"id": CANDIDATE}
+    assert summary["other_settings"]["LLM_TIMEOUT"] == "600"
     assert any("cannot be reproduced" in n for n in summary["notes"])
     assert "annoctr_test" not in summary
     assert summary["inhouse"]["spread_micro"]["iocs"]["f1"]["difference"] == 0
@@ -127,21 +151,28 @@ def test_a_candidate_the_server_does_not_list_is_not_measured(eval_dir, capsys, 
     body = {"data": [{"id": CANDIDATE, "reasoning": {"default_effort": "low"}, "owned_by": "x"}]}
     asked = []
 
-    def urlopen(url, timeout):
-        asked.append(url)
+    def urlopen(request, timeout):
+        asked.append((request.full_url, request.get_header("Authorization")))
         return io.BytesIO(json.dumps(body).encode())
     monkeypatch.setattr(measure.urllib.request, "urlopen", urlopen)
     seen = []
     monkeypatch.setattr(measure, "measure", lambda steps, settings, environ: seen.append(settings["served_model"]) or 0)
     argv = ["--candidate", CANDIDATE]
-    assert measure.main(argv, environ={**CANDIDATE_ENV, "VLLM_BASE_URL": "http://192.0.2.10:8000/v1/"}, dotenv={}) == 0
-    assert asked == ["http://192.0.2.10:8000/v1/models"]
+    assert measure.main(argv, environ={**CANDIDATE_ENV, "VLLM_BASE_URL": "http://192.0.2.10:8000/"},
+                        dotenv={"VLLM_API_KEY": "k"}) == 0
+    assert asked == [("http://192.0.2.10:8000/v1/models", "Bearer k")]
     assert seen == [{"id": CANDIDATE, "reasoning": {"default_effort": "low"}}]
     body["data"][0]["id"] = "another-model"
     assert measure.main(argv, environ=dict(CANDIDATE_ENV), dotenv={}) == 1
     body.clear()
     assert measure.main(argv, environ=dict(CANDIDATE_ENV), dotenv={}) == 1
+    assert asked[-1][1] is None                      # no header without a key
     assert len(seen) == 1 and capsys.readouterr().err.count("refused:") == 2
+
+
+def test_an_address_that_cannot_be_parsed_is_not_shown():
+    entry, problem = measure.served_model("http://user:s3cret@192.0.2.10", CANDIDATE)
+    assert entry is None and "InvalidURL" in problem and "s3cret" not in problem
 
 
 # ── the qualified configuration (ADR-0100) ───────────────────────────────────

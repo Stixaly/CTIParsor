@@ -42,7 +42,8 @@ The environment is read as `python -m evaluation` reads it: the process
 environment first, then `.env` (python-dotenv does not override a variable
 already set). The child processes get the checked values explicitly.
 
-Standard library only. Each step is `python -m evaluation ...` in a subprocess,
+Standard library only, with the ranges of pipeline/env_flags.py. Each step is
+`python -m evaluation ...` in a subprocess,
 the commands of docs/eval/README.md. The summary goes to
 data/eval/default-provider-<timestamp>.json, or
 data/eval/candidate-<model>-<timestamp>.json for a candidate. Exit 0 when every step ran; the
@@ -58,6 +59,7 @@ only when --out-tokens-per-call is given. Prices are arguments, never constants.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -68,6 +70,11 @@ import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:      # run as a script, only scripts/ is there
+    sys.path.insert(0, str(REPO))
+
+from pipeline.env_flags import ENV_NUMBER_BOUNDS, number_bound_problem  # noqa: E402 - standard library only
+
 EVAL = REPO / "data" / "eval"
 
 # pipeline/stage3_llm.py holds the defaults (LLM_PROVIDER, ANTHROPIC_MODEL). The
@@ -101,6 +108,11 @@ RUN_PREFIX = {"vllm": "qualified-vllm", "anthropic": "default-provider"}
 #: The limits a candidate must state, and those recorded when they are set.
 CANDIDATE_LIMITS = ("LLM_MAX_OUTPUT_TOKENS", "LLM_MAX_RESPONSE_LENGTH")
 CANDIDATE_OPTIONAL_LIMITS = ("TTP_SELECT_MAX_OUTPUT_TOKENS", "LLM_PARALLELISM")
+
+#: The other settings that change what the pipeline finds: recorded for a candidate when they are set, never refused.
+#: None of them holds an address or a key.
+RECORDED_PREFIXES = ("ENABLE_", "STIX_VERIFY_", "TTP_")
+RECORDED = {*ENV_NUMBER_BOUNDS, "LLM_JSON_SCHEMA", "CONSENSUS_PROVIDER", "CYNER_ENABLED", "GLINER_ENABLED"}
 
 
 def candidate_slug(candidate: str) -> str:
@@ -225,10 +237,18 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
     if candidate:
         for key in CANDIDATE_LIMITS + CANDIDATE_OPTIONAL_LIMITS:
             raw = (get(key) or "").strip()
-            if raw.isascii() and raw.isdigit() and int(raw) > 0:
+            out_of_range = number_bound_problem(key, raw)     # the pipeline would use its own default instead
+            if raw.isascii() and raw.isdigit() and int(raw) > 0 and not out_of_range:
                 limits[key] = raw
             elif raw or key in CANDIDATE_LIMITS:
-                problems.append(f"{key} is {raw!r}: set the candidate's limit, a positive integer")
+                problems.append(f"{key} is {raw!r}: set the candidate's limit, a positive integer"
+                                + (f" ({out_of_range})" if out_of_range else ""))
+        select, output = (int(limits.get(k, 0)) for k in ("TTP_SELECT_MAX_OUTPUT_TOKENS", "LLM_MAX_OUTPUT_TOKENS"))
+        if output and select > output:
+            problems.append(f"TTP_SELECT_MAX_OUTPUT_TOKENS is {select}: the pipeline would cut it to "
+                            f"LLM_MAX_OUTPUT_TOKENS, {output}")
+        if (get("VLLM_BASE_URL") or "").strip().rstrip("/").endswith("/v1"):
+            problems.append("VLLM_BASE_URL ends with /v1: the pipeline adds it, give the address without it")
 
     vision = (get("VISION_PROVIDER", "") or "").strip().lower()
     if vision == "none":
@@ -250,7 +270,10 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
                     "model": model_or_default}
         if candidate:
             settings |= {"candidate": candidate, "temperature": f"{value:g}", "thinking": "false" if off else "true",
-                         "limits": limits}
+                         "limits": limits,
+                         "other_settings": {k: v for k, v in sorted({**dotenv, **environ}.items())
+                                            if (k in RECORDED or k.startswith(RECORDED_PREFIXES))
+                                            and v.strip() and k not in limits}}
     return settings, problems
 
 
@@ -271,17 +294,19 @@ def child_environment(settings: dict, environ: dict) -> dict:
     return env
 
 
-def served_model(base_url: str, model: str) -> tuple[dict | None, str | None]:
+def served_model(base_url: str, model: str, api_key: str = "") -> tuple[dict | None, str | None]:
     """What the server says of `model` at /v1/models, or why the measurement must not start.
     A server may answer with the model it has loaded, whatever name the request gives."""
-    root = base_url.strip().rstrip("/").removesuffix("/v1")
+    root = base_url.strip().rstrip("/")
     if not root.startswith(("http://", "https://")):
         return None, "VLLM_BASE_URL is not an http(s) address"
     try:
-        with urllib.request.urlopen(f"{root}/v1/models", timeout=30) as answer:  # noqa: S310 - checked above
+        request = urllib.request.Request(f"{root}/v1/models",  # noqa: S310 - checked above
+                                         headers={"Authorization": f"Bearer {api_key}"} if api_key else {})
+        with urllib.request.urlopen(request, timeout=30) as answer:  # noqa: S310 - checked above
             listed = json.load(answer)["data"]
         entry = next((m for m in listed if m.get("id") == model), None)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as exc:
         return None, f"the server's /v1/models could not be read ({type(exc).__name__})"
     if entry is None:
         return None, f"the server does not list {model!r} at /v1/models"
@@ -386,6 +411,7 @@ def summarise(settings: dict) -> dict:
         sampled = float(settings["temperature"]) > 0
         summary |= {
             "limits": settings["limits"],
+            "other_settings": settings.get("other_settings", {}),
             "served_model": settings.get("served_model"),
             "sampled": sampled,
             "notes": [
@@ -554,7 +580,8 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
         return 0
     if args.candidate:
         settings["served_model"], problem = served_model(
-            effective("VLLM_BASE_URL", environ, dotenv) or "", args.candidate)
+            effective("VLLM_BASE_URL", environ, dotenv) or "", args.candidate,
+            (effective("VLLM_API_KEY", environ, dotenv) or "").strip())
         if problem:
             print(f"refused: {problem}", file=sys.stderr)
             return 1
