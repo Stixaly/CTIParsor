@@ -31,9 +31,18 @@ Pour chaque rapport, `--json` donne aussi :
 | `fiches` | les fiches décidées une à une, celles décidées seulement en lot, et le total |
 | `ajouts` | les entités ajoutées, avec ou sans un passage du rapport |
 | `corrections_repetees` | la même fiche décidée ou modifiée plusieurs fois, à part des ajouts |
-| `livre` | précision et rappel de ce qui partirait maintenant par défaut, fiches en attente comprises |
 
 Aucune valeur extraite du rapport n'est dans ce détail.
+
+### La qualité d'un bundle exporté (2026-12-28)
+
+```
+python -m evaluation review-effort --bundle export.json --doc <doc_id> [--gold data/eval/inhouse] [--json PATH]
+```
+
+La commande note le fichier exporté contre l'annotation du rapport : IoC, entités, techniques et relations. Elle
+n'ouvre pas de base. Avec un export fait avant la première décision et un autre après la dernière, on obtient la
+qualité avant et après la revue. Le tableau par rapport, lui, compte les lignes acceptées de la base, pas le bundle.
 
 **Correction d'un comptage.** La page de revue accepte et refuse par la même route que les modifications. L'ancien
 nombre de « modifications » comptait donc aussi les décisions. Une requête faite à moins de 5 secondes d'une décision
