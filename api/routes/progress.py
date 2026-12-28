@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from api.auth import config as auth_config
 from api.auth.deps import authenticate
 from api.db import EVENT_DONE, STORED_EVENTS, get_conn
+from api.rate_limit import limiter
 from api.routes._common import refuse_nul_id
 
 router = APIRouter(prefix="/api/jobs", tags=["progress"])
@@ -80,11 +81,18 @@ def _parse_last_event_id(request: Request) -> int:
         return 0
 
 
+@limiter.limit("240/minute")      # one stream per open report, and EventSource reconnects by itself
+def _count_stream(request: Request) -> None:
+    """Count one opening of a progress stream; raises RateLimitExceeded (429) over the limit."""
+
+
 @router.get("/{job_id}/progress", responses=_SSE)
 async def progress_stream(job_id: str, request: Request):
     """Stream the progress of a job as server-sent events. Answer 404 when the id is refused before the stream opens.
     The stream ends at a terminal status, when the job does not exist, when its time limit is reached, or when the
     session ends."""
+    # The counter is written in the database: off the event loop, not as a decorator of this coroutine.
+    await asyncio.to_thread(_count_stream, request)
     refuse_nul_id(job_id)       # before the stream opens: a 404 here, not a 500 part-way through it
 
     async def generator():

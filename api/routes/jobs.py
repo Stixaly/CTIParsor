@@ -7,7 +7,9 @@ import json
 import mimetypes
 import os
 import re
+import threading
 import zipfile
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
@@ -859,7 +861,8 @@ _FINALIZE_RESPONSES: dict[int | str, dict[str, Any]] = {
         "the stored bundle is already stale; poll GET /api/jobs/{job_id}/bundle/status or wait for the "
         "`bundle_ready` SSE event before re-reading the bundle."},
     404: {"description": "No such job (also when it is deleted while it is rebuilt)."},
-    429: {"description": "Rate limit exceeded (10 requests per minute, per user or per address, #697; #1182)."},
+    429: {"description": "Rate limit exceeded (10 requests per minute, per user or per address, #697; #1182), "
+                         "or, with `sync=1`, REBUILD_MAX_CONCURRENT rebuilds are already running."},
     409: {"description": "Stage 5's STIX 2.1 schemas refused the bundle (`detail` is "
                          "{\"validation\": \"invalid\", \"errors\": [...]}) — only with `sync=1`, the rebuild "
                          "ran in the request; or the job is uploaded, queued "
@@ -967,6 +970,30 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
     })
 
 
+# The rebuilds this process runs inside a request (`sync=1`): as many as a queue loop runs.
+_SYNC_LOCK = threading.Lock()
+_sync_rebuilds = 0
+_SYNC_RETRY_AFTER_S = 30
+
+
+@contextmanager
+def _sync_rebuild_place():
+    """Hold one place for a synchronous rebuild; 429 with Retry-After when all are taken."""
+    from api import queue_loop
+
+    global _sync_rebuilds
+    with _SYNC_LOCK:
+        if _sync_rebuilds >= queue_loop.REBUILD_MAX_CONCURRENT:
+            raise HTTPException(429, "Too many rebuilds are running; try again later",
+                                headers={"Retry-After": str(_SYNC_RETRY_AFTER_S)})
+        _sync_rebuilds += 1
+    try:
+        yield
+    finally:
+        with _SYNC_LOCK:
+            _sync_rebuilds -= 1
+
+
 @router.post("/{job_id}/finalize", response_model=FinalizeResult, response_model_exclude_unset=True,
              responses=_FINALIZE_RESPONSES)
 @limiter.limit("10/minute")
@@ -986,7 +1013,8 @@ def finalize_job(request: Request, job_id: str, quick: bool = False, sync: bool 
     event, then re-reads the bundle.
 
     sync=1 — the debug mode: the rebuild runs in the request, as it did before
-    #1063, and the 200 response describes the rebuilt bundle.
+    #1063, and the 200 response describes the rebuilt bundle.  At most
+    REBUILD_MAX_CONCURRENT such requests run at once: 429 with Retry-After beyond.
 
     quick=false (default) — full finalize: the rebuild also completes the job.
         Used when the reviewer clicks the Finalize button.
@@ -1035,7 +1063,8 @@ def finalize_job(request: Request, job_id: str, quick: bool = False, sync: bool 
         return _enqueue_rebuild(job_id, quick, mode, row)
 
     try:
-        bundle_json = re_run_final_stages(job_id, quick=quick, mode=mode)
+        with _sync_rebuild_place():
+            bundle_json = re_run_final_stages(job_id, quick=quick, mode=mode)
     except BundleInvalidError as exc:
         raise _bundle_refused(exc.errors) from exc
     except FinalizeOvertaken as exc:

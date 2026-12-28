@@ -9,12 +9,22 @@ vLLM serving `Inferact/Qwen3.8-27B-NVFP4`, thinking off. vLLM is not billed.
 `--provider anthropic` runs the same steps with the default `LLM_PROVIDER` of
 the code. Every run of it is billed per call, and Anthropic takes no seed.
 
+`--candidate MODEL` measures another model of a vLLM-compatible server before it
+is qualified: two runs on the in-house set only. Reading AnnoCTR test is a
+decision of its own (ADR-0060). Its runs are named after the model. Seed and
+timeout stay those of the qualified configuration. Thinking, temperature,
+LLM_MAX_OUTPUT_TOKENS and LLM_MAX_RESPONSE_LENGTH are the candidate's own: they
+must be set, and the summary records them, with LLM_PARALLELISM and
+TTP_SELECT_MAX_OUTPUT_TOKENS when they are set. Before the first run, the server
+must list the model at /v1/models.
+
 In both cases the scores and the spread between the two runs of each set are
 written, and the spread is what gets published.
 
     python scripts/measure_default_provider.py --dry-run
     python scripts/measure_default_provider.py
     python scripts/measure_default_provider.py --provider anthropic --dry-run
+    python scripts/measure_default_provider.py --candidate mistral-5-nano --dry-run
     python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 \
         --provider anthropic --price-in <USD per million input tokens> --price-out <USD per million output tokens>
 
@@ -22,17 +32,21 @@ Refuses to start unless the environment (or `.env`) names the chosen provider
 as LLM_PROVIDER, LLM_TEMPERATURE is 0, and VISION_PROVIDER does not turn figure
 reading off (none) nor send figures to another provider. For vllm it also
 requires VLLM_BASE_URL, VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4,
-VLLM_ENABLE_THINKING=false, LLM_TIMEOUT=600 and LLM_SEED=13. For anthropic it
-requires ANTHROPIC_API_KEY and ANTHROPIC_MODEL to be the code's default. In both
-cases none of the four run names exists yet.
+VLLM_ENABLE_THINKING=false, LLM_TIMEOUT=600 and LLM_SEED=13, and refuses a
+VISION_MODEL that names another model. For anthropic it requires
+ANTHROPIC_API_KEY and ANTHROPIC_MODEL to be the code's default. None of the run
+names may exist yet. A candidate replaces the model, thinking and temperature of
+this list by its own, as said above.
 
 The environment is read as `python -m evaluation` reads it: the process
 environment first, then `.env` (python-dotenv does not override a variable
 already set). The child processes get the checked values explicitly.
 
-Standard library only. Each step is `python -m evaluation ...` in a subprocess,
+Standard library only, with the ranges of pipeline/env_flags.py. Each step is
+`python -m evaluation ...` in a subprocess,
 the commands of docs/eval/README.md. The summary goes to
-data/eval/default-provider-<timestamp>.json. Exit 0 when every step ran; the
+data/eval/default-provider-<timestamp>.json, or
+data/eval/candidate-<model>-<timestamp>.json for a candidate. Exit 0 when every step ran; the
 first failing step stops the script, writes no summary, and exits with its code.
 
 --estimate NAME reads a run already made (data/eval/runs/NAME or
@@ -45,15 +59,22 @@ only when --out-tokens-per-call is given. Prices are arguments, never constants.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
+if str(REPO) not in sys.path:      # run as a script, only scripts/ is there
+    sys.path.insert(0, str(REPO))
+
+from pipeline.env_flags import ENV_NUMBER_BOUNDS, number_bound_problem  # noqa: E402 - standard library only
+
 EVAL = REPO / "data" / "eval"
 
 # pipeline/stage3_llm.py holds the defaults (LLM_PROVIDER, ANTHROPIC_MODEL). The
@@ -84,8 +105,25 @@ PROVIDERS = ("vllm", "anthropic")
 RUN_PREFIX = {"vllm": "qualified-vllm", "anthropic": "default-provider"}
 
 
-def run_names(provider: str) -> dict[str, tuple[str, str]]:
-    """The two AnnoCTR test runs and the two in-house runs of a provider."""
+#: The limits a candidate must state, and those recorded when they are set.
+CANDIDATE_LIMITS = ("LLM_MAX_OUTPUT_TOKENS", "LLM_MAX_RESPONSE_LENGTH")
+CANDIDATE_OPTIONAL_LIMITS = ("TTP_SELECT_MAX_OUTPUT_TOKENS", "LLM_PARALLELISM")
+
+#: The other settings that change what the pipeline finds: recorded for a candidate when they are set, never refused.
+#: None of them holds an address or a key.
+RECORDED_PREFIXES = ("ENABLE_", "STIX_VERIFY_", "TTP_")
+RECORDED = {*ENV_NUMBER_BOUNDS, "LLM_JSON_SCHEMA", "CONSENSUS_PROVIDER", "CYNER_ENABLED", "GLINER_ENABLED"}
+
+
+def candidate_slug(candidate: str) -> str:
+    return re.sub(r"[^a-z0-9.]+", "-", candidate.lower()).strip("-.")
+
+
+def run_names(provider: str, candidate: str | None = None) -> dict[str, tuple[str, str]]:
+    """The two AnnoCTR test runs and the two in-house runs of a provider; the in-house ones only for a candidate."""
+    if candidate:
+        slug = candidate_slug(candidate)
+        return {"inhouse": (f"candidate-{slug}-inhouse-1", f"candidate-{slug}-inhouse-2")}
     prefix = RUN_PREFIX[provider]
     return {"annoctr": (f"{prefix}-annoctr-1", f"{prefix}-annoctr-2"),
             "inhouse": (f"{prefix}-inhouse-1", f"{prefix}-inhouse-2")}
@@ -137,8 +175,11 @@ def run_exists(name: str) -> bool:
     return (EVAL / "runs" / name).exists() or (EVAL / "inhouse-runs" / name).exists()
 
 
-def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, list[str]]:
+def check(environ: dict, dotenv: dict, provider: str = "vllm",
+          candidate: str | None = None) -> tuple[dict, list[str]]:
     """The settings the measurement runs with, and why it must not start."""
+    expected = candidate or QUALIFIED_VLLM_MODEL
+
     def get(key: str, default: str | None = None) -> str | None:
         return effective(key, environ, dotenv, default)
 
@@ -159,10 +200,14 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
         if not (get("VLLM_BASE_URL") or "").strip():
             problems.append("VLLM_BASE_URL is not set (in the environment or .env)")
         model = (get("VLLM_MODEL") or "").strip()
-        if model != QUALIFIED_VLLM_MODEL:
-            problems.append(f"VLLM_MODEL is {model!r}: the qualified model is {QUALIFIED_VLLM_MODEL!r}")
+        if model != expected:
+            which = "candidate" if candidate else "qualified model"
+            problems.append(f"VLLM_MODEL is {model!r}: the {which} is {expected!r}")
         thinking = (get("VLLM_ENABLE_THINKING") or "").strip().lower()
-        if thinking not in ("false", "0", "no", "off"):
+        off = thinking in ("false", "0", "no", "off")
+        if candidate and not off and thinking not in ("true", "1", "yes", "on"):
+            problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: say whether the candidate thinks (true or false)")
+        elif not candidate and not off:
             problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: the qualified configuration has it off")
         timeout = (get("LLM_TIMEOUT") or "").strip()
         if timeout != QUALIFIED_VLLM_TIMEOUT:
@@ -170,17 +215,40 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
         seed = (get("LLM_SEED") or "").strip()
         if seed != QUALIFIED_VLLM_SEED:
             problems.append(f"LLM_SEED is {seed!r}: the qualified configuration uses {QUALIFIED_VLLM_SEED}")
-        model_or_default = QUALIFIED_VLLM_MODEL
+        vision_model = (get("VISION_MODEL") or "").strip()
+        if vision_model and vision_model != expected:
+            problems.append(f"VISION_MODEL is {vision_model!r}: the figures would be read by another model "
+                            f"than {expected!r}")
+        model_or_default = expected
         vision_allowed = ("", "auto", "vllm")
 
     temperature = get("LLM_TEMPERATURE")
     try:
-        zero = temperature is not None and float(temperature) == 0.0
+        value = float(temperature) if temperature is not None else -1.0
     except ValueError:
-        zero = False
-    if not zero:
+        value = -1.0
+    if candidate and not 0.0 <= value <= 2.0:
+        problems.append(f"LLM_TEMPERATURE is {temperature!r}: set the candidate's temperature, from 0 to 2")
+    elif not candidate and value != 0.0:
         problems.append(f"LLM_TEMPERATURE is {temperature!r}: the two runs must be at 0 "
                         "(unset, the provider's own sampling applies)")
+
+    limits: dict[str, str] = {}
+    if candidate:
+        for key in CANDIDATE_LIMITS + CANDIDATE_OPTIONAL_LIMITS:
+            raw = (get(key) or "").strip()
+            out_of_range = number_bound_problem(key, raw)     # the pipeline would use its own default instead
+            if raw.isascii() and raw.isdigit() and int(raw) > 0 and not out_of_range:
+                limits[key] = raw
+            elif raw or key in CANDIDATE_LIMITS:
+                problems.append(f"{key} is {raw!r}: set the candidate's limit, a positive integer"
+                                + (f" ({out_of_range})" if out_of_range else ""))
+        select, output = (int(limits.get(k, 0)) for k in ("TTP_SELECT_MAX_OUTPUT_TOKENS", "LLM_MAX_OUTPUT_TOKENS"))
+        if output and select > output:
+            problems.append(f"TTP_SELECT_MAX_OUTPUT_TOKENS is {select}: the pipeline would cut it to "
+                            f"LLM_MAX_OUTPUT_TOKENS, {output}")
+        if (get("VLLM_BASE_URL") or "").strip().rstrip("/").endswith("/v1"):
+            problems.append("VLLM_BASE_URL ends with /v1: the pipeline adds it, give the address without it")
 
     vision = (get("VISION_PROVIDER", "") or "").strip().lower()
     if vision == "none":
@@ -188,10 +256,11 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
     elif vision not in vision_allowed:
         problems.append(f"VISION_PROVIDER is {vision!r}: figures would go to another provider than the text's")
 
-    for name in (n for pair in run_names(provider).values() for n in pair):
+    for name in (n for pair in run_names(provider, candidate).values() for n in pair):
         if run_exists(name):
             problems.append(f"run {name!r} already exists: a measurement uses fresh run names")
 
+    settings: dict
     if provider == "anthropic":
         settings = {"provider": provider, "temperature": "0",
                     "vision_provider": vision or "auto", "model": model_or_default}
@@ -199,6 +268,12 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm") -> tuple[dict, li
         settings = {"provider": provider, "temperature": "0", "seed": QUALIFIED_VLLM_SEED,
                     "timeout": QUALIFIED_VLLM_TIMEOUT, "vision_provider": "vllm",
                     "model": model_or_default}
+        if candidate:
+            settings |= {"candidate": candidate, "temperature": f"{value:g}", "thinking": "false" if off else "true",
+                         "limits": limits,
+                         "other_settings": {k: v for k, v in sorted({**dotenv, **environ}.items())
+                                            if (k in RECORDED or k.startswith(RECORDED_PREFIXES))
+                                            and v.strip() and k not in limits}}
     return settings, problems
 
 
@@ -212,19 +287,39 @@ def child_environment(settings: dict, environ: dict) -> dict:
         env["ANTHROPIC_MODEL"] = settings["model"]
     else:
         env["VLLM_MODEL"] = settings["model"]
-        env["VLLM_ENABLE_THINKING"] = "false"
+        env["VLLM_ENABLE_THINKING"] = settings.get("thinking", "false")
         env["LLM_TIMEOUT"] = settings["timeout"]
         env["LLM_SEED"] = settings["seed"]
+        env.update(settings.get("limits", {}))
     return env
+
+
+def served_model(base_url: str, model: str, api_key: str = "") -> tuple[dict | None, str | None]:
+    """What the server says of `model` at /v1/models, or why the measurement must not start.
+    A server may answer with the model it has loaded, whatever name the request gives."""
+    root = base_url.strip().rstrip("/")
+    if not root.startswith(("http://", "https://")):
+        return None, "VLLM_BASE_URL is not an http(s) address"
+    try:
+        request = urllib.request.Request(f"{root}/v1/models",  # noqa: S310 - checked above
+                                         headers={"Authorization": f"Bearer {api_key}"} if api_key else {})
+        with urllib.request.urlopen(request, timeout=30) as answer:  # noqa: S310 - checked above
+            listed = json.load(answer)["data"]
+        entry = next((m for m in listed if m.get("id") == model), None)
+    except (OSError, http.client.HTTPException, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return None, f"the server's /v1/models could not be read ({type(exc).__name__})"
+    if entry is None:
+        return None, f"the server does not list {model!r} at /v1/models"
+    return {k: entry[k] for k in ("id", "context_length", "max_model_len", "reasoning") if k in entry}, None
 
 
 # ── the steps ────────────────────────────────────────────────────────────────
 
-def plan(python: str, provider: str = "vllm") -> list[tuple[str, list[str], bool]]:
+def plan(python: str, provider: str = "vllm", candidate: str | None = None) -> list[tuple[str, list[str], bool]]:
     """(label, argv, capture stdout). Only inhouse-compare prints its result."""
     ev = [python, "-m", "evaluation"]
-    annoctr, inhouse = run_names(provider)["annoctr"], run_names(provider)["inhouse"]
-    a1, a2 = annoctr
+    names = run_names(provider, candidate)
+    annoctr, inhouse = names.get("annoctr", ()), names["inhouse"]
     i1, i2 = inhouse
     steps: list[tuple[str, list[str], bool]] = []
     for name in annoctr:
@@ -233,7 +328,9 @@ def plan(python: str, provider: str = "vllm") -> list[tuple[str, list[str], bool
     for name in inhouse:
         steps.append((f"inhouse-run {name}", [*ev, "inhouse-run", "--name", name], False))
         steps.append((f"inhouse-score {name}", [*ev, "inhouse-score", "--name", name, "--from", "bundle"], False))
-    steps.append(("compare AnnoCTR", [*ev, "compare", "--a", a1, "--b", a2, "--task", "ttp"], False))
+    if annoctr:
+        steps.append(("compare AnnoCTR",
+                      [*ev, "compare", "--a", annoctr[0], "--b", annoctr[1], "--task", "ttp"], False))
     steps.append(("inhouse-compare", [*ev, "inhouse-compare",
                                       str(EVAL / "inhouse-runs" / i1 / "score-bundle.json"),
                                       str(EVAL / "inhouse-runs" / i2 / "score-bundle.json")], True))
@@ -271,10 +368,11 @@ def _llm_manifest(run_json: Path) -> dict | None:
 
 
 def summarise(settings: dict) -> dict:
-    """The summary of the four runs, read from the files the steps wrote."""
-    names = run_names(settings["provider"])
+    """The summary of the runs, read from the files the steps wrote."""
+    candidate = settings.get("candidate")
+    names = run_names(settings["provider"], candidate)
     annoctr = {}
-    for name in names["annoctr"]:
+    for name in names.get("annoctr", ()):
         score = _load(EVAL / "runs" / name / "score.json")
         annoctr[name] = {"documents_scored": score.get("documents_scored"),
                          "documents_failed": score.get("documents_failed"),
@@ -289,31 +387,49 @@ def summarise(settings: dict) -> dict:
                          "documents_unscored": score.get("documents_unscored"),
                          "micro": score.get("micro"),
                          "llm": _llm_manifest(EVAL / "inhouse-runs" / name / "run.json")}
-    a1, a2 = names["annoctr"]
     i1, i2 = names["inhouse"]
-    compare_file = EVAL / "compare" / f"{a1}__vs__{a2}__ttp.json"
     qualified = settings["provider"] == "vllm"
-    return {
+    summary = {
         "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-        "decision": ("ADR-0100 (the qualified configuration; amends ADR-0094 item 11)" if qualified
+        "decision": (f"none yet: {candidate} is a candidate, measured on the in-house set only" if candidate
+                     else "ADR-0100 (the qualified configuration; amends ADR-0094 item 11)" if qualified
                      else "ADR-0094 item 11 (decision 13), the anthropic option"),
         "commit": git_head(),
         "provider": settings["provider"],
         "model": settings["model"],
-        "llm_temperature": 0,
+        "llm_temperature": float(settings["temperature"]),
+        "thinking": settings.get("thinking", "false") == "true" if qualified else None,
         "llm_seed": int(settings["seed"]) if qualified else None,
         "vision_provider": settings["vision_provider"],
         "billed": not qualified,
-        "annoctr_test": {
-            "runs": annoctr,
-            "spread_technique_micro": spread(annoctr[a1]["technique_micro"], annoctr[a2]["technique_micro"]),
-            "compare": _load(compare_file).get("results") if compare_file.exists() else None,
-        },
         "inhouse": {
             "runs": inhouse,
             "spread_micro": inhouse_spread(inhouse[i1]["micro"] or {}, inhouse[i2]["micro"] or {}),
         },
     }
+    if candidate:
+        sampled = float(settings["temperature"]) > 0
+        summary |= {
+            "limits": settings["limits"],
+            "other_settings": settings.get("other_settings", {}),
+            "served_model": settings.get("served_model"),
+            "sampled": sampled,
+            "notes": [
+                "thinking is what the requests ask for (chat_template_kwargs.enable_thinking); a model may ignore it",
+                "llm_temperature is that of the text; figures are read at temperature 0",
+                "answers are sampled: a run cannot be reproduced exactly, and two runs give a first idea of the "
+                "spread, not its bounds" if sampled else "temperature 0: the spread is what the server does not repeat",
+            ],
+        }
+    if annoctr:
+        a1, a2 = names["annoctr"]
+        compare_file = EVAL / "compare" / f"{a1}__vs__{a2}__ttp.json"
+        summary["annoctr_test"] = {
+            "runs": annoctr,
+            "spread_technique_micro": spread(annoctr[a1]["technique_micro"], annoctr[a2]["technique_micro"]),
+            "compare": _load(compare_file).get("results") if compare_file.exists() else None,
+        }
+    return summary
 
 
 def measure(steps: list[tuple[str, list[str], bool]], settings: dict, environ: dict,
@@ -333,7 +449,9 @@ def measure(steps: list[tuple[str, list[str], bool]], settings: dict, environ: d
     # The result of the existing comparison command, as it printed it.
     summary["inhouse"]["compare"] = json.loads(captured) if captured.strip() else None
     EVAL.mkdir(parents=True, exist_ok=True)
-    path = EVAL / f"default-provider-{time.strftime('%Y-%m-%d-%H%M%S')}.json"
+    candidate = settings.get("candidate")
+    prefix = f"candidate-{candidate_slug(candidate)}" if candidate else "default-provider"
+    path = EVAL / f"{prefix}-{time.strftime('%Y-%m-%d-%H%M%S')}.json"
     path.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"summary written to {path}")
     return 0
@@ -418,6 +536,8 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--provider", choices=PROVIDERS, default="vllm",
                         help="the configuration measured: vllm (the qualified one, ADR-0100) or anthropic (billed)")
+    parser.add_argument("--candidate", metavar="MODEL",
+                        help="another model of a vLLM-compatible server, not qualified: in-house set only")
     parser.add_argument("--dry-run", action="store_true", help="check, then print the commands; run nothing")
     parser.add_argument("--estimate", metavar="NAME", help="estimate the cost of a run already made")
     parser.add_argument("--price-in", type=float, help="USD per million input tokens (estimate, anthropic only)")
@@ -425,6 +545,14 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
     parser.add_argument("--out-tokens-per-call", type=int,
                         help="assumed output tokens per LLM request (estimate; not recorded)")
     args = parser.parse_args(argv)
+    if args.candidate is not None:
+        args.candidate = args.candidate.strip()
+        if args.provider != "vllm":
+            parser.error("--candidate needs --provider vllm")
+        if not candidate_slug(args.candidate):
+            parser.error("--candidate needs the name of a model")
+        if args.candidate == QUALIFIED_VLLM_MODEL:
+            parser.error(f"{QUALIFIED_VLLM_MODEL} is the qualified model: measure it without --candidate")
 
     if args.estimate:
         result = estimate(args.estimate, args.out_tokens_per_call)
@@ -439,17 +567,24 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
 
     environ = dict(os.environ) if environ is None else environ
     dotenv = read_dotenv(REPO / ".env") if dotenv is None else dotenv
-    settings, problems = check(environ, dotenv, args.provider)
+    settings, problems = check(environ, dotenv, args.provider, args.candidate)
     if problems:
         for p in problems:
             print(f"refused: {p}", file=sys.stderr)
         return 1
-    steps = plan(sys.executable, args.provider)
+    steps = plan(sys.executable, args.provider, args.candidate)
     if args.dry_run:
         print(f"settings: {settings}")
         for label, cmd, _ in steps:
             print(f"{label}: {' '.join(cmd)}")
         return 0
+    if args.candidate:
+        settings["served_model"], problem = served_model(
+            effective("VLLM_BASE_URL", environ, dotenv) or "", args.candidate,
+            (effective("VLLM_API_KEY", environ, dotenv) or "").strip())
+        if problem:
+            print(f"refused: {problem}", file=sys.stderr)
+            return 1
     return measure(steps, settings, environ)
 
 

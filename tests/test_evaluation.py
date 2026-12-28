@@ -313,4 +313,4 @@ def test_refang_with_offsets_is_refang_and_points_back():
     assert live == refang(text) and len(offsets) == len(live)
     i = live.index("250")
     assert text[offsets[i]:offsets[i] + 3] == "250"
-    assert refang_with_offsets("") == ("", [])
+    assert refang_with_offsets("")[0] == "" and not refang_with_offsets("")[1]

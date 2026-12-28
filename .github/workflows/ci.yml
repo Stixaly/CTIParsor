@@ -38,7 +38,7 @@ jobs:
     timeout-minutes: 60
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: ctiparsor
           POSTGRES_PASSWORD: ci
@@ -306,7 +306,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: ctiparsor
           POSTGRES_PASSWORD: ci
@@ -405,7 +405,7 @@ jobs:
     continue-on-error: true
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
         env:
           POSTGRES_USER: ctiparsor
           POSTGRES_PASSWORD: ci

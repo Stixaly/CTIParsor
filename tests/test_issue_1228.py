@@ -27,7 +27,7 @@ async def _collect(response) -> list[str]:
 
 
 def _request() -> Request:
-    return Request({"type": "http", "headers": []})
+    return Request({"type": "http", "path": "/api/jobs/j1/progress", "headers": []})
 
 
 def _done_payload(chunk: str) -> dict:

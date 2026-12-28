@@ -13,7 +13,7 @@ def test_the_api_and_opencti_floors_are_read():
     found = crf.floors(REQUIREMENTS)
 
     assert found["playwright"][0] == "1.44"
-    assert found["pycti"] == ("7.261215.0", "requirements-opencti.txt")
+    assert found["pycti"] == ("7.261224.0", "requirements-opencti.txt")
     assert found["opentelemetry-api"][1] == "requirements-opencti-overrides.txt"
     assert found["setuptools"] == ("84.1.0", "requirements-opencti-overrides.txt")
 

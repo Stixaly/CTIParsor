@@ -13,7 +13,7 @@ import { usePromotedRules } from '../../hooks/usePromotedRules'
 import type { DetectionFormat, ProposalMatch } from '../../types'
 import { DETECTION_FORMATS } from '../../types'
 import RuleBodyDrawer from './RuleBodyDrawer'
-import { typeInk, typeSoft, FORMAT_STYLE, formatDot, formatInk, OBS_TYPE } from './tokens'
+import { typeInk, typeSoft, FORMAT_STYLE, formatDot, formatInk, OBS_TYPE, isWebUrl } from './tokens'
 
 /** Grid template shared by the header row and every proposal row — they must
  *  stay in step or the columns drift apart. */
@@ -245,7 +245,7 @@ export default function DetectionsPanel({ jobId }: { jobId: string }) {
                   <span style={{ fontSize: 10.5, fontFamily: 'monospace', color: 'var(--ink-4)' }}>
                     {formatLook(p.format).ext}
                   </span>
-                  {p.source_ref && /^https?:\/\//.test(p.source_ref) && (
+                  {p.source_ref && isWebUrl(p.source_ref) && (
                     <a
                       href={p.source_ref}
                       target="_blank"

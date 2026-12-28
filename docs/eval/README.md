@@ -44,9 +44,9 @@ python -m evaluation prepare               # layer registry, ATT&CK mapping, nea
 `--release X.Y` downloads the three bundles (Enterprise, Mobile, ICS) of that
 release of mitre-attack/attack-stix-data into `data/attack-stix/vX.Y/` and
 checks each against the sha256 GitHub publishes. Without `--release` the
-script fetches `enterprise-attack.json` from the master branch of mitre/cti,
-which is the latest release (20.0 on 2026-10-18). The default track's mapping
-refuses that file: it looks for the release's Enterprise bundle by sha256
+script fetches the default track's release the same way and copies its
+`enterprise-attack.json` to `data/`. The default track's mapping
+looks for the release's Enterprise bundle by sha256
 (`data/enterprise-attack.json` at `f7eaf37f…`, or
 `data/attack-stix/v19.2/enterprise-attack.json` at `dc1639…`), never by name,
 and says what to download when neither is there (ADR-0087).
@@ -362,6 +362,12 @@ python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 -
 * **A failed step stops the script** and writes no summary. The script has no
   resume mode: the run directories already written keep their files, so finish
   the remaining commands of the dry run by hand, then read the scores as above.
+* **`--candidate MODEL` measures a model that is not qualified**: two runs on the in-house set, never AnnoCTR test, named
+  `candidate-<model>-inhouse-1` and `-2`. It keeps the seed and the timeout. The candidate's own `VLLM_ENABLE_THINKING`,
+  `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS` and `LLM_MAX_RESPONSE_LENGTH` must be set, within the range the pipeline
+  accepts, and are recorded with the other settings that change the result. The script stops if the server does not list
+  the model. Its summary, `data/eval/candidate-<model>-<timestamp>.json`, says that nothing is
+  decided. It does not satisfy the gate.
 * The summary goes to `data/eval/default-provider-<timestamp>.json` (git-ignored):
   commit, provider, model, temperature, figure-reading setting, the scores of
   each run, the spread of each metric, and the output of the in-house comparison.
@@ -440,6 +446,7 @@ Measurement pages that the sections above do not link:
 - [encoder-trial-2026-12.md](encoder-trial-2026-12.md) — ATTACK-BERT and SecureBERT 2.0 against MiniLM as the ATT&CK retrieval encoder, on AnnoCTR train and dev, no LLM (2026-12-22): not adopted, MiniLM stays.
 - [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost, and one name in four uses; the check stays off
 - [coref-review-951.md](coref-review-951.md) — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect
+- [coref-pairs-951.md](coref-pairs-951.md) — are "the group" and "ce groupe" resolved to the right name, and what a perfect resolution would bring: 12 more relationships kept out of 68, the one in place brings none (#951)
 - [opencti-ranges-claims-2026-12-27.md](opencti-ranges-claims-2026-12-27.md) — IP ranges, claims and denied links imported into a test OpenCTI and read back
 - [assertion-status-readback-2026-12.md](assertion-status-readback-2026-12.md) — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)
 - [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source; with "past" defined in the prompts, the verification marks none of 124 current claims as past (#954)

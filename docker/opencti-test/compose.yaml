@@ -72,7 +72,7 @@ services:
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:?set it in .env}
     restart: unless-stopped
   opencti:
-    image: opencti/platform:7.261215.0@sha256:83ffb14f5485c903c60868ad531d3360789627f86b833a6613fe2abd74a51279
+    image: opencti/platform:7.261224.0@sha256:e362ddfff2b0d24fa4b7a699627f2b07ffca54d5937f9d151fa537e395a15dd1
     environment:
       - NODE_OPTIONS=--max-old-space-size=4096
       - APP__PORT=8080
@@ -105,7 +105,7 @@ services:
     depends_on: [redis, elasticsearch, minio, rabbitmq]
     restart: unless-stopped
   worker:
-    image: opencti/worker:7.261223.0@sha256:522b818c74327eb47467ae6af64c5b7c0c4ed65ec0682967765c4605cbb3c27b
+    image: opencti/worker:7.261224.0@sha256:7ee91b03f640e0f5549b54df500bd6450bbda9aaeb9f4d755e889e862dd14406
     environment:
       - OPENCTI_URL=http://opencti:8080
       - OPENCTI_TOKEN=${OPENCTI_ADMIN_TOKEN:?set it in .env}

@@ -81,6 +81,8 @@ ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     "GLINER_BATCH_SIZE": NumberBound(1, 128, integer=True),
     "GLINER_THRESHOLD": NumberBound(0.0, 1.0),
     "SPACY_MAX_TEXT_CHARS": NumberBound(1, 100_000_000, integer=True),
+    # What of a report's text is kept after ingestion: the offset passes cost memory per character.
+    "MAX_REPORT_CHARS": NumberBound(1_000, 50_000_000, integer=True),
     # 0 reads no figure (#940).
     "FIGURES_MAX_READ": NumberBound(0, 100_000, integer=True, below_is_lo=True),
     # The vision budgets of Stage 1f (#1452): one call's timeout, the reads kept in flight.

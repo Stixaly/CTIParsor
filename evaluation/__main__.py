@@ -2008,6 +2008,8 @@ def main() -> None:
     p.add_argument("--pause-threshold", type=float, default=review_effort.DEFAULT_PAUSE_THRESHOLD,
                    help="seconds between two decisions counted as a pause (default 300)")
     p.add_argument("--job", help="only this job id")
+    p.add_argument("--bundle", help="score this exported bundle instead of reading a store (needs --doc)")
+    p.add_argument("--doc", help="with --bundle: the annotated report it was made from")
     p.add_argument("--json", dest="json_path", help="also write the report as JSON to this path")
     p.add_argument("--markdown", help="also write the tables as Markdown to this path")
     p.set_defaults(fn=review_effort.cmd)

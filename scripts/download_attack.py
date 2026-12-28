@@ -4,14 +4,16 @@ Download the MITRE ATT&CK Enterprise STIX bundle for offline TTP normalization.
 
 Usage:
     python scripts/download_attack.py             # downloads enterprise-attack.json
-    python scripts/download_attack.py --force     # re-downloads even if file exists
+    python scripts/download_attack.py --force     # replaces the file even if it exists
     python scripts/download_attack.py --check     # prints version info and exits
 
     # One release's three bundles (enterprise, mobile, ics), checked against
     # the sha256 GitHub publishes for each asset (ADR-0087)
     python scripts/download_attack.py --release 19.2 [--out DIR]
 
-The file is saved to data/enterprise-attack.json (~12 MB).  With --release the
+Without --release the default track's release (pipeline/data/attack_manifest.json)
+is fetched as --release does it, and its enterprise bundle is copied to
+data/enterprise-attack.json.  With --release the
 bundles and a release.json (tag, digests, fetch date) go to
 data/attack-stix/v<X.Y>/ (~67 MB for v20.0), which scripts/build_attack_release.py reads.
 This directory is in .gitignore — do not commit the bundles to the repo.
@@ -21,18 +23,12 @@ import argparse
 import hashlib
 import json
 import re
+import shutil
 import sys
-import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import NoReturn
-
-# Official MITRE CTI GitHub — enterprise ATT&CK STIX 2.1 bundle
-_URL = (
-    "https://raw.githubusercontent.com/mitre/cti/master/"
-    "enterprise-attack/enterprise-attack.json"
-)
 
 _REPO_ROOT = Path(__file__).parent.parent
 _OUT = _REPO_ROOT / "data" / "enterprise-attack.json"
@@ -242,7 +238,7 @@ def main() -> None:
     parser.add_argument("--check", action="store_true", help="Print bundle stats and exit (no download)")
     parser.add_argument("--release", metavar="X.Y",
                         help="Download this attack-stix-data release (enterprise, mobile and ics), "
-                             "verified against GitHub's sha256, instead of mitre/cti master")
+                             "verified against GitHub's sha256, instead of the default track's")
     parser.add_argument("--out", type=Path,
                         help="With --release: where to save (default data/attack-stix/v<X.Y>/)")
     args = parser.parse_args()
@@ -276,32 +272,19 @@ def main() -> None:
         print("  Use --force to re-download.")
         return
 
-    print("Downloading MITRE ATT&CK enterprise bundle...")
-    print(f"  Source : {_URL}")
-    print(f"  Target : {_OUT}")
-    print()
-
-    _OUT.parent.mkdir(parents=True, exist_ok=True)
-
-    try:
-        req = urllib.request.Request(
-            _URL,
-            headers={"User-Agent": _USER_AGENT},
-        )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = resp.read()
-    except urllib.error.URLError as e:
-        print(f"✖ Download failed: {e}")
-        print("  Check your internet connection or download manually from:")
-        print(f"  {_URL}")
-        sys.exit(1)
+    release = str(_read_manifest(_DEFAULT_MANIFEST).get("release") or "")
+    if not release:
+        _refuse(f"{_DEFAULT_MANIFEST} names no release: run --release X.Y")
+    # The same checks as --release: nothing unverified takes the bundle's place.
+    folder = _OUT.parent / "attack-stix" / f"v{release}"
+    download_release(release, folder)
 
     # Write to a temp file first, then rename atomically so an interrupted
-    # download never leaves a partially-written file that looks valid.
+    # copy never leaves a partially-written file that looks valid.
     tmp = _OUT.with_suffix('.tmp')
-    tmp.write_bytes(data)
+    shutil.copyfile(folder / "enterprise-attack.json", tmp)
 
-    # Validate the download before it replaces the bundle: a file that does not
+    # Validate the copy before it replaces the bundle: a file that does not
     # parse must never take the place of a good one (#893).
     try:
         total, subs = _count_techniques(tmp)
@@ -311,23 +294,13 @@ def main() -> None:
         sys.exit(1)
     tmp.replace(_OUT)
 
-    size_mb = len(data) / 1e6
-    print(f"✔ Downloaded {size_mb:.1f} MB")
+    size_mb = _OUT.stat().st_size / 1e6
+    print(f"✔ ATT&CK {release} enterprise bundle ({size_mb:.1f} MB)")
     print(f"  Techniques     : {total - subs}")
     print(f"  Sub-techniques : {subs}")
     print(f"  Total patterns : {total}")
     print()
     print(f"  Saved to: {_OUT}")
-
-    # mitre/cti master is the latest ATT&CK release, which is not necessarily
-    # the track the pipeline reads by default (ADR-0087).
-    default = _read_manifest(_DEFAULT_MANIFEST).get("release")
-    if default:
-        print()
-        print("  Note: this is the latest release of mitre/cti, not necessarily the default track,")
-        print(f"  which is {default} (pipeline/data/attack_manifest.json); "
-              f"for its bundles run: --release {default}")
-
 
 if __name__ == "__main__":
     main()

@@ -419,10 +419,10 @@ def test_a_role_removed_between_the_preview_and_the_save_is_refused(auth_client,
     headers = sign_in(first)
     assert auth_client.post("/api/settings/llm/preview", json={"values": {"LLM_TIMEOUT": 200}},
                             headers=headers).status_code == 200
-    store.update_user(first.id, role="analyst")
+    store.update_user(first.id, role="analyst")       # a change of role ends the sessions
     response = auth_client.put("/api/settings/llm", json={"values": {"LLM_TIMEOUT": 200}, "expected_revision": None},
                                headers=headers)
-    assert response.status_code == 403, response.text
+    assert response.status_code == 401, response.text
     assert _revisions(db) == 0
 
 

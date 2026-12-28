@@ -23,6 +23,7 @@ import pdfplumber
 
 from pipeline.env_flags import env_bounded_int
 from pipeline.partial_reads import PartialRead, partial_read
+from pipeline.render_limits import MAX_RENDER_PIXELS, render_dpi
 from pipeline.vlm import PROMPT_VERSION, FigureRead, VisionBackend, prompt_with_context
 
 logger = logging.getLogger(__name__)
@@ -227,15 +228,32 @@ def find_figures(pdf_path: Path | str) -> list[FigureCandidate]:
         return []
 
 
+#: The most bytes of one figure's PNG sent to the vision model.
+MAX_FIGURE_PNG_BYTES = 10 * 1024 * 1024
+
+
+class FigureTooLarge(ValueError):
+    """A figure that is not rendered or not sent: it exceeds a size bound."""
+
+
 def render_crop(pdf_path: Path | str, cand: FigureCandidate,
                 dpi: int = RENDER_DPI) -> bytes:
-    """Render a crop of a PDF page as PNG bytes."""
+    """Render a crop of a PDF page as PNG bytes.
+
+    The whole page is rendered before the crop, so the pixel bound is the page's.
+    Raises FigureTooLarge when the page or the PNG exceeds its bound."""
     with pdfplumber.open(pdf_path) as pdf:
         page = pdf.pages[cand.page - 1]
-        im = page.crop(cand.bbox).to_image(resolution=dpi)
+        fitted = render_dpi(page, dpi)
+        if fitted is None:
+            raise FigureTooLarge("page too large to render")
+        im = page.crop(cand.bbox).to_image(resolution=fitted)
         buf = io.BytesIO()
         im.save(buf, format="PNG")
-        return buf.getvalue()
+        png = buf.getvalue()
+    if len(png) > MAX_FIGURE_PNG_BYTES:
+        raise FigureTooLarge(f"figure image of {len(png)} bytes, above {MAX_FIGURE_PNG_BYTES}")
+    return png
 
 
 #: How far above and below a figure to read for its context, in points.  Roughly
@@ -303,6 +321,15 @@ def figures_partial_read() -> PartialRead | None:
     return _figures_read.get()
 
 
+# The figures of the last read_figures() call left unread because of their size.
+_figures_too_large: ContextVar[PartialRead | None] = ContextVar("stage1f_figures_too_large", default=None)
+
+
+def figures_too_large_partial_read() -> PartialRead | None:
+    """The figures the last read_figures() call left out for their size, or None."""
+    return _figures_too_large.get()
+
+
 def read_figures(pdf_path: Path | str, backend: VisionBackend,
                  max_figures: int | None = None, dpi: int = RENDER_DPI,
                  cache: ReadCache | None = None,
@@ -316,6 +343,7 @@ def read_figures(pdf_path: Path | str, backend: VisionBackend,
     max_figures = max(0, max_figures)
     candidates = find_figures(pdf_path)
     _figures_read.set(None)
+    _figures_too_large.set(None)
     if len(candidates) > max_figures:
         logger.warning("Truncating %d figures to %d", len(candidates), max_figures)
         _figures_read.set(partial_read(
@@ -334,11 +362,14 @@ def read_figures(pdf_path: Path | str, backend: VisionBackend,
     # (idx, candidate, png, crop sha, prompt, context sha)
     pending: list[tuple[int, FigureCandidate, bytes, str, str, str]] = []
 
+    too_large = 0
     for idx, cand in enumerate(candidates):
         try:
             png = render_crop(pdf_path, cand, dpi)
             sha256 = hashlib.sha256(png).hexdigest()
         except Exception as e:
+            if isinstance(e, FigureTooLarge):
+                too_large += 1
             logger.warning("Render failed for candidate %d: %s", idx, e)
             read = FigureRead(
                 kind="unread",
@@ -366,6 +397,11 @@ def read_figures(pdf_path: Path | str, backend: VisionBackend,
                 continue
 
         pending.append((idx, cand, png, sha256, prompt, context_sha))
+
+    _figures_too_large.set(partial_read(
+        "figures_render_size", "figure reading", "figures",
+        read=len(candidates) - too_large, total=len(candidates), limit=MAX_RENDER_PIXELS,
+        note="pages or images too large to render"))
 
     if pending:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, backend.max_concurrency)) as executor:

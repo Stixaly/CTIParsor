@@ -497,7 +497,7 @@ unset ([operations.md](operations.md#monitoring-and-alerts)).
 
 **What this does NOT do:**
 - With the default `AUTH_MODE=off`, no application-level authentication (see `docs/deployment.md` §2).
-- API keys are visible in `docker inspect` for anyone with Docker socket access.
+- API keys are visible in `docker inspect` for anyone with Docker socket access: the LLM keys and every other value of `.env` reach the containers as environment variables. The database password is the exception (`compose.yaml` blanks `CTI_DB_PASSWORD` there; it is read from `.secrets/db_password`).
 - Database is stored in plaintext on the volume.
 
 ## Day-to-day operations

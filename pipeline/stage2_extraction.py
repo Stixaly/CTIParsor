@@ -13,6 +13,7 @@ import ipaddress
 import json
 import re
 import sys
+from array import array
 from bisect import bisect_right
 from collections import Counter
 from collections.abc import Iterator
@@ -404,7 +405,7 @@ _TECH_NAMES = frozenset({
 })
 
 
-def _written_defanged(source: tuple[str, list[int]] | None, start: int, end: int, value: str) -> bool:
+def _written_defanged(source: "tuple[str, array[int]] | None", start: int, end: int, value: str) -> bool:
     """Was refanged[start:end] (`value`) written neutralised in the text, as "asp[.]net"?
     `source` is the text refang read and the offset in it of each refanged character
     (refang_with_offsets); None when the caller has no text, and nothing is defanged."""
@@ -516,7 +517,7 @@ def _load_tlds() -> frozenset[str]:
 _TLDS = _load_tlds()
 
 
-def _known_suffix(domain: str, source: tuple[str, list[int]] | None, start: int, end: int) -> bool:
+def _known_suffix(domain: str, source: "tuple[str, array[int]] | None", start: int, end: int) -> bool:
     """Can `domain` (refanged[start:end], lower case) be a DNS name by its last label (#1374)?
     "agent.pdb" and "net.webclient" have the shape of one.  A name the author wrote
     neutralised ("host[.]corp") is an indicator whatever its suffix."""
@@ -764,11 +765,11 @@ def refang(text: str) -> str:
     return _HALF_BRACKET_DOT.sub(_half_bracket_repl, _DEFANG_PATTERN.sub(_defang_repl, text))
 
 
-def _sub_with_offsets(pattern, repl, text: str, offsets: list[int]) -> tuple[str, list[int]]:
+def _sub_with_offsets(pattern, repl, text: str, offsets: "array[int]") -> "tuple[str, array[int]]":
     """`pattern.sub(repl, text)`, carrying each character's offset in the
     original text; a replacement's characters all point at its match's start."""
     out: list[str] = []
-    out_offsets: list[int] = []
+    out_offsets = array("I")        # four bytes a character: a list of ints takes about nine times that
     pos = 0
     for m in pattern.finditer(text):
         start, end = m.span()
@@ -776,21 +777,21 @@ def _sub_with_offsets(pattern, repl, text: str, offsets: list[int]) -> tuple[str
         out_offsets.extend(offsets[pos:start])
         replacement = repl(m)
         out.append(replacement)
-        out_offsets.extend([offsets[start]] * len(replacement))
+        out_offsets.extend(array("I", (offsets[start],)) * len(replacement))
         pos = end
     out.append(text[pos:])
     out_offsets.extend(offsets[pos:])
     return "".join(out), out_offsets
 
 
-def refang_with_offsets(text: str) -> tuple[str, list[int]]:
+def refang_with_offsets(text: str) -> "tuple[str, array[int]]":
     """`refang(text)`, and for each of its characters the offset in `text` it
     came from.  For a caller that holds spans on the defanged text (an
     evaluation's annotations) and finds a quote in the refanged one, which is
     what the pipeline reads."""
     if not text:
-        return text, []
-    once, offsets = _sub_with_offsets(_DEFANG_PATTERN, _defang_repl, text, list(range(len(text))))
+        return text, array("I")
+    once, offsets = _sub_with_offsets(_DEFANG_PATTERN, _defang_repl, text, array("I", range(len(text))))
     return _sub_with_offsets(_HALF_BRACKET_DOT, _half_bracket_repl, once, offsets)
 
 
@@ -813,7 +814,7 @@ def defangs_an_unknown_suffix(written: str, text: str) -> bool:
     return any(count > before[name] for name, count in after.items())
 
 
-def cite_defanged_names(text: str, source: tuple[str, list[int]], entities: list[RawEntity]) -> None:
+def cite_defanged_names(text: str, source: "tuple[str, array[int]]", entities: list[RawEntity]) -> None:
     """#1392: an entity named like a technology ("asp[.]net") is proved by the
     places that wrote it defanged, not by the prose about the technology.
 
@@ -836,7 +837,7 @@ def cite_defanged_names(text: str, source: tuple[str, list[int]], entities: list
 
 
 def extract_entities(text: str, *, host_artifacts: bool | None = None,
-                     source: tuple[str, list[int]] | None = None) -> list[RawEntity]:
+                     source: "tuple[str, array[int]] | None" = None) -> list[RawEntity]:
     """
     Extrait toutes les entités IoC du texte.
 
@@ -855,7 +856,7 @@ def extract_entities(text: str, *, host_artifacts: bool | None = None,
     _discards.set(refused_by_reason)   # this call's refusals only (#973)
     _ner_read.set(None)                # this call's partial read only (#940)
     refanged, offsets = refang_with_offsets(text)
-    source = (text, offsets) if source is None else (source[0], [source[1][o] for o in offsets])
+    source = (text, offsets) if source is None else (source[0], array("I", map(source[1].__getitem__, offsets)))
 
     entities: list[RawEntity] = []
     entities.extend(_extract_hashes_regex(refanged))
@@ -1555,7 +1556,7 @@ def _extract_hashes_regex(text: str) -> list[RawEntity]:
     return out
 
 
-def _extract_network_iocs(text: str, source: tuple[str, list[int]] | None = None) -> list[RawEntity]:
+def _extract_network_iocs(text: str, source: "tuple[str, array[int]] | None" = None) -> list[RawEntity]:
     """
     Extrait IP, URL, domaines et emails, from text `refang` already ran on.
 
@@ -1999,7 +2000,7 @@ def _starts_mid_name(text: str, start: int, name: str) -> bool:
     return bool(before) and before[-1] != "\n" and before[-1] not in _SEGMENT_START
 
 
-def _extract_bare_filenames(text: str, source: tuple[str, list[int]] | None = None) -> list[RawEntity]:
+def _extract_bare_filenames(text: str, source: "tuple[str, array[int]] | None" = None) -> list[RawEntity]:
     """
     Extract bare filenames (no directory) that carry an executable / script /
     installer extension — e.g. `meshagent64-azure-ops.exe`, `_fanout.sh`,
