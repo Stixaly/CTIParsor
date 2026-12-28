@@ -6580,6 +6580,16 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6691,6 +6701,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../annotation-agreement-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two annotators on three reports: how far apart are they? (2026-12-27)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../annotation-guide/" class="md-nav__link">
         
   
@@ -6698,7 +6736,7 @@
   <span class="md-ellipsis">
     
   
-    Annotation guide — in-house evaluation set (version 2)
+    Annotation guide — in-house evaluation set (version 3)
   
 
     
@@ -7163,6 +7201,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#étude-suivante-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Étude suivante (2026-12-27)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -7215,6 +7264,34 @@
     
   
     Offline L1-L5 Detection Evidence Matrix Prototype (#1726)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doc-structure-section-965/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Document Structure and Section-Aware Chunking Evaluation (#965)
   
 
     
@@ -8803,6 +8880,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../relation-readings-1022/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two readings of every relationship of a run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../relation-review-1364/" class="md-nav__link">
         
   
@@ -8971,6 +9076,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../selective-export-934/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Would another score export more relationships at the same risk?
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../settings-recommendation-1458/" class="md-nav__link">
         
   
@@ -9063,6 +9196,34 @@
     
   
     Stage-3 LLM Truncation Classification and Bounded Recovery (#1148)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../subject-vs-cited-952/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subject vs. Cited Mention Evaluation Harness (#952)
   
 
     
@@ -10068,6 +10229,17 @@
     <span class="md-ellipsis">
       
         Lecture
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#étude-suivante-2026-12-27" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Étude suivante (2026-12-27)
       
     </span>
   </a>
@@ -11097,6 +11269,11 @@
 <li>Au palier d'auto-accept 0,90, la précision mesurée est <strong>0,57 (AnnoCTR dev)</strong>, <strong>0,48 (train)</strong>, <strong>0,65–0,68 (jeu interne)</strong> — jamais 0,90.</li>
 <li>Correction adoptée : plafond par mode de production en code (stage 4 / 4b), mesurée avant/après ci-dessus. <strong>Non corrigé en code</strong> : le score des relations <code>stated</code> et des entités — une table isotonique apprise sur le jeu de mesure serait interdite, et aucune confiance de relation n'existe sur AnnoCTR pour l'apprendre ; la table apprise sur AnnoCTR train+dev est publiée ici comme mesure (ADR-0134) sans être  câblée au runtime. ADR-0094 interdit de promettre un seuil de précision : aucun seuil n'est promis.</li>
 </ul>
+<h2 id="étude-suivante-2026-12-27">Étude suivante (2026-12-27)<a class="headerlink" href="#étude-suivante-2026-12-27" title="Permanent link">&para;</a></h2>
+<p><a href="../selective-export-934/">selective-export-934.md</a> ajuste plusieurs estimateurs sur les relations et les juge sur des
+événements qu'ils n'ont jamais vus. Aucun ne trie mieux que le score livré de façon démontrée. Toutes les relations de son
+run ont aussi été lues dans les rapports : la précision de la tranche 90-100 y est de 0,41 selon l'annotation et de 0,80
+selon les lecteurs, car l'annotation laisse de côté des types entiers de relations.</p>
 
 
 

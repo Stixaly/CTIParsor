@@ -5704,6 +5704,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-934" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27, #934)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -6674,6 +6685,16 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6782,6 +6803,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/annotation-agreement-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two annotators on three reports: how far apart are they? (2026-12-27)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/annotation-guide/" class="md-nav__link">
         
   
@@ -6789,7 +6838,7 @@
   <span class="md-ellipsis">
     
   
-    Annotation guide — in-house evaluation set (version 2)
+    Annotation guide — in-house evaluation set (version 3)
   
 
     
@@ -7182,6 +7231,34 @@
     
   
     Offline L1-L5 Detection Evidence Matrix Prototype (#1726)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/doc-structure-section-965/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Document Structure and Section-Aware Chunking Evaluation (#965)
   
 
     
@@ -8770,6 +8847,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/relation-readings-1022/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two readings of every relationship of a run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/relation-review-1364/" class="md-nav__link">
         
   
@@ -8938,6 +9043,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/selective-export-934/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Would another score export more relationships at the same risk?
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/settings-recommendation-1458/" class="md-nav__link">
         
   
@@ -9030,6 +9163,34 @@
     
   
     Stage-3 LLM Truncation Classification and Bounded Recovery (#1148)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/subject-vs-cited-952/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subject vs. Cited Mention Evaluation Harness (#952)
   
 
     
@@ -10005,6 +10166,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-27-934" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-27, #934)
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10112,6 +10284,18 @@ producer can never ship a score at the auto-accept tier by omission (security re
 <li>Entity scores (gazetteer 0.92, IoC 1.0, NER model scores) are unchanged; the published curves show which
   sources are calibrated (IoC) and which are not (CyNER/spaCy/gazetteer on named entities), which the review
   UI can read as "a score to sort by", never as "a probability".</li>
+</ul>
+<h2 id="amendment-2026-12-27-934">Amendment (2026-12-27, #934)<a class="headerlink" href="#amendment-2026-12-27-934" title="Permanent link">&para;</a></h2>
+<p><a href="../../eval/selective-export-934/">A later study</a> fitted Platt, isotonic and logistic estimators on relationships, and
+applied each one to events it had never seen. On the current code none is shown to sort the relationships better than the
+shipped score, and an aim of 90 % exports next to nothing. The decision stands: no fitted table in the runtime, and no
+precision attached to a score. The study read another run than the ones above, and it adds a caution to two of their
+figures, both measured against an annotation that leaves out whole kinds of relationships:</p>
+<ul>
+<li>The precision of the 90-100 tranche. In that later run the annotation gives 0.41, and two AI models who read the
+  reports give 0.80 (166 of 207).</li>
+<li>The titles of detection rules, none of them right by the annotation. In that later run 28 of 34 are right for a reader.
+  Their cap at 0.89 stays, because the reason for it is the way they are produced, not that measure.</li>
 </ul>
 
 

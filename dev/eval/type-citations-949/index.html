@@ -6580,6 +6580,16 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6691,6 +6701,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../annotation-agreement-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two annotators on three reports: how far apart are they? (2026-12-27)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../annotation-guide/" class="md-nav__link">
         
   
@@ -6698,7 +6736,7 @@
   <span class="md-ellipsis">
     
   
-    Annotation guide — in-house evaluation set (version 2)
+    Annotation guide — in-house evaluation set (version 3)
   
 
     
@@ -7091,6 +7129,34 @@
     
   
     Offline L1-L5 Detection Evidence Matrix Prototype (#1726)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doc-structure-section-965/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Document Structure and Section-Aware Chunking Evaluation (#965)
   
 
     
@@ -8679,6 +8745,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../relation-readings-1022/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two readings of every relationship of a run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../relation-review-1364/" class="md-nav__link">
         
   
@@ -8847,6 +8941,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../selective-export-934/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Would another score export more relationships at the same risk?
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../settings-recommendation-1458/" class="md-nav__link">
         
   
@@ -8939,6 +9061,34 @@
     
   
     Stage-3 LLM Truncation Classification and Bounded Recovery (#1148)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../subject-vs-cited-952/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subject vs. Cited Mention Evaluation Harness (#952)
   
 
     
@@ -9185,6 +9335,17 @@
     <span class="md-ellipsis">
       
         The 53 sentences "not in the text"
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#one-name-four-uses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One name, four uses
       
     </span>
   </a>
@@ -9998,6 +10159,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#one-name-four-uses" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One name, four uses
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10136,6 +10308,61 @@ text", the replay finds again:</p>
 </table>
 <p>Whether these relationships are right was not judged. The second cause stays: a check that accepts a hole in a
 sentence would also accept one that leaves out "not".</p>
+<h2 id="one-name-four-uses">One name, four uses<a class="headerlink" href="#one-name-four-uses" title="Permanent link">&para;</a></h2>
+<p>The same everyday word is used in four ways: as that word, as a legitimate tool, as a malware, and as a vendor cited as a
+reference. There are three words in English and three in French, so 24 short texts written for the test. Each one is asked in
+two separate calls, with the name claimed as a malware, then as a tool.</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">LLM_SEED</span><span class="o">=</span><span class="m">13</span><span class="w"> </span><span class="nv">LLM_TEMPERATURE</span><span class="o">=</span><span class="m">0</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>evaluation.type_context_949<span class="w"> </span>--out<span class="w"> </span>FILE
+</code></pre></div>
+<p>Two runs on 2026-12-28 with <code>qwen4-35b-a3b</code> gave the same 48 answers.</p>
+<table>
+<thead>
+<tr>
+<th>Use of the name</th>
+<th>Expected</th>
+<th style="text-align: right;">Claimed as a malware</th>
+<th style="text-align: right;">Claimed as a tool</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Everyday word</td>
+<td>Held for review</td>
+<td style="text-align: right;">6 of 6</td>
+<td style="text-align: right;">6 of 6</td>
+</tr>
+<tr>
+<td>Legitimate tool</td>
+<td>Tool</td>
+<td style="text-align: right;">6 of 6</td>
+<td style="text-align: right;">6 of 6</td>
+</tr>
+<tr>
+<td>Vendor cited as a reference</td>
+<td>Held for review</td>
+<td style="text-align: right;">6 of 6</td>
+<td style="text-align: right;">6 of 6</td>
+</tr>
+<tr>
+<td>Malware</td>
+<td>Malware</td>
+<td style="text-align: right;">6 of 6</td>
+<td style="text-align: right;">4 of 6</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>No everyday word, vendor or legitimate tool leaves as a malware.</strong></li>
+<li>The two errors are French texts: a malware claimed as a tool stays a tool, although the sentence kept as its proof calls it
+  a backdoor. The code checks that the sentence is in the text and names the entity, not that it supports the type.</li>
+<li>The way of asking counts. In a first version, with both claims in one call and other names, 4 of the 6 claims "tool" on a
+  malware were held and 1 of 6 was corrected. The pass sends several candidates in one call, so a real report is closer to
+  that version.</li>
+<li>The check gives a type, not a part in the incident: a tool that the attackers did not touch still leaves as a tool.</li>
+<li>Some of these words may be the name of a real product that the model knows.</li>
+</ul>
+<p>These texts are far easier than a report, as the tables above show: they do not change the default. No measure was made on
+AnnoCTR dev.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
 <li>One arbiter for the gold, one model, eight reports.</li>

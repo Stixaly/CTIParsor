@@ -6580,6 +6580,16 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6691,6 +6701,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../annotation-agreement-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two annotators on three reports: how far apart are they? (2026-12-27)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../annotation-guide/" class="md-nav__link">
         
   
@@ -6698,7 +6736,7 @@
   <span class="md-ellipsis">
     
   
-    Annotation guide — in-house evaluation set (version 2)
+    Annotation guide — in-house evaluation set (version 3)
   
 
     
@@ -7091,6 +7129,34 @@
     
   
     Offline L1-L5 Detection Evidence Matrix Prototype (#1726)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../doc-structure-section-965/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Document Structure and Section-Aware Chunking Evaluation (#965)
   
 
     
@@ -8369,10 +8435,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#not-settled" class="md-nav__link">
+  <a href="#the-six-relation-cases-marked-negated-ruled-on" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Not settled
+        The six relation cases marked negated, ruled on
       
     </span>
   </a>
@@ -8820,6 +8886,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../relation-readings-1022/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two readings of every relationship of a run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../relation-review-1364/" class="md-nav__link">
         
   
@@ -8988,6 +9082,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../selective-export-934/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Would another score export more relationships at the same risk?
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../settings-recommendation-1458/" class="md-nav__link">
         
   
@@ -9080,6 +9202,34 @@
     
   
     Stage-3 LLM Truncation Classification and Bounded Recovery (#1148)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../subject-vs-cited-952/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subject vs. Cited Mention Evaluation Harness (#952)
   
 
     
@@ -10093,10 +10243,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#not-settled" class="md-nav__link">
+  <a href="#the-six-relation-cases-marked-negated-ruled-on" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Not settled
+        The six relation cases marked negated, ruled on
       
     </span>
   </a>
@@ -10183,6 +10333,7 @@
 <p>Each entry in <code>gold["negatives"]</code> is tagged with:</p>
 <ul>
 <li><code>explicit_denial</code>: when the gold entry explicitly marks a denial (<code>denial=True</code>, <code>polarity == "denied"</code>, <code>kind_detail == "explicit_denial"</code>, or <code>reason</code> mentioning explicit denial / denied).</li>
+<li><code>inconclusive</code>: when <code>kind_detail == "inconclusive"</code>, a person's ruling that the report leaves the link open: it neither states nor denies it.</li>
 <li><code>absent_or_ungrounded</code>: default when the entry does not carry an explicit denial marker (including legacy entries that carry only <code>why</code>; see <code>evaluation/negative_cases.py</code> for the curated context table used in issue #670).</li>
 </ul>
 <h2 id="outcome-states-negatives_v2detailsoutcome">Outcome states (<code>negatives_v2.details[*].outcome</code>)<a class="headerlink" href="#outcome-states-negatives_v2detailsoutcome" title="Permanent link">&para;</a></h2>
@@ -10578,8 +10729,101 @@ Gold: <code>b056074a6a9e1c42</code>. Bundles: <code>72383ccd29304d48</code> (1.1
 </tbody>
 </table>
 <p>Nearly all the violations are techniques, which carry no polarity. On relations, one case out of 12 is violated, in one run.</p>
-<h3 id="not-settled">Not settled<a class="headerlink" href="#not-settled" title="Permanent link">&para;</a></h3>
-<p>Six relation cases and nine technique cases carry <code>why: "negated"</code> in the gold. <code>case_kind</code> reads them as <code>absent_or_ungrounded</code>, because a <code>why</code> is not an explicit marker. Whether each one is a denial written in the report is for the annotator to say (#933). It changes no figure above: <code>case_kind</code> is a label, no verdict depends on it.</p>
+<h3 id="the-six-relation-cases-marked-negated-ruled-on">The six relation cases marked <code>negated</code>, ruled on<a class="headerlink" href="#the-six-relation-cases-marked-negated-ruled-on" title="Permanent link">&para;</a></h3>
+<p>On 2026-12-27 the maintainer read the sentence of each of the six relation cases that carry <code>why: "negated"</code> (#933). A <code>why</code> alone never made them denials; the ruling is now written in <code>kind_detail</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Ruling</th>
+<th>What the sentence does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2.4, 2.5</td>
+<td><code>explicit_denial</code></td>
+<td>Says that two pieces of code share no similarity, while it notes one technique in common</td>
+</tr>
+<tr>
+<td>2.6</td>
+<td><code>inconclusive</code></td>
+<td>Leaves the attribution open</td>
+</tr>
+<tr>
+<td>4.9, 5.1</td>
+<td><code>inconclusive</code></td>
+<td>Finds the evidence insufficient, and leaves the hypothesis open</td>
+</tr>
+<tr>
+<td>4.13</td>
+<td><code>inconclusive</code></td>
+<td>Leaves the attribution open</td>
+</tr>
+</tbody>
+</table>
+<p>So two of the six are denials. The rulings are in the provisional version of the gold, under review for #933, not in the one of the table above.</p>
+<p>The replay was run again with them, on 2026-12-27, on the same three runs and on the two runs of the qualified configuration of 1.0 (<code>qualified-vllm-inhouse-1</code> and <code>-2</code>, whose bundles date from before ADR-0119).
+Provisional gold: <code>0944b72ab768e562</code>. Bundles of the two added runs: <code>7f5b92e398a9b067</code> and <code>2eaf7813bd9a0bcd</code>, computed as above.</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th style="text-align: right;">Violations, v1 → v2</th>
+<th style="text-align: right;">Verdicts that the rulings change</th>
+<th>Case 5.1</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>inhouse-rel-1.1.0-b60d6d07</code></td>
+<td style="text-align: right;">10 → 10</td>
+<td style="text-align: right;">0</td>
+<td><code>affirmed_violation</code></td>
+</tr>
+<tr>
+<td><code>schema955-off-r1</code></td>
+<td style="text-align: right;">12 → 12</td>
+<td style="text-align: right;">0</td>
+<td><code>absent</code></td>
+</tr>
+<tr>
+<td><code>schema955-on-r1</code></td>
+<td style="text-align: right;">9 → 9</td>
+<td style="text-align: right;">0</td>
+<td><code>absent</code></td>
+</tr>
+<tr>
+<td><code>qualified-vllm-inhouse-1</code></td>
+<td style="text-align: right;">13 → 12</td>
+<td style="text-align: right;">0</td>
+<td><code>unknown_status</code></td>
+</tr>
+<tr>
+<td><code>qualified-vllm-inhouse-2</code></td>
+<td style="text-align: right;">13 → 12</td>
+<td style="text-align: right;">0</td>
+<td><code>unknown_status</code></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>The five other cases are <code>absent</code> from the five runs. The two denials are never exported, neither as an affirmation nor as a denial: these runs say nothing about how the pipeline marks a denial.</li>
+<li>The only violation on a relation is on an open hypothesis, which the bundle exports as affirmed and <code>probable</code>. It is not a denial read the wrong way round, and v2 does not take the modality into account.</li>
+<li>The step from 13 to 12 is not an improvement: the relation is still there, but the older bundle carries no polarity, and v2 does not count an unknown status.</li>
+</ul>
+<p>The rulings change no verdict by construction: <code>case_kind</code> is a label. The nine technique cases marked <code>negated</code> have not been ruled on; a technique carries no polarity.</p>
+<p>To replay with another version of the gold, call the function behind the command, which takes its folder:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kn">from</span><span class="w"> </span><span class="nn">evaluation</span><span class="w"> </span><span class="kn">import</span> <span class="n">inhouse</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="kn">from</span><span class="w"> </span><span class="nn">evaluation.__main__</span><span class="w"> </span><span class="kn">import</span> <span class="n">_canonical_fn</span><span class="p">,</span> <span class="n">run_release</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="n">run</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"data/eval/inhouse-runs/&lt;run&gt;"</span><span class="p">)</span>
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="n">canonical</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">_canonical_fn</span><span class="p">(</span><span class="n">run_release</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">((</span><span class="n">run</span> <span class="o">/</span> <span class="s2">"run.json"</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">))))</span>
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="n">report</span> <span class="o">=</span> <span class="n">inhouse</span><span class="o">.</span><span class="n">compare_archived_bundles_v1_v2</span><span class="p">(</span><span class="n">run</span> <span class="o">/</span> <span class="s2">"bundles"</span><span class="p">,</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"&lt;gold folder&gt;"</span><span class="p">),</span> <span class="n">canonical</span><span class="p">)</span>
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="nb">print</span><span class="p">([(</span><span class="n">c</span><span class="p">[</span><span class="s2">"case_kind"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"v2_outcome"</span><span class="p">])</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">report</span><span class="p">[</span><span class="s2">"per_case"</span><span class="p">]])</span>
+</code></pre></div>
 
 
 

@@ -6578,6 +6578,16 @@
       
         
       
+        
+      
+        
+      
+        
+      
+        
+      
+        
+      
     
     
     
@@ -6689,6 +6699,34 @@
   
   
     <li class="md-nav__item">
+      <a href="annotation-agreement-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two annotators on three reports: how far apart are they? (2026-12-27)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="annotation-guide/" class="md-nav__link">
         
   
@@ -6696,7 +6734,7 @@
   <span class="md-ellipsis">
     
   
-    Annotation guide — in-house evaluation set (version 2)
+    Annotation guide — in-house evaluation set (version 3)
   
 
     
@@ -7089,6 +7127,34 @@
     
   
     Offline L1-L5 Detection Evidence Matrix Prototype (#1726)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="doc-structure-section-965/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Document Structure and Section-Aware Chunking Evaluation (#965)
   
 
     
@@ -8677,6 +8743,34 @@
   
   
     <li class="md-nav__item">
+      <a href="relation-readings-1022/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Two readings of every relationship of a run
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="relation-review-1364/" class="md-nav__link">
         
   
@@ -8845,6 +8939,34 @@
   
   
     <li class="md-nav__item">
+      <a href="selective-export-934/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Would another score export more relationships at the same risk?
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="settings-recommendation-1458/" class="md-nav__link">
         
   
@@ -8937,6 +9059,34 @@
     
   
     Stage-3 LLM Truncation Classification and Bounded Recovery (#1148)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="subject-vs-cited-952/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subject vs. Cited Mention Evaluation Harness (#952)
   
 
     
@@ -10482,6 +10632,8 @@ baseline-dev-r2</code>) and <code>compare</code> the two; the interval is the no
 <li><a href="relation-false-positives-2026-11/">relation-false-positives-2026-11.md</a> — where the 2,041 relation false positives of the 1.0 candidate run come from: producing method, inference rule, relationship type, endpoints, gold link, and a 30-sample reading against the text (2026-11-09).</li>
 <li><a href="inhouse-bundle-2026-12-13/">inhouse-bundle-2026-12-13.md</a> — the reference re-measure on gold v2 (run <code>inhouse-ref-20261213-qwen4</code>, base <code>739be178</code>, <code>qwen4-35b-a3b</code>, a non-qualified configuration): aggregates, per report, and the same-gold comparison with the rescored <code>qualified-vllm-inhouse-2</code> (2026-12-13).</li>
 <li><a href="relation-fp-taxonomy-2026-12-13/">relation-fp-taxonomy-2026-12-13.md</a> — taxonomy of that run's 489 relation false positives into one primary cause each, analysis of its 192 false negatives, and the ordered improvement plan (2026-12-13).</li>
+<li><a href="relation-readings-1022/">relation-readings-1022.md</a> — two AI models read the 346 relationships of a run in their reports: 131 of the 222 counted as wrong are right, and the automatic classes do not say why the others are wrong (2026-12-27).</li>
+<li><a href="selective-export-934/">selective-export-934.md</a> — whether another score would export more relationships at the same risk: no estimator is shown to beat the shipped score, and none can promise 90 % (2026-12-27).</li>
 <li><a href="ioc-role-2026-12/">ioc-role-2026-12.md</a> — where the 258 IoC false positives of the qualified in-house run come from, and the before/after measure of the #958 role rules on the Indicator layer (2026-12-06, ADR-0116).</li>
 <li><a href="ioc-promotion-958/">ioc-promotion-958.md</a> — from the observable to the Indicator on three archived runs: expected IoCs with, without an Indicator or missing, benign observables promoted, links and orphans (2026-12-27, no model call).</li>
 <li><a href="annotated-fields-2026-12/">annotated-fields-2026-12.md</a> — the role rules, the command extractor and the property lexicon against provisional annotations of the 8 in-house reports (2026-12-27, no model call): no default changes (#958, #974, #975).</li>
@@ -10493,11 +10645,12 @@ baseline-dev-r2</code>) and <code>compare</code> the two; the interval is the no
 <li><a href="llm-inference-live-2026-12/">llm-inference-live-2026-12.md</a> — one real run of the inference settings comparison on three synthetic texts (2026-12-26): an example of the tool, no setting recommended.</li>
 <li><a href="llm-inference-settings-dev-2026-12/">llm-inference-settings-dev-2026-12.md</a> — passage size, answer ceiling and parallel calls on the 16 AnnoCTR dev reports, extraction alone (2026-12-27); no default changed (#1435)</li>
 <li><a href="encoder-trial-2026-12/">encoder-trial-2026-12.md</a> — ATTACK-BERT and SecureBERT 2.0 against MiniLM as the ATT&amp;CK retrieval encoder, on AnnoCTR train and dev, no LLM (2026-12-22): not adopted, MiniLM stays.</li>
-<li><a href="type-citations-949/">type-citations-949.md</a> — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost; the check stays off</li>
+<li><a href="type-citations-949/">type-citations-949.md</a> — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost, and one name in four uses; the check stays off</li>
 <li><a href="coref-review-951/">coref-review-951.md</a> — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect</li>
 <li><a href="opencti-ranges-claims-2026-12-27/">opencti-ranges-claims-2026-12-27.md</a> — IP ranges, claims and denied links imported into a test OpenCTI and read back</li>
 <li><a href="assertion-status-readback-2026-12/">assertion-status-readback-2026-12.md</a> — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)</li>
 <li><a href="assertion-accuracy-2026-12/">assertion-accuracy-2026-12.md</a> — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source (#954)</li>
+<li><a href="annotation-agreement-2026-12/">annotation-agreement-2026-12.md</a> — two annotations of three in-house reports compared, a provisional <code>human/ai</code> pair: F1 0.933 on IoCs, 0.639 on relationships, and the rulings that came out of it (2026-12-27, #933).</li>
 <li><a href="selection-cut-off-2026-10/">selection-cut-off-2026-10.md</a> — Stage 3f selection answers cut off at <code>LLM_MAX_OUTPUT_TOKENS</code> on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).</li>
 <li><a href="ttp-barrier-bench-2026-12-27/">ttp-barrier-bench-2026-12-27.md</a> — what Stage 3f keeps and refuses, on true and false techniques of the same passages, by kind of error (#960).</li>
 <li><a href="selection-loop-2026-10/">selection-loop-2026-10.md</a> — the Stage 3f selection loop (about one call in 65 on AnnoCTR dev) and three changes measured against it.</li>
