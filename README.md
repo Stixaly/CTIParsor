@@ -796,15 +796,18 @@ git archive --format=tar.gz -o ctiparsor-src.tar.gz HEAD   # the source tree, sa
 # row outside the rule store. Its .env must name the LLM the bundle carries (see
 # the caveats below).
 tar xf dist/cti-parsor-offline-docker-*.tar
-bash scripts/check_offline_bundle_docker.sh offline
+OFFLINE_BUNDLE_DIGEST=<sha256> bash scripts/check_offline_bundle_docker.sh offline
 
 # On the air-gapped host, with ctiparsor-src.tar.gz and the bundle in the
-# same directory. Check the transfer, unpack the source tree, then the bundle:
+# same directory. Check the transfer, unpack the source tree, then the bundle in
+# an empty directory of its own:
 sha256sum -c cti-parsor-offline-docker-*.tar.sha256
 mkdir ctiparsor && tar xzf ctiparsor-src.tar.gz -C ctiparsor
+mkdir bundle && tar xf cti-parsor-offline-docker-*.tar -C bundle
 cd ctiparsor
-tar xf ../cti-parsor-offline-docker-*.tar
-bash setup.sh --offline=offline
+# The sha256 of SHA256SUMS, printed by the packaging script and sent by another
+# channel than the bundle:
+OFFLINE_BUNDLE_DIGEST=<sha256> bash setup.sh --offline=../bundle/offline
 docker compose up -d
 ```
 
@@ -823,7 +826,12 @@ vision-capable one can serve Stage 1f. `--with-proxy` does not create the
 proxy's certificate, key or htpasswd; those stay on the target
 ([docs/docker.md](docs/docker.md)).
 
-`setup.sh --offline` verifies the bundle's checksums and architecture before
+`setup.sh --offline` needs a proof of where the bundle comes from: the digest
+above, a signature (`OFFLINE_SIGNING_KEY` when packaging,
+`OFFLINE_ALLOWED_SIGNERS=<file>` on the target), or an explicit
+`OFFLINE_ALLOW_UNVERIFIED=1`
+([docs/deployment.md](docs/deployment.md#7-air-gapped-hosts)).
+It verifies that, then the bundle's checksums and architecture before
 touching anything, `docker load`s the images, restores the volumes and
 database, and leaves `docker compose up -d` as the only remaining step — no
 `bootstrap` run needed, the data is already there. A missing `cti-cache.tar.gz`,
@@ -869,7 +877,7 @@ Caveats:
 `setup.sh --offline` refuses to restore over an install whose database holds a
 row outside the rule store (a report, a review decision, an override, a cache),
 because `pg_restore --clean` would drop and recreate every table. The refusal
-names the tables. `OFFLINE_FORCE_RESTORE=1 bash setup.sh --offline=offline`
+names the tables. `OFFLINE_FORCE_RESTORE=1 bash setup.sh --offline=../bundle/offline`
 restores over them and erases those rows. The report files in the `cti-state`
 volume are not touched. New images, models or code need a new full bundle, which the same guard
 covers. Back up first ([docs/docker.md](docs/docker.md#data-and-backups)) and
@@ -883,7 +891,8 @@ clones as they are, without the network sync). On the air-gapped host, in a
 checkout at the same revision with the app image built from it:
 
 ```bash
-tar xf cti-parsor-offline-corpora-*.tar && bash scripts/update_offline_corpora.sh offline-corpora
+mkdir ../bundle-corpora && tar xf cti-parsor-offline-corpora-*.tar -C ../bundle-corpora \
+  && OFFLINE_BUNDLE_DIGEST=<sha256> bash scripts/update_offline_corpora.sh ../bundle-corpora/offline-corpora
 ```
 
 This replaces `corpora/` in the `cti-cache` volume and rebuilds the rule store

@@ -386,6 +386,13 @@ chmod 640 docker/nginx/certs/cti.key && sudo chown 0:101 docker/nginx/certs/cti.
 docker compose --profile proxy up -d       # https://<host>:8443
 ```
 
+Use a long generated password, for example the output of `openssl rand -base64
+24`, and keep it in a password manager. nginx limits each client address to 10
+requests a second (bursts of 1000, then `429`; clients behind one NAT, or behind
+Docker Desktop or rootless Docker, share one address), which slows guessing down but
+does not stop it: a short or reused password can still be found, from one
+address over time or from many at once.
+
 Without `htpasswd`, `printf 'alice:%s\n' "$(openssl passwd -6)"` writes a
 salted SHA-512-crypt entry, which nginx also reads. Do not use
 `openssl passwd -apr1`: APR1 is built on MD5. An existing `$apr1$` line still
@@ -621,16 +628,47 @@ wheel/deb bundle):
    directory, check the transfer with `sha256sum -c
    cti-parsor-offline-docker-*.tar.sha256`, then
    `mkdir ctiparsor && tar xzf ctiparsor-src.tar.gz -C ctiparsor`,
-   `cd ctiparsor`, `tar xf ../cti-parsor-offline-docker-*.tar`, then
-   `bash setup.sh --offline=offline`. Checksums and the image architecture are
-   verified before anything is loaded; `docker compose up -d` is the only step
+   `mkdir bundle && tar xf cti-parsor-offline-docker-*.tar -C bundle`,
+   `cd ctiparsor`, then
+   `OFFLINE_BUNDLE_DIGEST=<sha256> bash setup.sh --offline=../bundle/offline` (see
+   *Where the bundle comes from*, below). The bundle's origin, its checksums and
+   the image architecture are verified before anything is loaded;
+   `docker compose up -d` is the only step
    left afterward — no `bootstrap` run needed, the data is already restored.
    The archives `cti-cache.tar.gz` and, when the bundle has a model,
    `ollama-models.tar.gz` are required: a missing one stops the install. The
    restore also stops on a database that holds a row outside the rule store (see
    below).
    The source tree must be at the bundle's revision (`BUNDLE_GIT_REV` in
-   `offline/bundle.env`); nothing checks it.
+   `bundle/offline/bundle.env`); nothing checks it.
+
+**Where the bundle comes from.** `SHA256SUMS` and the `.tar.sha256` travel with
+the files they cover: whoever can change the bundle can rewrite them, so they
+only catch accidental damage. `setup.sh --offline`,
+`check_offline_bundle_docker.sh` and `update_offline_corpora.sh` therefore load
+nothing until one of these holds:
+
+- **A signature.** Package with `OFFLINE_SIGNING_KEY=<SSH private key>` (for
+  example one made by `ssh-keygen -t ed25519`): it writes `SHA256SUMS.sig`. On
+  the target, `OFFLINE_ALLOWED_SIGNERS=<file>` names an
+  [allowed_signers file](https://man.openbsd.org/ssh-keygen#ALLOWED_SIGNERS),
+  one line per trusted signer: `alice@example.org ssh-ed25519 AAAA...`. Carry
+  that file to the target once, apart from the bundles.
+- **A digest.** The packaging script prints the sha256 of `SHA256SUMS`. Send it
+  by another channel than the bundle (phone, a signed message) and pass it as
+  `OFFLINE_BUNDLE_DIGEST=<sha256>`.
+- **Neither.** `OFFLINE_ALLOW_UNVERIFIED=1` installs the bundle anyway, with a
+  warning: you are trusting every hand and medium it went through, with code
+  that runs on this host.
+
+Where `ssh-keygen` is installed, a signature that does not match `SHA256SUMS`
+is refused in every case. A file in the bundle that `SHA256SUMS` does not list is
+always refused. Unpack the tarball in an empty directory outside the source tree,
+as above: it is unpacked before it can be checked. Keep that directory on a local
+disk that only you can write to until the install ends. For a bundle packaged
+before this check, run `sha256sum offline/SHA256SUMS` on the machine that built it.
+The source archive is not covered by these checks: compare its sha256 by the
+same other channel, or take it from the release you trust.
 
 On a host with the classic image store (overlay2 without the containerd
 snapshotter), `setup.sh --offline` writes a `compose.override.yaml` next to
@@ -668,7 +706,8 @@ in.
 Corpora can be refreshed without losing reports:
 `scripts/package_offline_corpora.sh` on the connected machine, then
 `scripts/update_offline_corpora.sh` on the target
-(the commands are in the README's offline section). It replaces `corpora/` in
+(the commands are in the README's offline section; the bundle's origin is proven
+the same way as above). It replaces `corpora/` in
 the `cti-cache` volume and rebuilds the rule store from the clones, reading them
 from disk. The models and the job store are not touched. Run it while no report
 is running, because the rebuild commits one statement at a time.

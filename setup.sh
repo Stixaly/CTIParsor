@@ -19,6 +19,9 @@
 #   bash setup.sh --https            # configure built-in Nginx TLS proxy (Option C)
 #   bash setup.sh --offline=DIR      # air-gapped install from a bundle built
 #                                     # by scripts/package_offline_docker.sh
+#                                     # The bundle's origin must be proven: OFFLINE_ALLOWED_SIGNERS,
+#                                     # OFFLINE_BUNDLE_DIGEST or OFFLINE_ALLOW_UNVERIFIED=1
+#                                     # (docs/deployment.md, Air-gapped hosts)
 #                                     # (ADR-0054, supersedes ADR-0040)
 #                                     # OFFLINE_FORCE_RESTORE=1 restores over the reports
 #                                     # already in the database, which it erases
