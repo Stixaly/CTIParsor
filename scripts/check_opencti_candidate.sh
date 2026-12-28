@@ -191,6 +191,8 @@ cat >"$TMP/opencti-ports.yaml" <<EOF
 services:
   opencti:
     ports: !override ["127.0.0.1:${OPENCTI_PORT}:8080"]
+  medallion:                 # not used here, and its fixed port may be taken by another test stack
+    ports: !reset []
 EOF
 OPENCTI_EXTRA=(-f "$TMP/opencti-ports.yaml")
 if [ -n "$OPENCTI_IMAGE" ]; then
