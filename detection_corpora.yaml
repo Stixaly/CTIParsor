@@ -163,6 +163,8 @@ corpora:
   # `tarball:` source (ADR-0015 §5) downloads it, checks it against the published
   # .md5 sidecar, extracts it into `path` and records URL + content hash in
   # <path>/.sync.json. Enabled by default since 2026-09-09.
+  # An entry may add `sha256:` (64 hex): the download must then match it. ET Open
+  # changes daily, so none is set here.
   # 51,799 active rules (+19,479 shipped commented-out, which the adapter skips;
   # all 3,329 `ET DELETED` deprecated rules live in that commented block).
 

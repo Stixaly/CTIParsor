@@ -26,6 +26,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, Optional, TextIO
 
 from pipeline.env_flags import env_int
+from pipeline.redact import redact
 from pipeline.regex_safety import compile_pattern
 
 # ---------------------------------------------------------------------------
@@ -299,4 +300,4 @@ def error_text(exc: BaseException) -> str:
 
     if hasattr(exc, "sqlstate") and not (exc.sqlstate is None and isinstance(exc, psycopg.OperationalError)):
         return f"{type(exc).__name__} (SQLSTATE {exc.sqlstate})"
-    return f"{type(exc).__name__}: {one_line(exc)}"
+    return f"{type(exc).__name__}: {one_line(redact(str(exc)))}"

@@ -939,6 +939,12 @@
         "cti-admins=admin,cti-analysts=analyst,cti-readers=reader"
       ]
     },
+    "env OIDC_ROLE_MAX_AGE_HOURS": {
+      "set": false,
+      "values": [
+        "24"
+      ]
+    },
     "env OIDC_USERNAME_CLAIM": {
       "set": false,
       "values": [
@@ -1041,6 +1047,12 @@
         "240"
       ]
     },
+    "env REBUILD_MAX_CONCURRENT": {
+      "set": false,
+      "values": [
+        "1"
+      ]
+    },
     "env REVIEW_CONTROL_SAMPLE_RATE": {
       "set": false,
       "values": [
@@ -1129,6 +1141,12 @@
       "set": false,
       "values": [
         ""
+      ]
+    },
+    "env TAXII_ALLOW_INSECURE_TLS": {
+      "set": false,
+      "values": [
+        "0"
       ]
     },
     "env TAXII_API_ROOT": {

@@ -28,6 +28,8 @@ def sign_webhook_payload(
         raise ValueError("timestamp must be an integer epoch value")
     if not event_id or not event_id.strip():
         raise ValueError("event_id must be a non-empty string")
+    if "." in event_id:                     # "." separates the parts of the signed text
+        raise ValueError("event_id must not hold a '.'")
     if not isinstance(signing_bytes, (bytes, bytearray)) or not signing_bytes:
         raise ValueError("signing_bytes must be non-empty bytes")
 
@@ -64,6 +66,8 @@ def verify_webhook_signature(
 
     if not signature or not signature.startswith("v1="):
         return (False, "invalid_signature_format")
+    if "." in event_id:
+        return (False, "invalid_event_id")
 
     expected = sign_webhook_payload(
         body_bytes,

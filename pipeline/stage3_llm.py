@@ -9,6 +9,7 @@ prompt (_sanitize_text_for_prompt()), and a failed call is retried with tenacity
 The document-level relationship pass and the provider clients live here too.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -65,6 +66,7 @@ from pipeline.llm_parse import (
 from pipeline.llm_providers import DEFAULT_ANTHROPIC_MODEL as _DEFAULT_ANTHROPIC_MODEL
 from pipeline.llm_providers import PROVIDER_MODEL_ENV as _PROVIDER_MODEL_ENV
 from pipeline.partial_reads import PartialRead, partial_read
+from pipeline.redact import describe_error, safe_url
 from pipeline.stage3f_ttp_select import TtpReview
 from pipeline.stix_rel_spec import (
     all_relationship_verbs,
@@ -523,14 +525,14 @@ def _get_provider_diagnostics():
         else:
             _ollama_base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/")
             _OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
-            logger.info(f"LLM_PROVIDER=ollama — endpoint: {_ollama_base} — model: {_OLLAMA_MODEL}")
+            logger.info(f"LLM_PROVIDER=ollama — endpoint: {safe_url(_ollama_base)} — model: {_OLLAMA_MODEL}")
     elif _PROVIDER == "lmstudio":
         if not _OPENAI_SDK_AVAILABLE:
             logger.warning("LLM_PROVIDER=lmstudio requires the 'openai' package: pip install openai")
         else:
             _lmstudio_base = os.environ.get("LMSTUDIO_BASE_URL", "http://localhost:1234").rstrip("/")
             _LMSTUDIO_MODEL = os.environ.get("LMSTUDIO_MODEL", "lmstudio-model")
-            logger.info(f"LLM_PROVIDER=lmstudio — endpoint: {_lmstudio_base} — model: {_LMSTUDIO_MODEL}")
+            logger.info(f"LLM_PROVIDER=lmstudio — endpoint: {safe_url(_lmstudio_base)} — model: {_LMSTUDIO_MODEL}")
     elif _PROVIDER == "vllm":
         if not _OPENAI_SDK_AVAILABLE:
             logger.warning("LLM_PROVIDER=vllm requires the 'openai' package: pip install openai")
@@ -538,7 +540,7 @@ def _get_provider_diagnostics():
             _vllm_base = os.environ.get("VLLM_BASE_URL", "http://localhost:8000").rstrip("/")
             _VLLM_MODEL = os.environ.get("VLLM_MODEL", "vllm-model")
             _thinking = vllm_extra_body()["chat_template_kwargs"]["enable_thinking"]
-            logger.info(f"LLM_PROVIDER=vllm — endpoint: {_vllm_base} — model: {_VLLM_MODEL} "
+            logger.info(f"LLM_PROVIDER=vllm — endpoint: {safe_url(_vllm_base)} — model: {_VLLM_MODEL} "
                         f"— thinking: {'on' if _thinking else 'off'}")
     else:
         logger.warning(
@@ -1362,7 +1364,7 @@ def _call_anthropic_impl(system: str, user: str, max_tokens: int | None = None) 
         logger.error("Cannot reach Anthropic API — check network")
         raise
     except Exception as e:
-        logger.error(f"Anthropic ({time.monotonic()-t0:.1f}s): {e}")
+        logger.error(f"Anthropic ({time.monotonic()-t0:.1f}s): {describe_error(e)}")
         raise
 
 
@@ -1387,12 +1389,12 @@ def _call_anthropic(system: str, user: str, max_tokens: int | None = None) -> st
         _record_call(str(e))
         return ""
     except RetryError as e:
-        logger.error(f"Anthropic failed after {_MAX_RETRIES} retries: {e}")
-        _record_call(f"Anthropic failed after {_MAX_RETRIES} retries: {e}")
+        logger.error(f"Anthropic failed after {_MAX_RETRIES} retries: {describe_error(e)}")
+        _record_call(f"Anthropic failed after {_MAX_RETRIES} retries: {describe_error(e)}")
         return ""
     except Exception as e:
-        logger.error(f"Anthropic call failed: {e}")
-        _record_call(f"Anthropic: {e}")
+        logger.error(f"Anthropic call failed: {describe_error(e)}")
+        _record_call(f"Anthropic: {describe_error(e)}")
         return ""
 
 
@@ -1474,7 +1476,7 @@ def _call_openai_compatible_impl(client_param, model: str, system: str, user: st
         if "timeout" in str(e).lower() or "timed out" in str(e).lower():
             logger.error(f"{label} timed out after {_LLM_TIMEOUT}s — raise LLM_TIMEOUT in .env if your model is slow")
         else:
-            logger.error(f"{label} ({elapsed:.1f}s): {e}")
+            logger.error(f"{label} ({elapsed:.1f}s): {describe_error(e)}")
         raise
 
 
@@ -1492,12 +1494,12 @@ def _call_openai_compatible(client_param, model: str, system: str, user: str, la
         _record_call(str(e))
         return ""
     except RetryError as e:
-        logger.error(f"{label} failed after {_MAX_RETRIES} retries: {e}")
-        _record_call(f"{label} failed after {_MAX_RETRIES} retries: {e}")
+        logger.error(f"{label} failed after {_MAX_RETRIES} retries: {describe_error(e)}")
+        _record_call(f"{label} failed after {_MAX_RETRIES} retries: {describe_error(e)}")
         return ""
     except Exception as e:
-        logger.error(f"{label} call failed: {e}")
-        _record_call(f"{label}: {e}")
+        logger.error(f"{label} call failed: {describe_error(e)}")
+        _record_call(f"{label}: {describe_error(e)}")
         return ""
 
 
@@ -2409,7 +2411,8 @@ def _parse_llm_response(raw_text: str) -> LLMEnrichmentResult | None:
             logger.warning("LLM response was truncated — salvaged partial results from complete array items")
 
     if parsed_json is None:
-        logger.warning(f"LLM returned no valid JSON (raw preview: {raw_text[:120]!r})")
+        digest = hashlib.sha256(raw_text.encode("utf-8", "replace")).hexdigest()[:12]
+        logger.warning(f"LLM returned no valid JSON ({len(raw_text)} characters, sha256 {digest})")
         return None
 
     # Normalise field names/types before Pydantic validation.

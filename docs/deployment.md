@@ -126,7 +126,8 @@ not answer, each process counts in its own memory.
 An admin can do the same from the web interface, on the Access page (sidebar): create a
 local user, change a role, disable or enable an account, set a password, and create or
 revoke any token. Every user has a "My tokens" page for their own tokens. A token is shown
-once, when it is created. Disabling a user ends their sessions and revokes no token; a
+once, when it is created. A new password or a change of role ends the user's sessions and
+revokes their tokens. Disabling a user ends their sessions and revokes no token; a
 disabled user's tokens are refused until the account is enabled again. An admin cannot
 disable or demote their own account, and the last enabled admin cannot be disabled or
 demoted. The command line stays available and uses the same functions; it is the way to

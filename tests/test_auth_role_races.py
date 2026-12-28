@@ -147,7 +147,7 @@ def test_a_rename_after_a_demotion_and_disable_keeps_both(pausing, make_user):
     assert store.check_credentials("target", AUTH_TEST_PASSWORD) is None
     assert store.find_token_user(token) is None                 # a disabled account's token is refused
     store.update_user(target.id, disabled=False)                # an explicit re-enable works again ...
-    assert store.find_token_user(token) is not None             # ... and its token with it
+    assert store.find_token_user(token) is None                 # ... its token was revoked by the demotion
 
 
 # ── The other order: the rename read its snapshot first, the demotion commits, then the rename ─────

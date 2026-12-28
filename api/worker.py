@@ -50,6 +50,7 @@ from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, 
 from pipeline.decisions import BASELINE_STIX
 from pipeline.env_flags import env_int
 from pipeline.orchestrator import (
+    STAGE_LABELS,
     Document,
     FileCheckpoint,
     Hooks,
@@ -60,6 +61,7 @@ from pipeline.orchestrator import (
     lookup_cves,
     run_document,
 )
+from pipeline.redact import describe_error, redact
 from pipeline.stage3_llm import text_choice
 from pipeline.vlm import vision_choice
 
@@ -168,6 +170,28 @@ class BundleInvalidError(RuntimeError):
         self.errors = _stored_validation_errors(errors)
         super().__init__("the rebuilt bundle failed STIX schema validation"
                          + (f": {self.errors[0]}" if self.errors else ""))
+
+
+class _NoBundle(RuntimeError):
+    """A run that ended without a bundle; its message is ours."""
+
+
+def _done_error(exc: BaseException) -> str:
+    """What the `done` event of a failed run says.  The event is served: an exception's text can
+    quote the report, so it stays in the log, and only messages written here or about a
+    setting are given."""
+    from pipeline.egress import TlpRefused
+    from pipeline.orchestrator import StageRequired
+
+    if isinstance(exc, (_NoBundle, TlpRefused)):
+        return redact(str(exc))
+    if isinstance(exc, StageRequired):
+        outcome = exc.outcome
+        return (f"stage {outcome.stage} ({STAGE_LABELS.get(outcome.stage, '?')}) was required but "
+                f"{outcome.status}; the job page's stage report says why")
+    status = getattr(exc, "status_code", None)
+    code = f" (HTTP {status})" if isinstance(status, int) else ""
+    return f"{type(exc).__name__}{code}: the run failed; the server log has the details"
 
 
 class JobCancelled(RuntimeError):
@@ -448,7 +472,7 @@ def _stored_resolved_away(job_id: str, stored: str | None) -> list[RawEntity]:
             raise ValueError("not a list")
     except ValueError as exc:
         logger.warning("[finalize] job %s: the stored type-conflict losers cannot be read (%s); "
-                       "the ledger lacks them", job_id, str(exc).splitlines()[0])
+                       "the ledger lacks them", job_id, redact(str(exc).splitlines()[0]))
         return []
     out: list[RawEntity] = []
     for row in rows:
@@ -1352,7 +1376,7 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
             raise
         _record_stage_report(job_id, result.stage_report(), _owner_worker_id)
         if result.bundle is None:
-            raise RuntimeError("the run produced no bundle (Stage 4 did not run)")
+            raise _NoBundle("the run produced no bundle (Stage 4 did not run)")
 
         baseline_build = result.baseline_build
         bundle_json = baseline_stix.serialize_bundle(
@@ -1388,16 +1412,17 @@ def _run_pipeline(job_id: str, file_path: str, original_filename: str,
     except BaselineError as exc:
         # The baseline cannot be used (ADR-0090): the analyst's bundle is at fault, not the
         # code, so the reason is the message and there is no traceback to read.
-        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": str(exc)})
-        logger.warning(f"[Worker] job {job_id}: the baseline cannot be used: {one_line(exc)}")
+        reason = redact(str(exc))
+        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": reason})
+        logger.warning(f"[Worker] job {job_id}: the baseline cannot be used: {one_line(reason)}")
     except TimeoutError as exc:
-        error_msg = str(exc)
+        error_msg = redact(str(exc))
         _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": error_msg})
         logger.error(f"[Worker TIMEOUT] job {job_id}: {error_msg}")
     except Exception as exc:
         import traceback
-        error_msg = traceback.format_exc()
-        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": str(exc)})
+        error_msg = "\n".join(redact(line) for line in traceback.format_exc().splitlines())
+        _finalize_job(job_id, "failed", _owner_worker_id, done={"status": "failed", "error": _done_error(exc)})
         logger.error(f"[Worker ERROR] job {job_id}: {error_msg}")
     finally:
         if export_mark is not None:
@@ -1929,7 +1954,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                         row["mentions_json"] if "mentions_json" in row.keys() else None),
                 ))
             except ValueError as exc:     # a stored row the model no longer accepts
-                unreadable.append(f"{etype_str} {value!r}: {exc}".splitlines()[0])
+                unreadable.append(redact(f"{etype_str} {value!r}: {exc}".splitlines()[0]))
 
         # EntityType.INTRUSION_SET is already in _RAW_ENTITY_TYPES and handled
         # by _entity_to_sdo.  Type strings outside that set are not bundle objects.
@@ -1949,7 +1974,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
             # remediations live only in this JSON: the bundle goes without them.
             logger.error("[finalize] job %s: the stored LLM result cannot be read (%s); "
                          "the bundle has no techniques, campaign or targets from it",
-                         job_id, str(exc).splitlines()[0])
+                         job_id, redact(str(exc).splitlines()[0]))
     # ADR-0052: the deny rows apply to these JSON-only fields too (targeted
     # countries and sectors, the campaign), as on the CLI's Stage 4.
     from pipeline.overrides import without_denied_listed
@@ -2268,7 +2293,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         # for a row built before this record existed.
         logger.warning(f"[finalize] job {job_id}: build record not built: {error_text(exc)}")
         record = {"kind": kind, "built_at": utc_stamp(), "export_mode": mode,
-                  "error": f"{type(exc).__name__}: {exc}"}
+                  "error": describe_error(exc)}
     build = json.dumps(record)
 
     if not publish:
@@ -2333,7 +2358,7 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         try:
             mark.unlink(missing_ok=True)
         except OSError as exc:         # published all the same; the next sweep settles it
-            logger.warning(f"[finalize] job {job_id}: export mark not removed: {one_line(exc)}")
+            logger.warning(f"[finalize] job {job_id}: export mark not removed: {one_line(redact(str(exc)))}")
 
     if not published:
         # Why nothing was published, read now: the job is gone (None: nothing is stored, the

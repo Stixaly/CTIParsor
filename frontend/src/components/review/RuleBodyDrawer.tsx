@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { X, ExternalLink } from 'lucide-react'
 import { lookupRules } from '../../api/client'
 import { type ProposalMatch } from '../../types'
-import { buildRanges, OBS_TYPE, typeSoft, typeInk, type Range } from './tokens'
+import { buildRanges, isWebUrl, OBS_TYPE, typeSoft, typeInk, type Range } from './tokens'
 
 /** Rule bodies are not all small: the mthcht corpus averages ~176 KB per rule,
  *  and one measured 825,817 characters. Rendering that in a single <pre> on
@@ -203,7 +203,7 @@ export default function RuleBodyDrawer({
             </div>
           )}
 
-          {rule && rule.source_ref.startsWith('http') && (
+          {rule && isWebUrl(rule.source_ref) && (
             <a
               href={rule.source_ref}
               target="_blank"
