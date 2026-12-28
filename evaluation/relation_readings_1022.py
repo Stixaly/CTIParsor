@@ -21,8 +21,8 @@ from pathlib import Path
 from typing import Any
 
 #: Reports of the same event, by a prefix of their name.  Any other report is a family of its own.
-FAMILIES = {"greyvibe-": "greyvibe", "certfr-2026-cti-009": "poland-december-2025",
-            "cert-polska-": "poland-december-2025", "danfoss-": "poland-december-2025",
+FAMILIES = {"greyvibe-": "greyvibe", "certfr-2026-cti-009": "france-october-2026",
+            "danfoss-": "france-october-2026",
             "cert-ua": "ukraine-april-2022", "industroyer2-": "ukraine-april-2022"}
 VERDICTS = ("right", "wrong", "undecidable")
 RESAMPLES = 2000

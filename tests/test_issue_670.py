@@ -530,3 +530,11 @@ def test_the_replay_counts_what_a_model_answers_with_the_option_off_then_on(mini
     saved = json.loads((tmp_path / "negative-replay.json").read_text(encoding="utf-8"))
     assert all(set(c) == {verifier_bench.ERREUR} for p in saved["passes"] for c in p["counts"].values())
     assert "| 1 | off | negative," in capsys.readouterr().out
+    assert set(saved["llm"]) == {"provider", "model", "temperature"}
+
+    for wrong in (["--draws", "2"], ["--llm", "auto", "--simulate"], ["--llm", "auto", "--draws", "0"]):
+        with pytest.raises(SystemExit):
+            nc.main(["--gold-root", str(mini_gold), *wrong])
+    monkeypatch.setenv("STIX_VERIFY_MIN_RELS", "5")
+    with pytest.raises(SystemExit, match="STIX_VERIFY_MIN_RELS"):
+        nc.main(["--gold-root", str(mini_gold), "--llm", "auto"])

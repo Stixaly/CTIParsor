@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -620,11 +621,21 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     gold_root = args.gold_root or inhouse.ROOT
+    if args.llm == "off" and args.draws != 1:
+        ap.error("--draws demande --llm auto")
     if args.llm == "auto":
+        from pipeline.stage3d_verify import min_rels
+        if args.simulate or args.run:
+            ap.error("--llm auto ne se combine ni avec --simulate ni avec --run")
         if args.draws < 1:
-            raise SystemExit("--draws doit valoir au moins 1")
+            ap.error("--draws doit valoir au moins 1")
+        if min_rels() > 1:
+            raise SystemExit("STIX_VERIFY_MIN_RELS dépasse 1 : 3d garderait des relations sans les juger")
         from evaluation.verifier_bench import modele_document
         result = replay(inhouse.load(gold_root), modele_document(), draws=args.draws)
+        provider = os.environ.get("LLM_PROVIDER", "")
+        result["llm"] = {"provider": provider, "model": os.environ.get(f"{provider.upper()}_MODEL"),
+                         "temperature": os.environ.get("LLM_TEMPERATURE")}
         if args.out is not None:
             args.out.mkdir(parents=True, exist_ok=True)
             (args.out / "negative-replay.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
