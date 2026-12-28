@@ -32,14 +32,16 @@ together (`FAMILIES` in `evaluation/relation_readings_1022.py`).
 
 **What version 3 changed.** Four rules of the [guide](annotation-guide.md) and the industrial techniques, accepted by the
 maintainer: the group is the source of `uses`; `drops` when the loader drops or runs the payload, else `related-to`;
-`indicates` for a hash and for a file name; one technique for each behaviour described, at the most precise level.
+`indicates` for a hash and for a file name; one technique for each behaviour described, at the most precise level. Two
+more rules: `past` means over before the activity described, and a technique that the same report shows in use gets no
+negative case. That is why the 8 files have 34 negatives and no longer 36.
 
 **Provenance.** The new files were annotated by a Claude model that read each report whole and saw no output of the
 pipeline. The maintainer ruled on 16 points. The changes of version 3 were proposed by an AI and settled by an AI under the
 rules above. **The other items were not read one by one by a person.** The second annotation of three reports is made by an
 AI too ([annotation-agreement-2026-12.md](annotation-agreement-2026-12.md)).
 
-**A score on version 3 does not compare with a score on version 2**: the same run changes score when the gold changes.
+**A score on version 3 does not compare with a score on the set of 2026-11-07**: the same run changes score when the gold changes.
 `inhouse-compare --allow-gold-change` says how much of each. The set of 2026-11-07 is kept in
 `data/eval/inhouse-2026-11-07/`, for the measures that used it.
 
@@ -175,7 +177,7 @@ Three reports in double annotation (the shortest three), as the guide asks;
 
 - **French reports: two, short, from one publisher.** They show whether French is read, not how well in general.
 - **A dedicated negative case: none since 2026-11-07.** The Caturegli paper
-  (a text full of example domains that are not IoCs) was removed. The 36
+  (a text full of example domains that are not IoCs) was removed. The 39
   `negatives` that remain sit inside the other reports.
 - **A real scan: none.** `certfr-2026-cti-009-scan` is clean, made from the PDF: a page printed, handled and scanned is
   harder to read.
