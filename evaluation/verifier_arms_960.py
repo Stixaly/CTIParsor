@@ -9,8 +9,9 @@ the last run.  With `--readings` the candidates are
 the relationships of a run that readers judged (`evaluation/relation_readings_1022.py`), instead of the made-up ones:
 their share of wrong ones is a real one.  `table` compares, from the JSON of a run, no check, each check alone, and the
 checks one after the other.  A candidate that one check could not judge (no answer, or an unreadable one) leaves every
-arm, so all the arms are read on the same candidates.  The intervals draw the events again, not the relationships:
-two reports of one event are drawn together.
+arm, so all the arms are read on the same candidates.  So does a relationship that names an end by its STIX identifier:
+Stage 4 links a detection rule that way, after these checks, and no text holds an identifier.
+The intervals draw the events again, not the relationships: two reports of one event are drawn together.
 
 A relationship that 3d keeps but marks denied or hypothetical is `marked`: the check saw that the text does not affirm
 it, so it is not kept here.
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import json
 import random
+import re
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -41,6 +43,7 @@ REFERENCE = "3b"
 RESAMPLES = 2000
 SEED = 960
 Row = dict[str, Any]
+_STIX_ID = re.compile(r"[a-z][a-z0-9-]*--[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 
 
 def decision(verdicts: dict[str, str], checks: Sequence[str]) -> str:
@@ -96,12 +99,14 @@ def compare(report: dict[str, Any]) -> dict[str, Any]:
         raise SystemExit(f"this report is in the format {report.get('format')!r}, not {vb.FORMAT!r}")
     measured = [b for b in vb.BARRIERES if report["barrieres"][b]["state"] == vb.MESUREE]
     arms = {name: checks for name, checks in ARMS.items() if set(checks) <= set(measured)}
+    named = [i for i in report["items"] if not any(_STIX_ID.fullmatch(i[end]) for end in ("source", "target"))]
     judged = [{**i, "arms": {a: decision(i["verdicts"], c) for a, c in arms.items()}}
-              for i in report["items"] if all(i["verdicts"][b] != vb.ERREUR for b in measured)]
+              for i in named if all(i["verdicts"][b] != vb.ERREUR for b in measured)]
     if not judged:
         raise SystemExit("no candidate was judged by every check")
     out: dict[str, Any] = {
-        "run": report["run"], "candidates": len(report["items"]), "in_error": len(report["items"]) - len(judged),
+        "run": report["run"], "candidates": len(report["items"]), "in_error": len(named) - len(judged),
+        "by_identifier": len(report["items"]) - len(named),
         "judged": len(judged), "right": sum(r["vrai"] for r in judged),
         "events": len({family_of(r["doc_id"]) for r in judged}), "reference": REFERENCE,
         "cost": {b: {k: report["barrieres"][b][k] for k in ("appels", "secondes", "erreurs")} for b in measured},
@@ -136,7 +141,8 @@ def _show(value: float | None, ci: list[float] | None = None) -> str:
 def markdown(result: dict[str, Any]) -> str:
     """The two tables: the arms, then the share kept by kind of candidate."""
     lines = [f"{result['judged']} candidates judged by every check, {result['right']} of them right, "
-             f"{result['events']} events. {result['in_error']} left out: a check gave no readable answer.", "",
+             f"{result['events']} events. {result['in_error']} left out: a check gave no readable answer. "
+             f"{result['by_identifier']} left out: an end is a STIX identifier.", "",
              f"| Checks | Precision | Recall | F1 | To review | Marked | Precision against {REFERENCE} "
              f"| Recall against {REFERENCE} | F1 against {REFERENCE} |", "|---|--:|--:|--:|--:|--:|---|---|---|"]
     for arm, a in result["arms"].items():

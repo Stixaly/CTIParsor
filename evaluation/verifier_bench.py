@@ -293,10 +293,12 @@ _PANNES_3D = {"verification call failed", "verification answer unparseable",
               "verification answer silent on this claim", "verification gave no true/false verdict"}
 
 
-def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str, str], str]:
+def _verdicts_3d(items: list[Item], texte: str, llm_fn,
+                 hold: bool | None = None) -> dict[tuple[str, str, str, str], str]:
     """Stage 3d on one document's whole item list, one call per batch of claims
     (STIX_VERIFY_BATCH_SIZE), exactly as the orchestrator runs it on the
-    document-level pass.  `llm_fn` is injected — the bench's anchor point."""
+    document-level pass.  `llm_fn` is injected — the bench's anchor point.
+    `hold` is the option of #670 (hold_non_statement); None reads the setting."""
     from models.schemas import AssertionModality, AssertionPolarity, EvidenceLabel
     from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, LLMEnrichmentResult, RelationshipExtracted
     from pipeline.stage3d_verify import verify_relationships
@@ -306,7 +308,7 @@ def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
                                   evidence_label=EvidenceLabel.OBSERVED) for i in items]
     out = cast(LLMEnrichmentResult, verify_relationships(
         texte, LLMEnrichmentResult(relationships=rels), llm_fn,
-        enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True))
+        enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True, hold_non_statement=hold))
     retenus = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships}
     marques = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships
                if r.assertion.polarity == AssertionPolarity.DENIED

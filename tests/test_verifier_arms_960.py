@@ -175,3 +175,13 @@ def test_without_a_model_only_the_free_check_is_compared(gold, tmp_path, capsys)
     assert set(json.loads((tmp_path / "arms.json").read_text(encoding="utf-8"))["arms"]) == {"none", "3b"}
     assert "| 3b | 0.667 |" in capsys.readouterr().out
     assert arms.main(["run", "--gold", str(tmp_path / "nothing"), "--out", "x.md"]) == 2
+
+
+def test_a_link_that_names_an_end_by_its_identifier_is_left_out(gold):
+    readings = _readings()
+    readings["relations"].append(_reading(5, "doc-a", ["indicator--aabe0e6d-86e9-5731-849e-41886a39dae5", "indicates",
+                                                       "Oldrat"], "right", "right"))
+    report = vb.run_bench(gold_root=gold, llm_mode="auto", llm_fn=_model(), run_name="t", lectures=readings)
+    result = arms.compare(report)
+    assert (result["candidates"], result["judged"], result["by_identifier"], result["in_error"]) == (4, 3, 1, 0)
+    assert "1 left out: an end is a STIX identifier" in arms.markdown(result)
