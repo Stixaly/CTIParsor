@@ -42,10 +42,20 @@ def _digest(*texts: str) -> str:
 
 # A change of these texts changes what 3d answers: measure it (docs/eval/verify-context-1551.md),
 # give it a line in pipeline/bundle_revisions.py, then update the digest.
-@pytest.mark.parametrize(("context", "digest"), [(False, "00e0db685dfcf085"), (True, "e035f49c86062502")])
+@pytest.mark.parametrize(("context", "digest"), [(False, "ca1188bcf471fa15"), (True, "1e7e08f6d74c9cab")])
 def test_the_prompts_are_frozen_in_both_states(context, digest):
     assert _digest(*(v.prompt_form(p, context=context) for p in (
         v._VERIFY_SYSTEM_BASE, v._VERIFY_SYSTEM_DOCUMENT_BASE, v._VERIFY_USER_TEMPLATE_BASE))) == digest
+
+
+def test_the_extraction_and_both_checks_define_past_alike():
+    """The date of the activity, or a verb in the past tense, is not "past" (#954)."""
+    from pipeline.stage3_llm import _ASSERTION_RULE
+
+    for prompt in (_ASSERTION_RULE, v._VERIFY_SYSTEM_BASE, v._VERIFY_SYSTEM_DOCUMENT_BASE):
+        words = " ".join(prompt.split())
+        assert "over before the activity it reports" in words
+        assert "date of the activity itself" in words and "(\"in 2019, ...\" is past)" not in words
 
 
 def test_the_fingerprint_follows_the_prompt_sent(monkeypatch):
