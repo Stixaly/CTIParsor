@@ -151,6 +151,73 @@ Provisional gold: `0944b72ab768e562`. Bundles of the two added runs: `7f5b92e398
 
 The rulings change no verdict by construction: `case_kind` is a label. The nine technique cases marked `negated` have not been ruled on; a technique carries no polarity.
 
+### The two runs of the qualified configuration of 1.0, case by case
+
+Both runs give the same outcome on every case. They are compared with the reference gold, `b056074a6a9e1c42`. The numbers are those
+of the table of the three runs. "v1" is the historical verdict.
+
+| Case | Kind | v1 | v2 | v1 and v2 differ |
+|---|---|---|---|---|
+| 1.1 | technique | ok | `absent` | no |
+| 1.2 | technique | ok | `absent` | no |
+| 1.3 | relation | ok | `absent` | no |
+| 1.4 | relation | ok | `absent` | no |
+| 1.5 | technique | ok | `absent` | no |
+| 1.6 | technique | ok | `absent` | no |
+| 1.7 | technique | ok | `absent` | no |
+| 2.1 | technique | violated | `technique_violation` | no |
+| 2.2 | technique | ok | `absent` | no |
+| 2.3 | technique | violated | `technique_violation` | no |
+| 2.4 | relation | ok | `absent` | no |
+| 2.5 | relation | ok | `absent` | no |
+| 2.6 | relation | ok | `absent` | no |
+| 2.7 | technique | ok | `absent` | no |
+| 4.1 | technique | violated | `technique_violation` | no |
+| 4.2 | technique | violated | `technique_violation` | no |
+| 4.3 | technique | violated | `technique_violation` | no |
+| 4.4 | technique | violated | `technique_violation` | no |
+| 4.5 | technique | ok | `absent` | no |
+| 4.6 | technique | violated | `technique_violation` | no |
+| 4.7 | technique | ok | `absent` | no |
+| 4.8 | technique | violated | `technique_violation` | no |
+| 4.9 | relation | ok | `absent` | no |
+| 4.10 | relation | ok | `absent` | no |
+| 4.11 | relation | ok | `absent` | no |
+| 4.12 | relation | ok | `absent` | no |
+| 4.13 | relation | ok | `absent` | no |
+| 5.1 | relation | violated | `unknown_status` | **yes** |
+| 5.2 | relation | ok | `absent` | no |
+| 5.3 | technique | violated | `technique_violation` | no |
+| 6.1 | technique | ok | `absent` | no |
+| 6.2 | technique | violated | `technique_violation` | no |
+| 8.1 | technique | violated | `technique_violation` | no |
+| 8.2 | technique | ok | `absent` | no |
+| 8.3 | technique | ok | `absent` | no |
+| 8.4 | technique | violated | `technique_violation` | no |
+
+Case 5.1 is the only one whose verdict changes between v1 and v2. The relation is in the bundle, without a polarity.
+
+### From Stage 4 to the score
+
+The tests of `tests/test_issue_1407.py` build the bundle with the real mapping of Stage 4, not by hand:
+
+| Dimension | Written on the relationship | Read back | Used by the score |
+|---|---|---|---|
+| Polarity | `x_assertion_polarity` | yes | yes: verdict of the negative case, and exclusion of a denied triple from the positive score |
+| Period | `start_time`, `stop_time`, when the report gives an exact instant (ADR-0063) | yes | only to tell two opposite statements of distinct periods from a contradiction |
+| Modality, epoch, source | `x_assertion_modality`, `x_assertion_epoch`, `x_assertion_source` | yes | no: listed under `unscored` |
+| Word of the doubt, name of the third party | not written | — | no |
+
+When a report states a relationship and denies it, the pipeline ships the statement alone and keeps the denial for review
+([ADR-0156](../adr/0156-opposite-assertions-are-not-merged.md), #1406). `temporal_split` and `contradictory_same_period` can
+therefore only come from a bundle that an analyst or another tool completed.
+
+### What nobody else can reproduce
+
+The gold and the archived bundles hold the text of reports that cannot be redistributed. Outside the maintainer's machine, the
+fingerprints identify them and the tests replay the rule on synthetic bundles, but the figures of this page cannot be computed
+again.
+
 To replay with another version of the gold, call the function behind the command, which takes its folder:
 
 ```python

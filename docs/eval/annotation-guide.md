@@ -134,6 +134,16 @@ Format: `{"kind": "technique", "id": "T1547", "quote": "...", "why": "negated"}`
 or `{"kind": "relation", "triple": ["APT29", "uses", "Mimikatz"], ...}`.
 The score counts how many of them the pipeline wrongly outputs.
 
+On a relation marked `negated`, a second field, `kind_detail`, says what the sentence does:
+
+* `explicit_denial` — the report says that the link does not exist: "Orion did not use Nacre".
+* `inconclusive` — the report looks at the link and leaves it open: "the evidence is not enough to attribute it to Orion".
+* no field — the relation has not been ruled on, or the report does not speak of the link.
+
+A person sets it after reading the sentence. `why: negated` never becomes a denial by itself, and the field changes no
+verdict: it says how to read one ([negative-relations-1407.md](negative-relations-1407.md)). A technique has none, because
+a STIX technique carries no polarity.
+
 ## 7. Agreement
 
 For 3 to 5 reports, a second annotator annotates **independently** (from the
