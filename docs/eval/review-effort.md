@@ -34,6 +34,16 @@ Pour chaque rapport, `--json` donne aussi :
 
 Aucune valeur extraite du rapport n'est dans ce détail.
 
+### La qualité d'un bundle exporté (2026-12-28)
+
+```
+python -m evaluation review-effort --bundle export.json --doc <doc_id> [--gold data/eval/inhouse] [--json PATH]
+```
+
+La commande note le fichier exporté contre l'annotation du rapport : IoC, entités, techniques et relations. Elle
+n'ouvre pas de base. Avec un export fait avant la première décision et un autre après la dernière, on obtient la
+qualité avant et après la revue. Le tableau par rapport, lui, compte les lignes acceptées de la base, pas le bundle.
+
 **Correction d'un comptage.** La page de revue accepte et refuse par la même route que les modifications. L'ancien
 nombre de « modifications » comptait donc aussi les décisions. Une requête faite à moins de 5 secondes d'une décision
 sur la même fiche est maintenant comptée une seule fois, comme décision.
@@ -48,7 +58,8 @@ sur la même fiche est maintenant comptée une seule fois, comme décision.
 - **Le lien avec les erreurs les plus coûteuses (#666, #667).** Il faut savoir quel refus corrige quelle erreur, donc
   des revues humaines et des cas arbitrés. La base de mesure n'en contient aucun.
 
-Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue.
+Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue. Leurs règles sont fixées d'avance dans
+[review-pilot-protocol.md](review-pilot-protocol.md).
 
 ## Horodatage des décisions : constat (preuve)
 

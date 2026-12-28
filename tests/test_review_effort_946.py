@@ -165,6 +165,83 @@ def test_report_counts_duration_bulk_and_gold(temp_db, tmp_path):
     assert "| rapport | job |" in md and "rapport-x.txt" in md
 
 
+_GROUP = "intrusion-set--00000000-0000-4000-8000-000000000001"
+_MALWARE = "malware--00000000-0000-4000-8000-000000000002"
+
+
+def _export(*, wrong=False, target=_MALWARE, verdict="validated", mode="all"):
+    objects = [{"type": "report", "id": "report--00000000-0000-4000-8000-000000000006", "name": "r",
+                "x_ctiparsor_validation": verdict, "x_ctiparsor_export_mode": mode},
+               {"type": "ipv4-addr", "id": "ipv4-addr--00000000-0000-4000-8000-000000000007", "value": "198.51.100.7"},
+               {"type": "attack-pattern", "id": "attack-pattern--00000000-0000-4000-8000-000000000008", "name": "t",
+                "external_references": [{"source_name": "mitre-attack", "external_id": "T1059"}]},
+               {"type": "intrusion-set", "id": _GROUP, "name": "Glass Heron"},
+               {"type": "malware", "id": _MALWARE, "name": "WellMess"},
+               {"type": "relationship", "id": "relationship--00000000-0000-4000-8000-000000000003",
+                "relationship_type": "uses", "source_ref": _GROUP, "target_ref": target}]
+    if wrong:
+        objects.append({"type": "malware", "id": "malware--00000000-0000-4000-8000-000000000004", "name": "Nothing"})
+    return {"type": "bundle", "id": "bundle--00000000-0000-4000-8000-000000000005", "objects": objects}
+
+
+def _bundle_args(tmp_path, bundle, **over):
+    file = tmp_path / "export.json"
+    file.write_text(json.dumps(bundle), encoding="utf-8")
+    return SimpleNamespace(**{"bundle": str(file), "doc": "rapport-x", "gold": str(tmp_path / "gold"),
+                              "json_path": str(tmp_path / "score.json"), "db": None, **over})
+
+
+def _export_gold(tmp_path):
+    folder = _gold_root(tmp_path / "gold") / "rapport-x" / "gold.json"
+    gold = json.loads(folder.read_text(encoding="utf-8"))
+    gold["entities"].append({"type": "threat_actor", "value": "Glass Heron"})
+    gold["relations"] = [{"source": "Glass Heron", "type": "uses", "target": "WellMess"}]
+    gold["layers"] += ["iocs", "techniques"]
+    gold["iocs"] = [{"type": "ipv4", "value": "198.51.100.7"}]
+    gold["techniques"] = [{"id": "T1059", "kind": "explicit"}, {"id": "T1105", "kind": "explicit"}]
+    folder.write_text(json.dumps(gold), encoding="utf-8")
+
+
+def test_the_exported_bundle_is_scored_before_and_after_the_review(tmp_path, capsys, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)      # no store is needed
+    monkeypatch.setattr("evaluation.__main__._canonical_fn", lambda: (lambda tid: tid, None))   # nor the ATT&CK data
+    _export_gold(tmp_path)
+    scores = []
+    for wrong in (True, False):
+        review_effort.cmd(_bundle_args(tmp_path, _export(wrong=wrong)))
+        scores.append(json.loads((tmp_path / "score.json").read_text(encoding="utf-8")))
+    before, after = (s["score"] for s in scores)
+    assert (before["entities"]["malware"]["tp"], before["entities"]["malware"]["fp"]) == (1, 1)
+    assert after["entities"]["malware"]["fp"] == 0
+    assert after["relations"]["stated"]["strict"]["tp"] == 1
+    assert after["iocs"]["tp"] == 1
+    assert (after["techniques"]["tp"], after["techniques"]["fn"]) == (1, 1)
+    gold = tmp_path / "gold" / "rapport-x" / "gold.json"
+    assert {s["gold_sha256"] for s in scores} == {review_effort.inhouse.gold_sha256(gold)}
+    assert scores[0]["bundle_sha256"] != scores[1]["bundle_sha256"]
+    assert "entités malware" in capsys.readouterr().out
+
+
+def test_a_bundle_that_cannot_be_scored_stops_the_command(tmp_path):
+    _export_gold(tmp_path)
+    with pytest.raises(SystemExit, match="aucun rapport annoté"):
+        review_effort.cmd(_bundle_args(tmp_path, _export(), doc="autre-rapport"))
+    with pytest.raises(SystemExit, match="bundle illisible"):
+        review_effort.cmd(_bundle_args(tmp_path, _export(target="malware--00000000-0000-4000-8000-00000000dead")))
+    for stamps in ({"verdict": "unverified"}, {"mode": "reviewed_only"}):
+        with pytest.raises(SystemExit, match="mode all"):
+            review_effort.cmd(_bundle_args(tmp_path, _export(**stamps)))
+    with pytest.raises(SystemExit, match="retirer"):
+        review_effort.cmd(_bundle_args(tmp_path, _export(), db="postgresql://unused"))
+    with pytest.raises(SystemExit, match="vont ensemble"):
+        review_effort.cmd(_bundle_args(tmp_path, _export(), doc=None))
+
+
+def test_a_file_named_source_matches_no_report(tmp_path):
+    index = review_effort.load_gold_index(_gold_root(tmp_path))
+    assert review_effort.match_gold(index, "source.pdf") is None
+
+
 def _patched(db, job_id, row_id, at, *, rel=False):
     """The audit row of one PATCH, `at` seconds after the start."""
     kind = "relationships/{rel_id}" if rel else "entities/{entity_id}"
