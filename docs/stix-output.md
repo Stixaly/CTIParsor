@@ -526,7 +526,9 @@ maximum) — is at least the stored object's (ADR-0090 §6). Measured on OpenCTI
 7.261215.0: an SDO imported **without** `confidence` by an admin (maximum 100)
 renames, re-describes and re-aliases an object curated at 90; the same import
 with `confidence: 10` changes nothing. With the stamp, a less sure bundle can
-no longer rewrite a better curated object. Objects kept from a baseline in
+no longer rewrite a better curated object. That includes its markings: when
+the stored object is surer, the TLP and PAP of the bundle are not added to it
+(seen on 7.261215.0 and 7.261224.0). Objects kept from a baseline in
 enrich mode ship **as received** — their `confidence` is never touched
 (ADR-0090 I2); SROs keep Stage 4's own score and SCOs carry none.
 

@@ -599,6 +599,42 @@ def test_markings_another_bundle_set_on_the_same_object_are_expected():
     assert both["each object's markings (TLP, PAP) as the bundles set them"] is True
 
 
+def _marked_by_a_second_bundle(stored: int | None, sent: int | None, kept: list[str]) -> bool:
+    """The markings check after a second bundle sent the malware again, with PAP:GREEN besides TLP:AMBER."""
+    name = "each object's markings (TLP, PAP) as the bundles set them"
+    first = bundle()
+    malware = next(o for o in first["objects"] if o["id"] == MALWARE)
+    malware["object_marking_refs"] = [TLP_AMBER]
+    if stored is not None:
+        malware["confidence"] = stored
+    copy = {"type": "malware", "id": MALWARE, "name": "WellMess", "object_marking_refs": [TLP_AMBER, PAP_GREEN]}
+    if sent is not None:
+        copy["confidence"] = sent
+    platform = faithful(first, **{MALWARE: {**malware, "created_by_ref": ANALYST_STD, "object_marking_refs": kept}})
+    return results(x.bundle_checks("5", "full", first, [first, {"objects": [copy]}], platform))[name]
+
+
+def test_a_less_sure_copy_may_leave_the_stored_markings_alone():
+    tlp_red = "marking-definition--5e57c739-391a-4eb3-b6be-7d15ca92d5ed"
+    assert _marked_by_a_second_bundle(100, 45, [TLP_AMBER]) is True
+    assert _marked_by_a_second_bundle(100, 45, [TLP_AMBER, PAP_GREEN]) is True
+    assert _marked_by_a_second_bundle(100, 45, [PAP_GREEN]) is False              # the analyst's marking is lost
+    assert _marked_by_a_second_bundle(100, 45, [TLP_AMBER, tlp_red]) is False     # nobody sent it
+
+
+@pytest.mark.parametrize(("stored", "sent"), [(45, 45), (45, 100), (100, None), (None, 45)])
+def test_the_markings_of_a_copy_as_sure_as_the_stored_object_are_required(stored, sent):
+    assert _marked_by_a_second_bundle(stored, sent, [TLP_AMBER]) is False
+    assert _marked_by_a_second_bundle(stored, sent, [TLP_AMBER, PAP_GREEN]) is True
+
+
+@pytest.mark.parametrize(("read", "same"), [
+    ("2026-12-28T14:57:51.431Z", True), ("2026-12-28T14:57:51.432Z", False), ("2026-12-28T14:57:51Z", False),
+    (None, False), ("yesterday", False)])
+def test_a_date_is_compared_to_the_millisecond_opencti_keeps(read, same):
+    assert x._same_instant("2026-12-28T14:57:51.431048Z", read) is same
+
+
 def test_a_job_that_recorded_no_commit_fails_step_0():
     commit = run_record()["candidate"]["commit"]
     for revs in ([], ["(none)"], ["(none)", commit]):
