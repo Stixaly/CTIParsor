@@ -514,7 +514,8 @@ def simulate(docs: list[inhouse.InhouseDoc], *, hold_non_statement: bool = True,
 
 def replay(docs: list[inhouse.InhouseDoc], llm_fn: Any, *, draws: int = 1) -> dict:
     """The negative cases and the true relationships of the gold, judged by Stage 3d with a real model, the option of
-    #670 off then on.  Only counts come out: no name and no sentence of a report.  A claim without a readable answer
+    #670 off then on.  Each draw has its own LLM_SEED: with one seed, a server gives the same answers again.
+    Only counts come out: no name and no sentence of a report.  A claim without a readable answer
     is an `erreur`, never a refusal."""
     from evaluation import verifier_bench as vb
 
@@ -525,7 +526,11 @@ def replay(docs: list[inhouse.InhouseDoc], llm_fn: Any, *, draws: int = 1) -> di
             by_doc.setdefault(i.doc_id, []).append(i)
     texts = {d.doc_id: _texte_doc(d) for d in docs if d.doc_id in by_doc}
     passes = []
+    first = os.environ.get("LLM_SEED", "").strip()
     for draw in range(1, draws + 1):
+        if first:
+            os.environ["LLM_SEED"] = str(int(first) + draw - 1)
+        seed = os.environ.get("LLM_SEED") or None
         for hold in (False, True):
             counts: dict[str, dict[str, int]] = {k: {} for k in kinds}
             for doc_id, items in by_doc.items():
@@ -533,7 +538,9 @@ def replay(docs: list[inhouse.InhouseDoc], llm_fn: Any, *, draws: int = 1) -> di
                 for i in items:
                     v = verdicts[(i.doc_id, i.source, i.type, i.target)]
                     counts[i.categorie][v] = counts[i.categorie].get(v, 0) + 1
-            passes.append({"draw": draw, "hold_non_statement": hold, "counts": counts})
+            passes.append({"draw": draw, "seed": seed, "hold_non_statement": hold, "counts": counts})
+    if first:
+        os.environ["LLM_SEED"] = first
     return {"format": "negative-replay/1", "documents": len(by_doc), "passes": passes,
             "cases": {k: sum(i.categorie == k for its in by_doc.values() for i in its) for k in kinds}}
 
