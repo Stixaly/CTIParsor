@@ -6576,6 +6576,10 @@
       
         
       
+        
+      
+        
+      
     
     
     
@@ -7360,6 +7364,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../entity-type-cross-citation-1383/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Entity-Type Cross-Citation Evaluation Harness (#1383)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../event-grouping-eval-1725/" class="md-nav__link">
         
   
@@ -7676,6 +7708,34 @@
     
   
     Host artifact extraction (#974): measure
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../hypothetical-confidence-1047/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hypothetical Relationship Confidence Evaluation (#1047)
   
 
     
@@ -10160,7 +10220,12 @@ of 0.80 (ADR-0139).</p>
 <ul>
 <li>47 of the 66 annotated malware types come from one report, whose annex describes each malware in one sentence. There
   the precision is 44/54. On the seven other reports together it is 3/8, for 19 annotated values.</li>
-<li>The other properties (<code>capabilities</code>, <code>aliases</code>, languages, architectures) are not annotated, so not measured.</li>
+<li>The other properties are not annotated, so not measured, and <strong>a property without a measure is off by default</strong>:
+  <code>capabilities</code>, <code>implementation_languages</code>, <code>architecture_execution_envs</code>, <code>threat_actor_types</code>,
+  <code>secondary_motivations</code>, <code>sophistication</code>, <code>resource_level</code>, <code>goals</code>, <code>roles</code>, <code>indicator_types</code> and
+  <code>kill_chain_phases</code>. <code>is_family</code> is the exception: STIX 2.1 requires it, so it is written, always <code>true</code> (ADR-0139).</li>
+<li><code>aliases</code> follow another rule (ADR-0132): an ATT&amp;CK spelling that the report writes. Their check is in
+  <a href="../object-aliases-975/">object-aliases-975.md</a>.</li>
 <li>A property that the annotator overlooked counts as wrong.</li>
 <li>Decisions of default need values read by two people (#933).</li>
 </ul>
