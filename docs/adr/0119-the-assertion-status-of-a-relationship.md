@@ -28,7 +28,7 @@ in the text itself:
 |---|---|---|
 | polarity | `affirmed` \| `denied` | "no evidence that X used Y", "X did not use Y" |
 | modality | `certain` \| `probable` \| `hypothetical` + the founding word | "likely", "may", "appears to" |
-| epoch | `current` \| `past` | "in 2019, X used Y" (the date itself stays in `times`, ADR-0063) |
+| epoch | `current` \| `past` | "previously used", "in an earlier campaign" (see the amendment of 2026-12-28; a date stays in `times`, ADR-0063) |
 | source | `report` \| `named_third_party` + the named party | "Vendor Z attributes Y to X" |
 
 ## Decision

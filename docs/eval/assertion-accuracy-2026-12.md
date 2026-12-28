@@ -40,7 +40,7 @@ certainty, 4 or 5 relations a run are annotated as less than certain, and the mo
 ## Why
 
 By reading, the model takes the past tense for the past: "the group used X", "X was deployed". Almost every report is
-written in that tense. The prompts say only that "in 2019, X used Y" is past.
+written in that tense. At the time of these runs, the prompts said only that "in 2019, X used Y" is past.
 
 | The quoted sentence | Shipped as past | Right |
 |---|--:|--:|
@@ -59,8 +59,9 @@ Both corrections were made afterwards: the check, then the definition measured b
 former member, a tool since replaced. A verb in the past tense, or the date of the activity itself, is not enough. The
 prompts of the extraction and of the verification both say so.
 
-Stage 3d alone was run on the annotated relations of 13 reports, in passages of 3,000 characters, with the prompt before
-and after, `mistral-5-nano`, temperature 0. The check of the date is on in both.
+Stage 3d alone was run on the annotated relations of 12 reports, in passages of 3,000 characters, with the prompt before
+and after, `mistral-5-nano`, temperature 0. The check of the date is on in both. The script of this test is not
+in the repository.
 
 | | Before | After |
 |---|--:|--:|
@@ -78,9 +79,11 @@ and after, `mistral-5-nano`, temperature 0. The check of the date is on in both.
 - The definition of the extraction prompt was not measured alone.
 - **Most past relations are still missed**: the model now names 6 of the 10, against 4, and the check of the date
   removes 2 of them. Few are annotated: this says little of the rate.
+- That check knows a year and words such as "previously", not every way to say it: "Oldrat was later replaced by Newrat"
+  ships as current even when the model answers "past".
 
 ## Limits
 
 - The five runs read the same eight reports: 270 is not 270 independent claims.
-- "Past" is not defined precisely in the guide either, so two people may differ on it.
+- The annotation guide did not define "past" when these relations were annotated. It does since 2026-12-27.
 - The words that give a time are searched in English. One report is in Ukrainian.
