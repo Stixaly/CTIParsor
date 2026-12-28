@@ -27,6 +27,9 @@ def _clean_env(monkeypatch):
                 *(v for p in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY") for v in (p, p.lower()))):
         monkeypatch.delenv(var, raising=False)
     egress._WARNED.clear()
+    # Every name resolves to a private address: the rules below are about the names themselves.
+    monkeypatch.setattr(egress.socket, "getaddrinfo", lambda *a, **k: [(2, 1, 6, "", ("10.0.0.7", 0))])
+    egress._RESOLVED.clear()
 
 
 # ── The rule ─────────────────────────────────────────────────────────────────

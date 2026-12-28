@@ -47,7 +47,8 @@ from api.db import (
 from api.db_backend import backend_from_url
 from api.logging_config import error_text, get_logger, one_line, setup_logging
 from pipeline import __version__
-from pipeline.env_flags import env_float, env_int
+from pipeline.env_flags import env_bounded, env_float, env_int
+from pipeline.redact import redact
 
 logger = get_logger(__name__)
 
@@ -62,6 +63,8 @@ STOP_JOIN_S = 5.0
 JOB_MAX_ATTEMPTS = env_int("JOB_MAX_ATTEMPTS", default=3)
 # A rebuild whose lease expired is requeued while it has been claimed fewer times than this (#1063).
 REBUILD_MAX_ATTEMPTS = env_int("REBUILD_MAX_ATTEMPTS", default=3)
+# The rebuilds one loop runs at a time: each one builds a whole bundle in this process.
+REBUILD_MAX_CONCURRENT = env_bounded("REBUILD_MAX_CONCURRENT", 1, 1, 16)
 POLL_S = env_float("WORKER_POLL_S", default=2.0)
 DRAIN_S = env_int("WORKER_DRAIN_S", default=60)
 # How often to check for expired jobs (JOB_RETENTION_DAYS, api/routes/jobs.py).
@@ -199,7 +202,7 @@ def _redact_secrets(text: str, *urls: str | None) -> str:
                     text = text.replace(pw, "<redacted>")
 
     text = _URL_CREDENTIALS_RE.sub("<redacted>", text)
-    return _CONNINFO_PASSWORD_RE.sub(r"\1<redacted>", text)
+    return redact(_CONNINFO_PASSWORD_RE.sub(r"\1<redacted>", text))
 
 
 def _safe_error(exc: BaseException, *, url: str | None = None) -> str:
@@ -893,7 +896,7 @@ class WorkerLoop:
                 # Another loop holds the job now: its status is theirs to write, not this launch's to fail.
                 with self._lock:
                     self._handles.pop(job_id, None)
-                logger.warning(f"Launch abandoned for job {job_id}: {exc}")
+                logger.warning(f"Launch abandoned for job {job_id}: {one_line(redact(str(exc)))}")
                 continue
             except Exception as exc:
                 with self._lock:
@@ -906,8 +909,9 @@ class WorkerLoop:
             finally:
                 claimed_by.reset(token)
         # Rebuilds (Stages 4+5, in this process) run in their own threads: much lighter
-        # than a pipeline subprocess, so they do not take a job slot (#1063).
-        while not self._stop.is_set():
+        # than a pipeline subprocess, so they do not take a job slot (#1063).  They have their
+        # own cap, and no row is claimed without a place to run it: _rebuild_worker kicks again.
+        while not self._stop.is_set() and len(self.running_rebuild_ids) < REBUILD_MAX_CONCURRENT:
             rebuild = claim_next_rebuild(self.worker_id)
             if rebuild is None:
                 break

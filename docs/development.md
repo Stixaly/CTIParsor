@@ -236,7 +236,7 @@ CTIParsor/
 ├── scripts/
 │   │  ── build and operate ──
 │   ├── build_indexes.py           # Build the pipeline/data/ indexes (--only retrieval for TTP_MODE=select; --out-dir, --capec-index for a track)
-│   ├── download_attack.py         # Download enterprise-attack.json from mitre/cti master, or with --release X.Y the three bundles of an attack-stix-data release, sha256-checked; `--out DIR` (with `--release`) picks the folder, default `data/attack-stix/v<X.Y>/` (ADR-0087)
+│   ├── download_attack.py         # Download the default track's enterprise-attack.json, sha256-checked, or with --release X.Y the three bundles of an attack-stix-data release, sha256-checked; `--out DIR` (with `--release`) picks the folder, default `data/attack-stix/v<X.Y>/` (ADR-0087)
 │   ├── build_attack_release.py    # Build the ATT&CK track pipeline/data/attack/<X.Y>/ from those bundles (ADR-0087)
 │   ├── sync_corpora.py            # Clone/pull rule corpora (ambient git auth) + tarball fetch (ET Open)
 │   ├── build_detection_index.py   # Parse clones → detection-rule store

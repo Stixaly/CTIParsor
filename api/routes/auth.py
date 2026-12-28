@@ -92,9 +92,13 @@ def login(body: LoginRequest, request: Request, response: Response):
     if user is None:
         logger.warning("[auth] failed sign-in for %s", label)
         raise HTTPException(401, "Invalid username or password")
+    try:
+        session_id, session = store.create_session(user.id, verified_hash=user.verified_hash)
+    except store.AuthError:
+        logger.warning("[auth] failed sign-in for %s", label)
+        raise HTTPException(401, "Invalid username or password") from None
     store.clear_failures(body.username, address)
     store.mark_login(user.id)
-    session_id, session = store.create_session(user.id)
     set_session_cookie(response, session_id, cookie_secure(request))
     request.state.user = user                       # the audit record names the account that signed in
     return _me(user, session.csrf_token)

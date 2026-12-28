@@ -325,45 +325,51 @@ def test_options_that_make_no_sense_together_are_a_usage_error(net, monkeypatch,
     assert net.requests == []
 
 
-def test_without_release_the_master_bundle_is_downloaded_and_the_default_track_named(
-        monkeypatch, tmp_path, capsys):
-    bundle = json.dumps({"objects": [{"type": "attack-pattern"}]}).encode()
-    requested = []
-
-    def urlopen(req, timeout=None):
-        requested.append(req.full_url)
-        return Response(bundle)
-
-    monkeypatch.setattr(da.urllib.request, "urlopen", urlopen)
+def _default_track(monkeypatch, tmp_path, *, enterprise: bytes, version: str = "19.2") -> Network:
+    """The default track names `version`, and GitHub publishes it with this enterprise bundle."""
+    bodies = BODIES | {"enterprise-attack.json": enterprise}
+    network = Network(metadata(version, bodies), bodies, version)
+    monkeypatch.setattr(da.urllib.request, "urlopen", network)
     monkeypatch.setattr(da, "_OUT", tmp_path / "data" / "enterprise-attack.json")
+    monkeypatch.setattr(da, "_TRACKS_DIR", tmp_path / "tracks")
     default = tmp_path / "attack_manifest.json"
-    write_manifest(default, release="19.2")
+    write_manifest(default, release=version)
     monkeypatch.setattr(da, "_DEFAULT_MANIFEST", default)
     monkeypatch.setattr(sys, "argv", ["download_attack.py"])
+    return network
+
+
+BUNDLE = json.dumps({"objects": [{"type": "attack-pattern"}]}).encode()
+
+
+def test_without_release_the_default_tracks_release_is_downloaded_and_verified(monkeypatch, tmp_path):
+    network = _default_track(monkeypatch, tmp_path, enterprise=BUNDLE)
 
     da.main()
 
-    assert requested == [da._URL]
-    assert (tmp_path / "data" / "enterprise-attack.json").read_bytes() == bundle
-    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["enterprise-attack.json"]
-    out = capsys.readouterr().out
-    assert "latest release of mitre/cti" in out
-    assert "default track" in out and "which is 19.2" in out
-    assert "--release 19.2" in out
-    assert "20.0" not in out                       # whatever the latest release is, it is not written here
+    assert network.urls[0] == f"{API}/v19.2"
+    assert (tmp_path / "data" / "enterprise-attack.json").read_bytes() == BUNDLE
+    assert sorted(p.name for p in (tmp_path / "data").iterdir()) == ["attack-stix", "enterprise-attack.json"]
 
 
-def test_the_note_names_the_default_track_the_manifest_gives(monkeypatch, tmp_path, capsys):
-    monkeypatch.setattr(da.urllib.request, "urlopen", lambda req, timeout=None: Response(b'{"objects": []}'))
-    monkeypatch.setattr(da, "_OUT", tmp_path / "data" / "enterprise-attack.json")
-    default = tmp_path / "attack_manifest.json"
-    write_manifest(default, release="21.3")
-    monkeypatch.setattr(da, "_DEFAULT_MANIFEST", default)
-    monkeypatch.setattr(sys, "argv", ["download_attack.py"])
+def test_without_release_a_bundle_that_does_not_match_its_digest_is_refused(monkeypatch, tmp_path):
+    network = _default_track(monkeypatch, tmp_path, enterprise=BUNDLE)
+    network.bodies = network.bodies | {"enterprise-attack.json": b"x" * len(BUNDLE)}
 
-    da.main()
+    with pytest.raises(SystemExit):
+        da.main()
 
-    assert "which is 21.3" in capsys.readouterr().out
+    assert not (tmp_path / "data" / "enterprise-attack.json").exists()
+
+
+def test_without_release_and_no_default_release_nothing_is_fetched(monkeypatch, tmp_path):
+    network = _default_track(monkeypatch, tmp_path, enterprise=BUNDLE)
+    monkeypatch.setattr(da, "_DEFAULT_MANIFEST", tmp_path / "none.json")
+
+    with pytest.raises(SystemExit):
+        da.main()
+
+    assert network.requests == []
 
 
 # ── The size GitHub publishes bounds the download ────────────────────────────

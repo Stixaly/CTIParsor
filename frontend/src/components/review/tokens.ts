@@ -675,3 +675,6 @@ export function buildRanges(text: string, entities: RangeEntity[], useMentions =
 export const EVIDENCE_LABEL_HINT =
   'How the report states this link, as the extractor read it (observed, reported, assessed, inferred). ' +
   'Not a reliability level: an "observed" link is not more often right than a "reported" one. Read the quote.'
+
+/** True for an http(s) address, the only kind a rule's source is linked to. */
+export const isWebUrl = (value: string): boolean => /^https?:\/\//.test(value)
