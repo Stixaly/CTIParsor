@@ -11370,7 +11370,7 @@ unset (<a href="../operations/#monitoring-and-alerts">operations.md</a>).</p>
 </table>
 <p><strong>What this does NOT do:</strong>
 - With the default <code>AUTH_MODE=off</code>, no application-level authentication (see <code>docs/deployment.md</code> §2).
-- API keys are visible in <code>docker inspect</code> for anyone with Docker socket access.
+- API keys are visible in <code>docker inspect</code> for anyone with Docker socket access: the LLM keys and every other value of <code>.env</code> reach the containers as environment variables. The database password is the exception (<code>compose.yaml</code> blanks <code>CTI_DB_PASSWORD</code> there; it is read from <code>.secrets/db_password</code>).
 - Database is stored in plaintext on the volume.</p>
 <h2 id="day-to-day-operations">Day-to-day operations<a class="headerlink" href="#day-to-day-operations" title="Permanent link">&para;</a></h2>
 <p>What to watch — health, the queue and its workers, failed reports, disk, sizing — and what each signal does not say: <a href="../operations/">operations.md</a>.</p>

@@ -5810,6 +5810,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-28-verification-is-not-turned-off-alone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-28): verification is not turned off alone
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10499,6 +10510,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-28-verification-is-not-turned-off-alone" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-28): verification is not turned off alone
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10729,6 +10751,10 @@ objects yet; they are then sent again, and the deduplication of item 4 applies.<
 relies on the deduplication of item 4.</p>
 <p>An <code>Idempotency-Key</code> header was not chosen: TAXII 2.1 does not define one, so a server
 may ignore it without a word.</p>
+<h2 id="amendment-2026-12-28-verification-is-not-turned-off-alone">Amendment (2026-12-28): verification is not turned off alone<a class="headerlink" href="#amendment-2026-12-28-verification-is-not-turned-off-alone" title="Permanent link">&para;</a></h2>
+<p><code>TAXII_TLS_VERIFY=false</code> is now refused as a configuration error unless <code>TAXII_CERT_SHA256</code>
+pins the certificate or <code>TAXII_ALLOW_INSECURE_TLS=1</code> is set. This replaces "disabling logs a
+warning" in the decision above.</p>
 
 
 

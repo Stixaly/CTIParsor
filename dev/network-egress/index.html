@@ -10556,8 +10556,11 @@ gives the promise in short; this page gives what is needed to check it.</p>
   and the bundle built from it.</li>
 <li><strong>"Local"</strong> is an address on the loopback or a private range, or a name listed in
   <code>LLM_LOCAL_HOSTS</code> (<code>localhost</code>, <code>ollama</code> and <code>host.docker.internal</code> by default), with no
-  proxy in between. The name is not resolved: list only names you trust. A model server that a
-  team shares at a private address is local for this rule.</li>
+  proxy in between. A listed name is resolved and must give loopback, private or
+  100.64.0.0/10 addresses only; otherwise, or when it does not resolve, it is external (put the
+  server's private IP address in the base URL). The HTTP client resolves the name again when it
+  connects, so an answer that changes in between is not seen: list only names you trust. A model
+  server that a team shares at a private address is local for this rule.</li>
 <li><strong>The TLP rule</strong> (<a href="../adr/0097-1-0-is-a-shared-service-for-one-team/">ADR-0097</a>): a CLEAR or
   GREEN report may go to any configured provider, any other only to a local one. A report
   without a marking takes <code>STIX_TLP</code>, AMBER when unset.</li>

@@ -11307,6 +11307,22 @@ produces no entry.</p>
 </thead>
 <tbody>
 <tr>
+<td>1 (ingestion)</td>
+<td>the report's text is cut at the end of a line; every later stage reads that part</td>
+<td>characters</td>
+<td>10 000 000</td>
+<td><code>MAX_REPORT_CHARS</code></td>
+<td>stage <code>1</code></td>
+</tr>
+<tr>
+<td>1f (figure rendering)</td>
+<td>a page above 40 million pixels at 72 DPI, or a figure image above 10 MiB, is not read</td>
+<td>figures</td>
+<td>fixed</td>
+<td>—</td>
+<td>stage <code>1f</code></td>
+</tr>
+<tr>
 <td>2 (spaCy NER, per <code>extract_entities()</code> call, i.e. per chunk: it cuts only if set below the chunk size)</td>
 <td>chunk text cut to its first N characters</td>
 <td>characters</td>

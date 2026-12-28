@@ -10680,7 +10680,7 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 </tr>
 <tr>
 <td><a href="0074-report-text-is-delimited-data-not-redacted/">0074</a></td>
-<td>Report text reaches every LLM call between <code>&lt;&lt;&lt;REPORT n&gt;&gt;&gt;</code> / <code>&lt;&lt;&lt;END REPORT n&gt;&gt;&gt;</code> markers the system prompt names (spotlighting; <code>n</code> is a hash of the text, so prompts stay reproducible at temperature 0). The sanitiser deletes nothing the report says: no more tag stripping or <code>[REDACTED]</code> (it erased a T1480 description and <code>&lt;iframe src&gt;</code> IoCs, and missed synonyms and other languages); invisible characters are removed and chat-template markup defused (the <code>im_end</code> marker written in a report became the real end-of-turn token on vLLM), both counted</td>
+<td>Report text reaches every LLM call between <code>&lt;&lt;&lt;REPORT n&gt;&gt;&gt;</code> / <code>&lt;&lt;&lt;END REPORT n&gt;&gt;&gt;</code> markers the system prompt names (spotlighting; <code>n</code> is a hash of the text, drawn again while the prompt already holds it, so prompts stay reproducible at temperature 0). The sanitiser deletes nothing the report says: no more tag stripping or <code>[REDACTED]</code> (it erased a T1480 description and <code>&lt;iframe src&gt;</code> IoCs, and missed synonyms and other languages); invisible characters are removed and chat-template markup defused (the <code>im_end</code> marker written in a report became the real end-of-turn token on vLLM), both counted</td>
 <td>Accepted</td>
 </tr>
 <tr>

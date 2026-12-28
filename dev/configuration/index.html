@@ -1179,6 +1179,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#size-bounds-on-a-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Size bounds on a report
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#logging" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -11153,6 +11164,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#size-bounds-on-a-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Size bounds on a report
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#logging" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -11618,9 +11640,13 @@ AMBER when unset.</p>
 </table>
 <p>A provider is <strong>local</strong> when it is <code>vllm</code>, <code>ollama</code> or <code>lmstudio</code> and the host of
 its base URL (<code>VLLM_BASE_URL</code>, <code>OLLAMA_BASE_URL</code>, <code>LMSTUDIO_BASE_URL</code>) is a loopback
-or private address (IPv4 or IPv6), or a name listed in <code>LLM_LOCAL_HOSTS</code>. No DNS
-lookup is made: a hostname that is not in the list is external, whatever it
-resolves to. Link-local (169.254.0.0/16, the cloud metadata address, and fe80::/10)
+or private address (IPv4 or IPv6), or a name listed in <code>LLM_LOCAL_HOSTS</code> that
+resolves to such addresses, or to 100.64.0.0/10, only (the answer is kept 30 seconds; a name that does not
+resolve is external). A hostname that is not in the list is external, whatever it
+resolves to. A listed name refused for what it resolves to (a public address, a global
+IPv6 one) is made local by putting the server's private IP address in the base URL.
+The HTTP client resolves the name again when it connects, so an answer that changes in
+between is not seen. Link-local (169.254.0.0/16, the cloud metadata address, and fe80::/10)
 and unspecified (0.0.0.0, ::) addresses are not local, nor is a base URL with a
 backslash, a space or a control character. An <code>LLM_LOCAL_HOSTS</code> entry is a bare
 hostname: one with a colon is ignored, with a warning. When <code>HTTPS_PROXY</code>,
@@ -11775,7 +11801,7 @@ environment resolves to and why, without starting the pipeline.</p>
 <tr>
 <td>Stage 3f</td>
 <td><strong>chooses</strong> among those candidates and the LLM's own proposals, each with a quote the code must find in the text; a failed call ships nothing and sends its candidates to review</td>
-<td>checks the LLM's techniques after the fact; a high-confidence 2c match skips the check; a failed call keeps the claims</td>
+<td>checks the LLM's techniques after the fact; a high-confidence 2c match skips the check; a technique the check gave no verdict on goes to review</td>
 </tr>
 <tr>
 <td>Measured on AnnoCTR dev (<a href="../eval/baseline-2026-10/">baseline-2026-10</a>)</td>
@@ -11911,11 +11937,9 @@ dimensions, thresholds) for Stage 2c. The CAPEC entries of
 <code>--stix-dir</code> another place for the bundles). Commit the directory: a track that
 is not in the repository cannot be selected from the image. Each track is about
 40 MB (v20.0: 39,900,662 bytes).</p>
-<p><code>scripts/download_attack.py</code> without <code>--release</code> still fetches the master branch
-of mitre/cti, which is the latest release (20.0 on 2026-10-18), not necessarily
-the default track's. The evaluation protocol maps its gold against a bundle it
-finds by sha256 (docs/eval/README.md), so that file is refused for the default
-track.</p>
+<p><code>scripts/download_attack.py</code> without <code>--release</code> fetches the default track's
+release, checks it as <code>--release</code> does, and copies its Enterprise bundle to
+<code>data/enterprise-attack.json</code>.</p>
 <h3 id="what-the-run-manifest-records">What the run manifest records<a class="headerlink" href="#what-the-run-manifest-records" title="Permanent link">&para;</a></h3>
 <p><code>api/run_config.build_manifest</code> (ADR-0059, ADR-0086) holds, for the release:</p>
 <ul>
@@ -12100,53 +12124,56 @@ feature</strong> (it was 50 MB). Behind another proxy, allow as much: 72 MiB, th
 <a id="__codelineno-26-6" name="__codelineno-26-6" href="#__codelineno-26-6"></a># WORKER_MAX_CONCURRENT x 4.4 GB is above it (ADR-0037).  The value is never
 <a id="__codelineno-26-7" name="__codelineno-26-7" href="#__codelineno-26-7"></a># changed, and an unreadable limit is silence; nothing is set automatically.
 <a id="__codelineno-26-8" name="__codelineno-26-8" href="#__codelineno-26-8"></a># WORKER_MAX_CONCURRENT=1
-<a id="__codelineno-26-9" name="__codelineno-26-9" href="#__codelineno-26-9"></a># Seconds one report may run (figures and LLM included) before it is cancelled.
-<a id="__codelineno-26-10" name="__codelineno-26-10" href="#__codelineno-26-10"></a># A local LLM needs more: ~100 s for one short chunk with 3d and 3f on was
-<a id="__codelineno-26-11" name="__codelineno-26-11" href="#__codelineno-26-11"></a># measured with Qwen3.8-27B on vLLM.
-<a id="__codelineno-26-12" name="__codelineno-26-12" href="#__codelineno-26-12"></a># WORKER_JOB_TIMEOUT=1800
-<a id="__codelineno-26-13" name="__codelineno-26-13" href="#__codelineno-26-13"></a># Reports allowed to wait once every slot is busy; beyond it an upload gets
-<a id="__codelineno-26-14" name="__codelineno-26-14" href="#__codelineno-26-14"></a># HTTP 503 instead of being silently dropped.  0 = unbounded.
-<a id="__codelineno-26-15" name="__codelineno-26-15" href="#__codelineno-26-15"></a># API_QUEUE_MAX_DEPTH=50
-<a id="__codelineno-26-16" name="__codelineno-26-16" href="#__codelineno-26-16"></a># What one level of priority is worth in the queue, in minutes: a "high" report is
-<a id="__codelineno-26-17" name="__codelineno-26-17" href="#__codelineno-26-17"></a># taken as if it had been sent that much earlier, a "low" one that much later.
-<a id="__codelineno-26-18" name="__codelineno-26-18" href="#__codelineno-26-18"></a># So no report waits for ever behind urgent ones.  Read when a priority is changed.
-<a id="__codelineno-26-19" name="__codelineno-26-19" href="#__codelineno-26-19"></a># QUEUE_PRIORITY_HEAD_START_MIN=240
-<a id="__codelineno-26-20" name="__codelineno-26-20" href="#__codelineno-26-20"></a>
-<a id="__codelineno-26-21" name="__codelineno-26-21" href="#__codelineno-26-21"></a># Delete finished jobs (rows and files) idle for more than N days.  0 = never.
-<a id="__codelineno-26-22" name="__codelineno-26-22" href="#__codelineno-26-22"></a># Queued and running jobs are never swept.  A report is idle when nothing has
-<a id="__codelineno-26-23" name="__codelineno-26-23" href="#__codelineno-26-23"></a># changed it for N days: no update, and no decision or edit by an analyst on its
-<a id="__codelineno-26-24" name="__codelineno-26-24" href="#__codelineno-26-24"></a># entities or relationships (see "What counts as activity" in operations.md).
-<a id="__codelineno-26-25" name="__codelineno-26-25" href="#__codelineno-26-25"></a># Reading a report does not count.  The sweep runs at most every
-<a id="__codelineno-26-26" name="__codelineno-26-26" href="#__codelineno-26-26"></a># JOB_RETENTION_SWEEP_S seconds.
-<a id="__codelineno-26-27" name="__codelineno-26-27" href="#__codelineno-26-27"></a># JOB_RETENTION_DAYS=0
-<a id="__codelineno-26-28" name="__codelineno-26-28" href="#__codelineno-26-28"></a># JOB_RETENTION_SWEEP_S=3600
-<a id="__codelineno-26-29" name="__codelineno-26-29" href="#__codelineno-26-29"></a>
-<a id="__codelineno-26-30" name="__codelineno-26-30" href="#__codelineno-26-30"></a># A running job whose heartbeat is older than the lease goes back to the queue
-<a id="__codelineno-26-31" name="__codelineno-26-31" href="#__codelineno-26-31"></a># (keep the lease at least 3x the heartbeat); poll interval; how long a
-<a id="__codelineno-26-32" name="__codelineno-26-32" href="#__codelineno-26-32"></a># stopping worker lets running reports finish before requeueing them.
-<a id="__codelineno-26-33" name="__codelineno-26-33" href="#__codelineno-26-33"></a># WORKER_HEARTBEAT_S=30
-<a id="__codelineno-26-34" name="__codelineno-26-34" href="#__codelineno-26-34"></a># WORKER_LEASE_TIMEOUT_S=180
-<a id="__codelineno-26-35" name="__codelineno-26-35" href="#__codelineno-26-35"></a># WORKER_POLL_S=2
-<a id="__codelineno-26-36" name="__codelineno-26-36" href="#__codelineno-26-36"></a># WORKER_DRAIN_S=60
-<a id="__codelineno-26-37" name="__codelineno-26-37" href="#__codelineno-26-37"></a>
-<a id="__codelineno-26-38" name="__codelineno-26-38" href="#__codelineno-26-38"></a># A job whose lease expired is requeued while it has been claimed fewer times
-<a id="__codelineno-26-39" name="__codelineno-26-39" href="#__codelineno-26-39"></a># than this (each claim counts one attempt); then it is marked failed with the
-<a id="__codelineno-26-40" name="__codelineno-26-40" href="#__codelineno-26-40"></a># reason "quarantined after N attempts", not requeued (ADR-0097 item 20).
-<a id="__codelineno-26-41" name="__codelineno-26-41" href="#__codelineno-26-41"></a># JOB_MAX_ATTEMPTS=3
-<a id="__codelineno-26-42" name="__codelineno-26-42" href="#__codelineno-26-42"></a>
-<a id="__codelineno-26-43" name="__codelineno-26-43" href="#__codelineno-26-43"></a># Uploads and pasted text are refused with HTTP 507 while the disk that holds
-<a id="__codelineno-26-44" name="__codelineno-26-44" href="#__codelineno-26-44"></a># uploads/ has less free space than this, in MB.  0 turns the check off.
-<a id="__codelineno-26-45" name="__codelineno-26-45" href="#__codelineno-26-45"></a># UPLOAD_MIN_FREE_MB=1024
-<a id="__codelineno-26-46" name="__codelineno-26-46" href="#__codelineno-26-46"></a>
-<a id="__codelineno-26-47" name="__codelineno-26-47" href="#__codelineno-26-47"></a># The file the worker touches on every poll: its liveness.  The compose
-<a id="__codelineno-26-48" name="__codelineno-26-48" href="#__codelineno-26-48"></a># healthcheck reads the same variable and fails once the file is two minutes
-<a id="__codelineno-26-49" name="__codelineno-26-49" href="#__codelineno-26-49"></a># old.  It must be writable (the container's /tmp is a tmpfs).
-<a id="__codelineno-26-50" name="__codelineno-26-50" href="#__codelineno-26-50"></a># WORKER_ALIVE_FILE=/tmp/ctiparsor-worker.alive
-<a id="__codelineno-26-51" name="__codelineno-26-51" href="#__codelineno-26-51"></a>
-<a id="__codelineno-26-52" name="__codelineno-26-52" href="#__codelineno-26-52"></a># Stages to skip for every report this process runs (worker and CLI alike), to
-<a id="__codelineno-26-53" name="__codelineno-26-53" href="#__codelineno-26-53"></a># measure what a stage contributes.  Ids: 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3i 2f 4 4b 4c 5
-<a id="__codelineno-26-54" name="__codelineno-26-54" href="#__codelineno-26-54"></a># (1 and 3r cannot be disabled: naming one fails the run)
-<a id="__codelineno-26-55" name="__codelineno-26-55" href="#__codelineno-26-55"></a># PIPELINE_DISABLED_STAGES=
+<a id="__codelineno-26-9" name="__codelineno-26-9" href="#__codelineno-26-9"></a># Bundle rebuilds (after a finalize) one worker runs at the same time, 1 to 16; they do not
+<a id="__codelineno-26-10" name="__codelineno-26-10" href="#__codelineno-26-10"></a># take a report's place.
+<a id="__codelineno-26-11" name="__codelineno-26-11" href="#__codelineno-26-11"></a># REBUILD_MAX_CONCURRENT=1
+<a id="__codelineno-26-12" name="__codelineno-26-12" href="#__codelineno-26-12"></a># Seconds one report may run (figures and LLM included) before it is cancelled.
+<a id="__codelineno-26-13" name="__codelineno-26-13" href="#__codelineno-26-13"></a># A local LLM needs more: ~100 s for one short chunk with 3d and 3f on was
+<a id="__codelineno-26-14" name="__codelineno-26-14" href="#__codelineno-26-14"></a># measured with Qwen3.8-27B on vLLM.
+<a id="__codelineno-26-15" name="__codelineno-26-15" href="#__codelineno-26-15"></a># WORKER_JOB_TIMEOUT=1800
+<a id="__codelineno-26-16" name="__codelineno-26-16" href="#__codelineno-26-16"></a># Reports allowed to wait once every slot is busy; beyond it an upload gets
+<a id="__codelineno-26-17" name="__codelineno-26-17" href="#__codelineno-26-17"></a># HTTP 503 instead of being silently dropped.  0 = unbounded.
+<a id="__codelineno-26-18" name="__codelineno-26-18" href="#__codelineno-26-18"></a># API_QUEUE_MAX_DEPTH=50
+<a id="__codelineno-26-19" name="__codelineno-26-19" href="#__codelineno-26-19"></a># What one level of priority is worth in the queue, in minutes: a "high" report is
+<a id="__codelineno-26-20" name="__codelineno-26-20" href="#__codelineno-26-20"></a># taken as if it had been sent that much earlier, a "low" one that much later.
+<a id="__codelineno-26-21" name="__codelineno-26-21" href="#__codelineno-26-21"></a># So no report waits for ever behind urgent ones.  Read when a priority is changed.
+<a id="__codelineno-26-22" name="__codelineno-26-22" href="#__codelineno-26-22"></a># QUEUE_PRIORITY_HEAD_START_MIN=240
+<a id="__codelineno-26-23" name="__codelineno-26-23" href="#__codelineno-26-23"></a>
+<a id="__codelineno-26-24" name="__codelineno-26-24" href="#__codelineno-26-24"></a># Delete finished jobs (rows and files) idle for more than N days.  0 = never.
+<a id="__codelineno-26-25" name="__codelineno-26-25" href="#__codelineno-26-25"></a># Queued and running jobs are never swept.  A report is idle when nothing has
+<a id="__codelineno-26-26" name="__codelineno-26-26" href="#__codelineno-26-26"></a># changed it for N days: no update, and no decision or edit by an analyst on its
+<a id="__codelineno-26-27" name="__codelineno-26-27" href="#__codelineno-26-27"></a># entities or relationships (see "What counts as activity" in operations.md).
+<a id="__codelineno-26-28" name="__codelineno-26-28" href="#__codelineno-26-28"></a># Reading a report does not count.  The sweep runs at most every
+<a id="__codelineno-26-29" name="__codelineno-26-29" href="#__codelineno-26-29"></a># JOB_RETENTION_SWEEP_S seconds.
+<a id="__codelineno-26-30" name="__codelineno-26-30" href="#__codelineno-26-30"></a># JOB_RETENTION_DAYS=0
+<a id="__codelineno-26-31" name="__codelineno-26-31" href="#__codelineno-26-31"></a># JOB_RETENTION_SWEEP_S=3600
+<a id="__codelineno-26-32" name="__codelineno-26-32" href="#__codelineno-26-32"></a>
+<a id="__codelineno-26-33" name="__codelineno-26-33" href="#__codelineno-26-33"></a># A running job whose heartbeat is older than the lease goes back to the queue
+<a id="__codelineno-26-34" name="__codelineno-26-34" href="#__codelineno-26-34"></a># (keep the lease at least 3x the heartbeat); poll interval; how long a
+<a id="__codelineno-26-35" name="__codelineno-26-35" href="#__codelineno-26-35"></a># stopping worker lets running reports finish before requeueing them.
+<a id="__codelineno-26-36" name="__codelineno-26-36" href="#__codelineno-26-36"></a># WORKER_HEARTBEAT_S=30
+<a id="__codelineno-26-37" name="__codelineno-26-37" href="#__codelineno-26-37"></a># WORKER_LEASE_TIMEOUT_S=180
+<a id="__codelineno-26-38" name="__codelineno-26-38" href="#__codelineno-26-38"></a># WORKER_POLL_S=2
+<a id="__codelineno-26-39" name="__codelineno-26-39" href="#__codelineno-26-39"></a># WORKER_DRAIN_S=60
+<a id="__codelineno-26-40" name="__codelineno-26-40" href="#__codelineno-26-40"></a>
+<a id="__codelineno-26-41" name="__codelineno-26-41" href="#__codelineno-26-41"></a># A job whose lease expired is requeued while it has been claimed fewer times
+<a id="__codelineno-26-42" name="__codelineno-26-42" href="#__codelineno-26-42"></a># than this (each claim counts one attempt); then it is marked failed with the
+<a id="__codelineno-26-43" name="__codelineno-26-43" href="#__codelineno-26-43"></a># reason "quarantined after N attempts", not requeued (ADR-0097 item 20).
+<a id="__codelineno-26-44" name="__codelineno-26-44" href="#__codelineno-26-44"></a># JOB_MAX_ATTEMPTS=3
+<a id="__codelineno-26-45" name="__codelineno-26-45" href="#__codelineno-26-45"></a>
+<a id="__codelineno-26-46" name="__codelineno-26-46" href="#__codelineno-26-46"></a># Uploads and pasted text are refused with HTTP 507 while the disk that holds
+<a id="__codelineno-26-47" name="__codelineno-26-47" href="#__codelineno-26-47"></a># uploads/ has less free space than this, in MB.  0 turns the check off.
+<a id="__codelineno-26-48" name="__codelineno-26-48" href="#__codelineno-26-48"></a># UPLOAD_MIN_FREE_MB=1024
+<a id="__codelineno-26-49" name="__codelineno-26-49" href="#__codelineno-26-49"></a>
+<a id="__codelineno-26-50" name="__codelineno-26-50" href="#__codelineno-26-50"></a># The file the worker touches on every poll: its liveness.  The compose
+<a id="__codelineno-26-51" name="__codelineno-26-51" href="#__codelineno-26-51"></a># healthcheck reads the same variable and fails once the file is two minutes
+<a id="__codelineno-26-52" name="__codelineno-26-52" href="#__codelineno-26-52"></a># old.  It must be writable (the container's /tmp is a tmpfs).
+<a id="__codelineno-26-53" name="__codelineno-26-53" href="#__codelineno-26-53"></a># WORKER_ALIVE_FILE=/tmp/ctiparsor-worker.alive
+<a id="__codelineno-26-54" name="__codelineno-26-54" href="#__codelineno-26-54"></a>
+<a id="__codelineno-26-55" name="__codelineno-26-55" href="#__codelineno-26-55"></a># Stages to skip for every report this process runs (worker and CLI alike), to
+<a id="__codelineno-26-56" name="__codelineno-26-56" href="#__codelineno-26-56"></a># measure what a stage contributes.  Ids: 1f 2 2b 2c 2d 2e 2g 3 3d 3f 3e 3doc 3t 3i 2f 4 4b 4c 5
+<a id="__codelineno-26-57" name="__codelineno-26-57" href="#__codelineno-26-57"></a># (1 and 3r cannot be disabled: naming one fails the run)
+<a id="__codelineno-26-58" name="__codelineno-26-58" href="#__codelineno-26-58"></a># PIPELINE_DISABLED_STAGES=
 </code></pre></div>
 <p><code>CTIPARSOR_ROLE</code> (<code>api</code>, <code>worker</code>, or <code>all</code> on a legacy host install) is set
 per service by <code>compose.yaml</code>; leave it alone.</p>
@@ -12250,32 +12277,52 @@ page whose fonts it cannot embed). A PDF whose every page is such a page is
 OCR'd whole; otherwise only those pages are, in place.</p>
 <p>Another language needs its <code>tesseract-ocr-&lt;lang&gt;</code> package added to the
 <code>Dockerfile</code> and an image rebuild.</p>
+<h2 id="size-bounds-on-a-report">Size bounds on a report<a class="headerlink" href="#size-bounds-on-a-report" title="Permanent link">&para;</a></h2>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a># MAX_REPORT_CHARS=10000000
+</code></pre></div>
+<p>After ingestion, at most <code>MAX_REPORT_CHARS</code> characters of a report's text are
+kept (1000 to 50000000). A longer text is cut at the end of a line, and the
+Stage 1 entry of the stage report says how much was read.</p>
+<p>The other bounds are fixed:</p>
+<ul>
+<li>A PDF page is rendered (OCR, figures) to at most 40 million pixels. A larger
+  page is rendered at a lower resolution, down to 72 DPI; below that it is
+  skipped, and the stage report says so.</li>
+<li>A figure image above 10 MiB is not sent to the vision model.</li>
+<li>A YARA rule above 65,536 characters is not compiled, so it is not exported.
+  The mapping ledger says <code>rule_too_large</code>, for a rule quoted in a report and
+  for one of a baseline bundle.</li>
+<li>At most 500 quoted detection rules of one report are checked, all formats
+  together, and at most 4 million characters are handed to the YAML parser for
+  its Sigma rules. The others are not exported, and the mapping ledger says how
+  many (<code>rule_limit_reached</code>).</li>
+</ul>
 <h2 id="logging">Logging<a class="headerlink" href="#logging" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a># DEBUG | INFO | WARNING | ERROR
-<a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a># LOG_LEVEL=INFO
-<a id="__codelineno-30-3" name="__codelineno-30-3" href="#__codelineno-30-3"></a># text | json
-<a id="__codelineno-30-4" name="__codelineno-30-4" href="#__codelineno-30-4"></a># LOG_FORMAT=text
-<a id="__codelineno-30-5" name="__codelineno-30-5" href="#__codelineno-30-5"></a># Also write to this file (empty = stdout only), rotated at MAX_LOG_SIZE bytes,
-<a id="__codelineno-30-6" name="__codelineno-30-6" href="#__codelineno-30-6"></a># LOG_BACKUP_COUNT old files kept
-<a id="__codelineno-30-7" name="__codelineno-30-7" href="#__codelineno-30-7"></a># LOG_FILE=
-<a id="__codelineno-30-8" name="__codelineno-30-8" href="#__codelineno-30-8"></a># MAX_LOG_SIZE=10485760
-<a id="__codelineno-30-9" name="__codelineno-30-9" href="#__codelineno-30-9"></a># LOG_BACKUP_COUNT=5
-<a id="__codelineno-30-10" name="__codelineno-30-10" href="#__codelineno-30-10"></a># Startup diagnostics: only the exact value `development` logs the LLM provider
-<a id="__codelineno-30-11" name="__codelineno-30-11" href="#__codelineno-30-11"></a># check (a missing key, the endpoint and the model in use).  Any other value
-<a id="__codelineno-30-12" name="__codelineno-30-12" href="#__codelineno-30-12"></a># skips it.
-<a id="__codelineno-30-13" name="__codelineno-30-13" href="#__codelineno-30-13"></a># ENV=development
+<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a># DEBUG | INFO | WARNING | ERROR
+<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a># LOG_LEVEL=INFO
+<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a># text | json
+<a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a># LOG_FORMAT=text
+<a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a># Also write to this file (empty = stdout only), rotated at MAX_LOG_SIZE bytes,
+<a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a># LOG_BACKUP_COUNT old files kept
+<a id="__codelineno-31-7" name="__codelineno-31-7" href="#__codelineno-31-7"></a># LOG_FILE=
+<a id="__codelineno-31-8" name="__codelineno-31-8" href="#__codelineno-31-8"></a># MAX_LOG_SIZE=10485760
+<a id="__codelineno-31-9" name="__codelineno-31-9" href="#__codelineno-31-9"></a># LOG_BACKUP_COUNT=5
+<a id="__codelineno-31-10" name="__codelineno-31-10" href="#__codelineno-31-10"></a># Startup diagnostics: only the exact value `development` logs the LLM provider
+<a id="__codelineno-31-11" name="__codelineno-31-11" href="#__codelineno-31-11"></a># check (a missing key, the endpoint and the model in use).  Any other value
+<a id="__codelineno-31-12" name="__codelineno-31-12" href="#__codelineno-31-12"></a># skips it.
+<a id="__codelineno-31-13" name="__codelineno-31-13" href="#__codelineno-31-13"></a># ENV=development
 </code></pre></div>
 <p>Unset, <code>ENV</code> is <code>development</code>, so the check runs (<code>pipeline/stage3_llm.py</code>).</p>
 <p>Under Docker, <code>docker compose logs -f app worker</code> reads stdout. The root
 filesystem is read-only, so a <code>LOG_FILE</code> has to point into a volume, e.g.
 <code>/app/state/ctiparsor.log</code>.</p>
 <h2 id="monitoring">Monitoring<a class="headerlink" href="#monitoring" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a># The status file the `backup` service writes; GET /metrics reads it for the
-<a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a># backup metrics.  A missing file leaves those metrics out.
-<a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a># BACKUP_STATUS_FILE=/app/backup-status/status.json
-<a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a># A secret: the bearer token for a scraper outside loopback.  Generate it with
-<a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a># openssl rand -hex 32.  Empty: only loopback clients can read GET /metrics.
-<a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a># METRICS_TOKEN=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a># The status file the `backup` service writes; GET /metrics reads it for the
+<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a># backup metrics.  A missing file leaves those metrics out.
+<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a># BACKUP_STATUS_FILE=/app/backup-status/status.json
+<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a># A secret: the bearer token for a scraper outside loopback.  Generate it with
+<a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a># openssl rand -hex 32.  Empty: only loopback clients can read GET /metrics.
+<a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a># METRICS_TOKEN=
 </code></pre></div>
 <p><code>GET /metrics</code> needs no other setting. It is on by default and answers loopback
 clients only. With <code>METRICS_TOKEN</code> set, a client that sends it as
@@ -12285,21 +12332,21 @@ refused. Serve it only behind TLS, through the <code>proxy</code> profile
 <h2 id="expert-tuning">Expert tuning<a class="headerlink" href="#expert-tuning" title="Permanent link">&para;</a></h2>
 <p>Calibrated values: change them only alongside a measurement
 (<code>tests/eval_pipeline.py</code> is the harness for the TTP ones).</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a># Stage 2c gates
-<a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a># TTP_KEYWORD_GATE=true        # require technical keywords before proposing a technique
-<a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a># TTP_ADVISORY_GATE=true       # ignore mitigation text and table captions
-<a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a># TTP_UNWRAP_LINES=true        # rejoin lines broken by newlines before matching
-<a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a># TTP_MAX_CANDIDATES=200       # candidates kept per document
-<a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a>
-<a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a># Stage 2d / 2e batching: phrases per batch, window size in characters
-<a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a># CYNER_BATCH_SIZE=4
-<a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a># CYNER_CHUNK_CHARS=1600
-<a id="__codelineno-32-10" name="__codelineno-32-10" href="#__codelineno-32-10"></a># GLINER_BATCH_SIZE=4
-<a id="__codelineno-32-11" name="__codelineno-32-11" href="#__codelineno-32-11"></a># GLINER_CHUNK_CHARS=1600
-<a id="__codelineno-32-12" name="__codelineno-32-12" href="#__codelineno-32-12"></a>
-<a id="__codelineno-32-13" name="__codelineno-32-13" href="#__codelineno-32-13"></a># Tests and audit scripts only: skip spaCy, CyNER, GLiNER and the
-<a id="__codelineno-32-14" name="__codelineno-32-14" href="#__codelineno-32-14"></a># sentence-transformers models, so nothing is downloaded.  Never in production.
-<a id="__codelineno-32-15" name="__codelineno-32-15" href="#__codelineno-32-15"></a># SKIP_HEAVY_MODELS=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a># Stage 2c gates
+<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a># TTP_KEYWORD_GATE=true        # require technical keywords before proposing a technique
+<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a># TTP_ADVISORY_GATE=true       # ignore mitigation text and table captions
+<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a># TTP_UNWRAP_LINES=true        # rejoin lines broken by newlines before matching
+<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a># TTP_MAX_CANDIDATES=200       # candidates kept per document
+<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a>
+<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a># Stage 2d / 2e batching: phrases per batch, window size in characters
+<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a># CYNER_BATCH_SIZE=4
+<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a># CYNER_CHUNK_CHARS=1600
+<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a># GLINER_BATCH_SIZE=4
+<a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a># GLINER_CHUNK_CHARS=1600
+<a id="__codelineno-33-12" name="__codelineno-33-12" href="#__codelineno-33-12"></a>
+<a id="__codelineno-33-13" name="__codelineno-33-13" href="#__codelineno-33-13"></a># Tests and audit scripts only: skip spaCy, CyNER, GLiNER and the
+<a id="__codelineno-33-14" name="__codelineno-33-14" href="#__codelineno-33-14"></a># sentence-transformers models, so nothing is downloaded.  Never in production.
+<a id="__codelineno-33-15" name="__codelineno-33-15" href="#__codelineno-33-15"></a># SKIP_HEAVY_MODELS=
 </code></pre></div>
 <p>The Stage 2c thresholds and <code>TTP_SEMANTIC_DOMAINS</code> are in <a href="#nlp-stages">NLP stages</a>
 and <a href="#advanced">Advanced</a>.</p>
@@ -12310,23 +12357,23 @@ and publishes with <code>CTI_BIND</code> / <code>CTI_PORT</code>.</p>
 <h3 id="authentication">Authentication<a class="headerlink" href="#authentication" title="Permanent link">&para;</a></h3>
 <p><code>AUTH_MODE</code> (default <code>off</code>) turns authentication on (ADR-0097; how to set it up:
 <a href="../deployment/#authentication">deployment.md</a>):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a># off   = no authentication; the API refuses to start unless API_HOST is loopback
-<a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a>#         (127.0.0.0/8, ::1, localhost).
-<a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a># local = local accounts, roles, sessions and API tokens, created with `python -m api.admin`.
-<a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a># oidc  = sign-in with an OpenID Connect identity provider only (settings below).
-<a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a># both  = local accounts and OIDC.
-<a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a># Any other value is refused: a typo does not leave the API open.
-<a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a># AUTH_MODE=off
-<a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a># Lifetime of a web session, in hours; each request slides it.
-<a id="__codelineno-33-9" name="__codelineno-33-9" href="#__codelineno-33-9"></a># SESSION_TTL_HOURS=12
-<a id="__codelineno-33-10" name="__codelineno-33-10" href="#__codelineno-33-10"></a># Sign-in attempts allowed per client address (slowapi syntax).
-<a id="__codelineno-33-11" name="__codelineno-33-11" href="#__codelineno-33-11"></a># LOGIN_RATE_LIMIT=10/minute
+<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a># off   = no authentication; the API refuses to start unless API_HOST is loopback
+<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a>#         (127.0.0.0/8, ::1, localhost).
+<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a># local = local accounts, roles, sessions and API tokens, created with `python -m api.admin`.
+<a id="__codelineno-34-4" name="__codelineno-34-4" href="#__codelineno-34-4"></a># oidc  = sign-in with an OpenID Connect identity provider only (settings below).
+<a id="__codelineno-34-5" name="__codelineno-34-5" href="#__codelineno-34-5"></a># both  = local accounts and OIDC.
+<a id="__codelineno-34-6" name="__codelineno-34-6" href="#__codelineno-34-6"></a># Any other value is refused: a typo does not leave the API open.
+<a id="__codelineno-34-7" name="__codelineno-34-7" href="#__codelineno-34-7"></a># AUTH_MODE=off
+<a id="__codelineno-34-8" name="__codelineno-34-8" href="#__codelineno-34-8"></a># Lifetime of a web session, in hours; each request slides it.
+<a id="__codelineno-34-9" name="__codelineno-34-9" href="#__codelineno-34-9"></a># SESSION_TTL_HOURS=12
+<a id="__codelineno-34-10" name="__codelineno-34-10" href="#__codelineno-34-10"></a># Sign-in attempts allowed per client address (slowapi syntax).
+<a id="__codelineno-34-11" name="__codelineno-34-11" href="#__codelineno-34-11"></a># LOGIN_RATE_LIMIT=10/minute
 </code></pre></div>
 <p>Audit trail (ADR-0097 item 17): every state-changing request and command-line change is recorded
 (the fields are in <a href="../operations/#audit-trail">operations.md</a>). Rows older than the retention are deleted:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-34-1" name="__codelineno-34-1" href="#__codelineno-34-1"></a># Days a row of the audit table is kept.  Older rows are deleted, at most once an hour, by the API process.
-<a id="__codelineno-34-2" name="__codelineno-34-2" href="#__codelineno-34-2"></a># 0 keeps every row.  The JSON lines on standard output are not deleted by CTIParsor.
-<a id="__codelineno-34-3" name="__codelineno-34-3" href="#__codelineno-34-3"></a># AUDIT_RETENTION_DAYS=365
+<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a># Days a row of the audit table is kept.  Older rows are deleted, at most once an hour, by the API process.
+<a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a># 0 keeps every row.  The JSON lines on standard output are not deleted by CTIParsor.
+<a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a># AUDIT_RETENTION_DAYS=365
 </code></pre></div>
 <p><code>AUTH_MODE=oidc</code> and <code>both</code> need the settings below (set up in
 <a href="../deployment/#sign-in-with-an-identity-provider-oidc">deployment.md</a>). The API refuses
@@ -12334,19 +12381,30 @@ to start without the first five, with a non-https issuer or redirect URI (<code>
 for <code>localhost</code> and <code>127.0.0.1</code>), with an unreadable or empty secret file, with a role
 map that is empty or names a role other than <code>reader</code>, <code>analyst</code>, <code>admin</code>, or with
 <code>OIDC_SCOPES</code> lacking <code>openid</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-35-1" name="__codelineno-35-1" href="#__codelineno-35-1"></a># OIDC_ISSUER_URL=https://idp.example.org/realms/cti
-<a id="__codelineno-35-2" name="__codelineno-35-2" href="#__codelineno-35-2"></a># OIDC_CLIENT_ID=ctiparsor
-<a id="__codelineno-35-3" name="__codelineno-35-3" href="#__codelineno-35-3"></a># A file holding the client secret; read at each use.  No secret goes in an env var.
-<a id="__codelineno-35-4" name="__codelineno-35-4" href="#__codelineno-35-4"></a># OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
-<a id="__codelineno-35-5" name="__codelineno-35-5" href="#__codelineno-35-5"></a># The full callback URL, as registered at the provider.  Never guessed from the Host header.
-<a id="__codelineno-35-6" name="__codelineno-35-6" href="#__codelineno-35-6"></a># OIDC_REDIRECT_URI=https://cti.example.org/api/auth/oidc/callback
-<a id="__codelineno-35-7" name="__codelineno-35-7" href="#__codelineno-35-7"></a># group=role pairs; the highest role among the user's groups wins; no mapped group, no sign-in.
-<a id="__codelineno-35-8" name="__codelineno-35-8" href="#__codelineno-35-8"></a># OIDC_ROLE_MAP=cti-admins=admin,cti-analysts=analyst,cti-readers=reader
-<a id="__codelineno-35-9" name="__codelineno-35-9" href="#__codelineno-35-9"></a># OIDC_SCOPES=openid profile email
-<a id="__codelineno-35-10" name="__codelineno-35-10" href="#__codelineno-35-10"></a># OIDC_GROUPS_CLAIM=groups
-<a id="__codelineno-35-11" name="__codelineno-35-11" href="#__codelineno-35-11"></a># The username of a new account: this claim, else email, else sub.
-<a id="__codelineno-35-12" name="__codelineno-35-12" href="#__codelineno-35-12"></a># OIDC_USERNAME_CLAIM=preferred_username
+<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a># OIDC_ISSUER_URL=https://idp.example.org/realms/cti
+<a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a># OIDC_CLIENT_ID=ctiparsor
+<a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a># A file holding the client secret; read at each use.  No secret goes in an env var.
+<a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a># OIDC_CLIENT_SECRET_FILE=/run/secrets/oidc_client_secret
+<a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a># The full callback URL, as registered at the provider.  Never guessed from the Host header.
+<a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a># OIDC_REDIRECT_URI=https://cti.example.org/api/auth/oidc/callback
+<a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a># group=role pairs; the highest role among the user's groups wins; no mapped group, no sign-in.
+<a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a># OIDC_ROLE_MAP=cti-admins=admin,cti-analysts=analyst,cti-readers=reader
+<a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a># OIDC_SCOPES=openid profile email
+<a id="__codelineno-36-10" name="__codelineno-36-10" href="#__codelineno-36-10"></a># OIDC_GROUPS_CLAIM=groups
+<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a># The username of a new account: this claim, else email, else sub.
+<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a># OIDC_USERNAME_CLAIM=preferred_username
+<a id="__codelineno-36-13" name="__codelineno-36-13" href="#__codelineno-36-13"></a># The role is read at sign-in only: this many hours after the last one (1 second to 8760),
+<a id="__codelineno-36-14" name="__codelineno-36-14" href="#__codelineno-36-14"></a># the account's sessions and API tokens are refused until its owner signs in again.
+<a id="__codelineno-36-15" name="__codelineno-36-15" href="#__codelineno-36-15"></a># OIDC_ROLE_MAX_AGE_HOURS=24
 </code></pre></div>
+<p>A new password (<code>set-password</code>, or an administrator) revokes the account's API tokens and
+ends its sessions; so does a change of role.</p>
+<p><strong>Scripts under <code>AUTH_MODE=oidc</code>.</strong> A token of an OIDC account stops
+<code>OIDC_ROLE_MAX_AGE_HOURS</code> after its owner's last sign-in. For an unattended script, create a
+local account (<code>python -m api.admin create-user</code>, then <code>create-token</code>): local sign-in stays
+refused in this mode, the account's tokens are accepted until they expire or are revoked.
+Raising <code>OIDC_ROLE_MAX_AGE_HOURS</code> is the other way, and delays what a change in the identity
+provider does.</p>
 <p>Five sign-in attempts for a username within 15 minutes lock it for 15 minutes; the
 attempt is counted before the password is checked, so the account's real owner is
 locked too, and <code>python -m api.admin set-password</code> unlocks it. Start the API with
@@ -12374,30 +12432,30 @@ list decides which <code>Origin</code> a browser may write from. Cross-site writ
 (<code>Sec-Fetch-Site: cross-site</code>, or a foreign <code>Origin</code>) are refused with 403;
 curl and scripts send neither header and are not affected.</p>
 <p>Four settings govern the URL-capture tab (ADR-0029):</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-36-1" name="__codelineno-36-1" href="#__codelineno-36-1"></a># URL capture renders the page in Chromium, whose sandbox needs unprivileged
-<a id="__codelineno-36-2" name="__codelineno-36-2" href="#__codelineno-36-2"></a># user namespaces.  1, true or yes render without the sandbox, for a host or
-<a id="__codelineno-36-3" name="__codelineno-36-3" href="#__codelineno-36-3"></a># container runtime that cannot grant them: a warning is logged on every
-<a id="__codelineno-36-4" name="__codelineno-36-4" href="#__codelineno-36-4"></a># capture, and a renderer exploit on a captured page then runs code on this
-<a id="__codelineno-36-5" name="__codelineno-36-5" href="#__codelineno-36-5"></a># host.  `on` does not count here.  Unset = the sandbox stays on.
-<a id="__codelineno-36-6" name="__codelineno-36-6" href="#__codelineno-36-6"></a># CTIPARSOR_CAPTURE_UNSANDBOXED=false
-<a id="__codelineno-36-7" name="__codelineno-36-7" href="#__codelineno-36-7"></a># The capture's traffic goes through this proxy, and a URL capture is refused
-<a id="__codelineno-36-8" name="__codelineno-36-8" href="#__codelineno-36-8"></a># without it (HTTP 503).  compose sets http://capture-proxy:3128, a Squid egress
-<a id="__codelineno-36-9" name="__codelineno-36-9" href="#__codelineno-36-9"></a># filter that lets the capture reach public addresses only and resolves and
-<a id="__codelineno-36-10" name="__codelineno-36-10" href="#__codelineno-36-10"></a># connects in one step, closing the DNS-rebinding gap for every request the
-<a id="__codelineno-36-11" name="__codelineno-36-11" href="#__codelineno-36-11"></a># capture makes, redirect hops included.  Without the proxy, the capture resolves
-<a id="__codelineno-36-12" name="__codelineno-36-12" href="#__codelineno-36-12"></a># the names a second time when it connects.  The proxy is http:// or https://.
-<a id="__codelineno-36-13" name="__codelineno-36-13" href="#__codelineno-36-13"></a># CTIPARSOR_CAPTURE_PROXY=
-<a id="__codelineno-36-14" name="__codelineno-36-14" href="#__codelineno-36-14"></a># Development and tests only: capture without the proxy.  The DNS-rebinding gap
-<a id="__codelineno-36-15" name="__codelineno-36-15" href="#__codelineno-36-15"></a># is then open, and each capture logs a warning saying so.
-<a id="__codelineno-36-16" name="__codelineno-36-16" href="#__codelineno-36-16"></a># CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
-<a id="__codelineno-36-17" name="__codelineno-36-17" href="#__codelineno-36-17"></a># Largest response the capture keeps, in bytes (default 52428800, 50 MB).  It
-<a id="__codelineno-36-18" name="__codelineno-36-18" href="#__codelineno-36-18"></a># bounds what is received and what it decompresses to, while it is received: a
-<a id="__codelineno-36-19" name="__codelineno-36-19" href="#__codelineno-36-19"></a># response over it is dropped at that point, blocked and counted like a filtered
-<a id="__codelineno-36-20" name="__codelineno-36-20" href="#__codelineno-36-20"></a># resource.  At most six bodies over 1 MB are received at once.  gzip and
-<a id="__codelineno-36-21" name="__codelineno-36-21" href="#__codelineno-36-21"></a># deflate are read;
-<a id="__codelineno-36-22" name="__codelineno-36-22" href="#__codelineno-36-22"></a># another compression is refused, and the capture asks servers for none.
-<a id="__codelineno-36-23" name="__codelineno-36-23" href="#__codelineno-36-23"></a># A value of 0 or below is taken as unset.
-<a id="__codelineno-36-24" name="__codelineno-36-24" href="#__codelineno-36-24"></a># CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
+<div class="highlight"><pre><span></span><code><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a># URL capture renders the page in Chromium, whose sandbox needs unprivileged
+<a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a># user namespaces.  1, true or yes render without the sandbox, for a host or
+<a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a># container runtime that cannot grant them: a warning is logged on every
+<a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a># capture, and a renderer exploit on a captured page then runs code on this
+<a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a># host.  `on` does not count here.  Unset = the sandbox stays on.
+<a id="__codelineno-37-6" name="__codelineno-37-6" href="#__codelineno-37-6"></a># CTIPARSOR_CAPTURE_UNSANDBOXED=false
+<a id="__codelineno-37-7" name="__codelineno-37-7" href="#__codelineno-37-7"></a># The capture's traffic goes through this proxy, and a URL capture is refused
+<a id="__codelineno-37-8" name="__codelineno-37-8" href="#__codelineno-37-8"></a># without it (HTTP 503).  compose sets http://capture-proxy:3128, a Squid egress
+<a id="__codelineno-37-9" name="__codelineno-37-9" href="#__codelineno-37-9"></a># filter that lets the capture reach public addresses only and resolves and
+<a id="__codelineno-37-10" name="__codelineno-37-10" href="#__codelineno-37-10"></a># connects in one step, closing the DNS-rebinding gap for every request the
+<a id="__codelineno-37-11" name="__codelineno-37-11" href="#__codelineno-37-11"></a># capture makes, redirect hops included.  Without the proxy, the capture resolves
+<a id="__codelineno-37-12" name="__codelineno-37-12" href="#__codelineno-37-12"></a># the names a second time when it connects.  The proxy is http:// or https://.
+<a id="__codelineno-37-13" name="__codelineno-37-13" href="#__codelineno-37-13"></a># CTIPARSOR_CAPTURE_PROXY=
+<a id="__codelineno-37-14" name="__codelineno-37-14" href="#__codelineno-37-14"></a># Development and tests only: capture without the proxy.  The DNS-rebinding gap
+<a id="__codelineno-37-15" name="__codelineno-37-15" href="#__codelineno-37-15"></a># is then open, and each capture logs a warning saying so.
+<a id="__codelineno-37-16" name="__codelineno-37-16" href="#__codelineno-37-16"></a># CTIPARSOR_CAPTURE_ALLOW_DIRECT=false
+<a id="__codelineno-37-17" name="__codelineno-37-17" href="#__codelineno-37-17"></a># Largest response the capture keeps, in bytes (default 52428800, 50 MB).  It
+<a id="__codelineno-37-18" name="__codelineno-37-18" href="#__codelineno-37-18"></a># bounds what is received and what it decompresses to, while it is received: a
+<a id="__codelineno-37-19" name="__codelineno-37-19" href="#__codelineno-37-19"></a># response over it is dropped at that point, blocked and counted like a filtered
+<a id="__codelineno-37-20" name="__codelineno-37-20" href="#__codelineno-37-20"></a># resource.  At most six bodies over 1 MB are received at once.  gzip and
+<a id="__codelineno-37-21" name="__codelineno-37-21" href="#__codelineno-37-21"></a># deflate are read;
+<a id="__codelineno-37-22" name="__codelineno-37-22" href="#__codelineno-37-22"></a># another compression is refused, and the capture asks servers for none.
+<a id="__codelineno-37-23" name="__codelineno-37-23" href="#__codelineno-37-23"></a># A value of 0 or below is taken as unset.
+<a id="__codelineno-37-24" name="__codelineno-37-24" href="#__codelineno-37-24"></a># CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES=52428800
 </code></pre></div>
 <h3 id="why-the-proxy-is-required">Why the proxy is required<a class="headerlink" href="#why-the-proxy-is-required" title="Permanent link">&para;</a></h3>
 <p>The capture checks each address a host resolves to, then the browser or the
@@ -12455,41 +12513,44 @@ TAXII 2.1 push is configured strictly via environment variables (no
 <code>export_destinations</code> or <code>export_jobs</code> database rows, and no per-request URL or
 credentials). TAXII 2.1 server, pull/polling, and channels (#701) are out of
 scope.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-37-1" name="__codelineno-37-1" href="#__codelineno-37-1"></a># Base URL of the TAXII 2.1 server (https required unless listed in
-<a id="__codelineno-37-2" name="__codelineno-37-2" href="#__codelineno-37-2"></a># TAXII_DEV_ALLOWLIST; never supplied per request).
-<a id="__codelineno-37-3" name="__codelineno-37-3" href="#__codelineno-37-3"></a># TAXII_SERVER_URL=
-<a id="__codelineno-37-4" name="__codelineno-37-4" href="#__codelineno-37-4"></a># Target TAXII 2.1 collection ID (safe path segment: ^[A-Za-z0-9._-]{1,128}$ without '..').
-<a id="__codelineno-37-5" name="__codelineno-37-5" href="#__codelineno-37-5"></a># TAXII_COLLECTION_ID=
-<a id="__codelineno-37-6" name="__codelineno-37-6" href="#__codelineno-37-6"></a># Optional API root path or URL override; when unset, discovered from /taxii2/.
-<a id="__codelineno-37-7" name="__codelineno-37-7" href="#__codelineno-37-7"></a># TAXII_API_ROOT=
-<a id="__codelineno-37-8" name="__codelineno-37-8" href="#__codelineno-37-8"></a># Authentication mode: none | bearer | basic (any other value fails closed).
-<a id="__codelineno-37-9" name="__codelineno-37-9" href="#__codelineno-37-9"></a># TAXII_AUTH_TYPE=none
-<a id="__codelineno-37-10" name="__codelineno-37-10" href="#__codelineno-37-10"></a># Path to a chmod 600 regular file holding &lt;token&gt; (bearer) or &lt;user&gt;:&lt;password&gt; (basic).
-<a id="__codelineno-37-11" name="__codelineno-37-11" href="#__codelineno-37-11"></a># TAXII_AUTH_FILE=
-<a id="__codelineno-37-12" name="__codelineno-37-12" href="#__codelineno-37-12"></a># Fail-closed TLP ceiling: CLEAR | GREEN | AMBER | AMBER+STRICT | RED.
-<a id="__codelineno-37-13" name="__codelineno-37-13" href="#__codelineno-37-13"></a># TAXII_MAX_TLP=GREEN
-<a id="__codelineno-37-14" name="__codelineno-37-14" href="#__codelineno-37-14"></a># Comma-separated host[:port] entries for private RFC1918/ULA TAXII hosts (https required).
-<a id="__codelineno-37-15" name="__codelineno-37-15" href="#__codelineno-37-15"></a># TAXII_ALLOWED_HOSTS=
-<a id="__codelineno-37-16" name="__codelineno-37-16" href="#__codelineno-37-16"></a># Dev/test only: comma-separated host[:port] entries allowed over plain http (loopback only).
-<a id="__codelineno-37-17" name="__codelineno-37-17" href="#__codelineno-37-17"></a># TAXII_DEV_ALLOWLIST=
-<a id="__codelineno-37-18" name="__codelineno-37-18" href="#__codelineno-37-18"></a># Verify TLS certificate chain and hostname (set false only with TAXII_CERT_SHA256).
-<a id="__codelineno-37-19" name="__codelineno-37-19" href="#__codelineno-37-19"></a># TAXII_TLS_VERIFY=true
-<a id="__codelineno-37-20" name="__codelineno-37-20" href="#__codelineno-37-20"></a># Optional 64-hex-char SHA-256 leaf certificate fingerprint (colons allowed).
-<a id="__codelineno-37-21" name="__codelineno-37-21" href="#__codelineno-37-21"></a># TAXII_CERT_SHA256=
-<a id="__codelineno-37-22" name="__codelineno-37-22" href="#__codelineno-37-22"></a># Seconds per HTTP attempt (connect phase capped at 10 s).
-<a id="__codelineno-37-23" name="__codelineno-37-23" href="#__codelineno-37-23"></a># TAXII_TIMEOUT_S=30
-<a id="__codelineno-37-24" name="__codelineno-37-24" href="#__codelineno-37-24"></a># Bounded retry count on transient network/429/5xx failures.
-<a id="__codelineno-37-25" name="__codelineno-37-25" href="#__codelineno-37-25"></a># TAXII_MAX_ATTEMPTS=3
-<a id="__codelineno-37-26" name="__codelineno-37-26" href="#__codelineno-37-26"></a># Backoff multiplier in seconds between transient retries (backoff * attempt).
-<a id="__codelineno-37-27" name="__codelineno-37-27" href="#__codelineno-37-27"></a># TAXII_RETRY_BACKOFF_S=2
-<a id="__codelineno-37-28" name="__codelineno-37-28" href="#__codelineno-37-28"></a># Maximum manual redirect hops (each hop re-validated against SSRF rules).
-<a id="__codelineno-37-29" name="__codelineno-37-29" href="#__codelineno-37-29"></a># TAXII_MAX_REDIRECTS=5
-<a id="__codelineno-37-30" name="__codelineno-37-30" href="#__codelineno-37-30"></a># STIX objects sent per POST /collections/&lt;id&gt;/objects/ batch.
-<a id="__codelineno-37-31" name="__codelineno-37-31" href="#__codelineno-37-31"></a># TAXII_BATCH_SIZE=100
-<a id="__codelineno-37-32" name="__codelineno-37-32" href="#__codelineno-37-32"></a># Hard cap on TAXII server response bodies, in bytes (10 MiB).
-<a id="__codelineno-37-33" name="__codelineno-37-33" href="#__codelineno-37-33"></a># TAXII_MAX_RESPONSE_BYTES=10485760
-<a id="__codelineno-37-34" name="__codelineno-37-34" href="#__codelineno-37-34"></a># Maximum STIX bundle size accepted for push, in bytes (32 MiB).
-<a id="__codelineno-37-35" name="__codelineno-37-35" href="#__codelineno-37-35"></a># TAXII_MAX_BUNDLE_BYTES=33554432
+<div class="highlight"><pre><span></span><code><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a># Base URL of the TAXII 2.1 server (https required unless listed in
+<a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a># TAXII_DEV_ALLOWLIST; never supplied per request).
+<a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a># TAXII_SERVER_URL=
+<a id="__codelineno-38-4" name="__codelineno-38-4" href="#__codelineno-38-4"></a># Target TAXII 2.1 collection ID (safe path segment: ^[A-Za-z0-9._-]{1,128}$ without '..').
+<a id="__codelineno-38-5" name="__codelineno-38-5" href="#__codelineno-38-5"></a># TAXII_COLLECTION_ID=
+<a id="__codelineno-38-6" name="__codelineno-38-6" href="#__codelineno-38-6"></a># Optional API root path or URL override; when unset, discovered from /taxii2/.
+<a id="__codelineno-38-7" name="__codelineno-38-7" href="#__codelineno-38-7"></a># TAXII_API_ROOT=
+<a id="__codelineno-38-8" name="__codelineno-38-8" href="#__codelineno-38-8"></a># Authentication mode: none | bearer | basic (any other value fails closed).
+<a id="__codelineno-38-9" name="__codelineno-38-9" href="#__codelineno-38-9"></a># TAXII_AUTH_TYPE=none
+<a id="__codelineno-38-10" name="__codelineno-38-10" href="#__codelineno-38-10"></a># Path to a chmod 600 regular file holding &lt;token&gt; (bearer) or &lt;user&gt;:&lt;password&gt; (basic).
+<a id="__codelineno-38-11" name="__codelineno-38-11" href="#__codelineno-38-11"></a># TAXII_AUTH_FILE=
+<a id="__codelineno-38-12" name="__codelineno-38-12" href="#__codelineno-38-12"></a># Fail-closed TLP ceiling: CLEAR | GREEN | AMBER | AMBER+STRICT | RED.
+<a id="__codelineno-38-13" name="__codelineno-38-13" href="#__codelineno-38-13"></a># TAXII_MAX_TLP=GREEN
+<a id="__codelineno-38-14" name="__codelineno-38-14" href="#__codelineno-38-14"></a># Comma-separated host[:port] entries for private RFC1918/ULA TAXII hosts (https required).
+<a id="__codelineno-38-15" name="__codelineno-38-15" href="#__codelineno-38-15"></a># TAXII_ALLOWED_HOSTS=
+<a id="__codelineno-38-16" name="__codelineno-38-16" href="#__codelineno-38-16"></a># Dev/test only: comma-separated host[:port] entries allowed over plain http (loopback only).
+<a id="__codelineno-38-17" name="__codelineno-38-17" href="#__codelineno-38-17"></a># TAXII_DEV_ALLOWLIST=
+<a id="__codelineno-38-18" name="__codelineno-38-18" href="#__codelineno-38-18"></a># Verify TLS certificate chain and hostname.  false is refused unless TAXII_CERT_SHA256
+<a id="__codelineno-38-19" name="__codelineno-38-19" href="#__codelineno-38-19"></a># pins the certificate, or TAXII_ALLOW_INSECURE_TLS=1 is set.
+<a id="__codelineno-38-20" name="__codelineno-38-20" href="#__codelineno-38-20"></a># TAXII_TLS_VERIFY=true
+<a id="__codelineno-38-21" name="__codelineno-38-21" href="#__codelineno-38-21"></a># Send to an unverified TAXII server (credentials included).  Testing only.
+<a id="__codelineno-38-22" name="__codelineno-38-22" href="#__codelineno-38-22"></a># TAXII_ALLOW_INSECURE_TLS=0
+<a id="__codelineno-38-23" name="__codelineno-38-23" href="#__codelineno-38-23"></a># Optional 64-hex-char SHA-256 leaf certificate fingerprint (colons allowed).
+<a id="__codelineno-38-24" name="__codelineno-38-24" href="#__codelineno-38-24"></a># TAXII_CERT_SHA256=
+<a id="__codelineno-38-25" name="__codelineno-38-25" href="#__codelineno-38-25"></a># Seconds per HTTP attempt (connect phase capped at 10 s).
+<a id="__codelineno-38-26" name="__codelineno-38-26" href="#__codelineno-38-26"></a># TAXII_TIMEOUT_S=30
+<a id="__codelineno-38-27" name="__codelineno-38-27" href="#__codelineno-38-27"></a># Bounded retry count on transient network/429/5xx failures.
+<a id="__codelineno-38-28" name="__codelineno-38-28" href="#__codelineno-38-28"></a># TAXII_MAX_ATTEMPTS=3
+<a id="__codelineno-38-29" name="__codelineno-38-29" href="#__codelineno-38-29"></a># Backoff multiplier in seconds between transient retries (backoff * attempt).
+<a id="__codelineno-38-30" name="__codelineno-38-30" href="#__codelineno-38-30"></a># TAXII_RETRY_BACKOFF_S=2
+<a id="__codelineno-38-31" name="__codelineno-38-31" href="#__codelineno-38-31"></a># Maximum manual redirect hops (each hop re-validated against SSRF rules).
+<a id="__codelineno-38-32" name="__codelineno-38-32" href="#__codelineno-38-32"></a># TAXII_MAX_REDIRECTS=5
+<a id="__codelineno-38-33" name="__codelineno-38-33" href="#__codelineno-38-33"></a># STIX objects sent per POST /collections/&lt;id&gt;/objects/ batch.
+<a id="__codelineno-38-34" name="__codelineno-38-34" href="#__codelineno-38-34"></a># TAXII_BATCH_SIZE=100
+<a id="__codelineno-38-35" name="__codelineno-38-35" href="#__codelineno-38-35"></a># Hard cap on TAXII server response bodies, in bytes (10 MiB).
+<a id="__codelineno-38-36" name="__codelineno-38-36" href="#__codelineno-38-36"></a># TAXII_MAX_RESPONSE_BYTES=10485760
+<a id="__codelineno-38-37" name="__codelineno-38-37" href="#__codelineno-38-37"></a># Maximum STIX bundle size accepted for push, in bytes (32 MiB).
+<a id="__codelineno-38-38" name="__codelineno-38-38" href="#__codelineno-38-38"></a># TAXII_MAX_BUNDLE_BYTES=33554432
 </code></pre></div>
 <ul>
 <li><strong>Fail-closed TLP (<code>TAXII_MAX_TLP=GREEN</code>):</strong> checked before any DNS lookup or
@@ -12512,15 +12573,15 @@ scope.</p>
   printed in errors.</li>
 </ul>
 <h2 id="signed-exports-692">Signed exports (#692)<a class="headerlink" href="#signed-exports-692" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-38-1" name="__codelineno-38-1" href="#__codelineno-38-1"></a># File of the Ed25519 private key that signs exports (PEM, chmod 600). Unset: no signed
-<a id="__codelineno-38-2" name="__codelineno-38-2" href="#__codelineno-38-2"></a># export. Create it with `scripts/verify_export_signature.py keygen`; read at each export.
-<a id="__codelineno-38-3" name="__codelineno-38-3" href="#__codelineno-38-3"></a># EXPORT_SIGNING_KEY_FILE=
-<a id="__codelineno-38-4" name="__codelineno-38-4" href="#__codelineno-38-4"></a># Its passphrase, in a second chmod 600 file, when the key is encrypted.
-<a id="__codelineno-38-5" name="__codelineno-38-5" href="#__codelineno-38-5"></a># EXPORT_SIGNING_PASSPHRASE_FILE=
-<a id="__codelineno-38-6" name="__codelineno-38-6" href="#__codelineno-38-6"></a># The key's identifier in the trust store, and the trust store: the public file that says
-<a id="__codelineno-38-7" name="__codelineno-38-7" href="#__codelineno-38-7"></a># whether the key may still sign (rotation, revocation, dates).
-<a id="__codelineno-38-8" name="__codelineno-38-8" href="#__codelineno-38-8"></a># EXPORT_SIGNING_KEY_ID=
-<a id="__codelineno-38-9" name="__codelineno-38-9" href="#__codelineno-38-9"></a># EXPORT_SIGNING_TRUST_STORE=
+<div class="highlight"><pre><span></span><code><a id="__codelineno-39-1" name="__codelineno-39-1" href="#__codelineno-39-1"></a># File of the Ed25519 private key that signs exports (PEM, chmod 600). Unset: no signed
+<a id="__codelineno-39-2" name="__codelineno-39-2" href="#__codelineno-39-2"></a># export. Create it with `scripts/verify_export_signature.py keygen`; read at each export.
+<a id="__codelineno-39-3" name="__codelineno-39-3" href="#__codelineno-39-3"></a># EXPORT_SIGNING_KEY_FILE=
+<a id="__codelineno-39-4" name="__codelineno-39-4" href="#__codelineno-39-4"></a># Its passphrase, in a second chmod 600 file, when the key is encrypted.
+<a id="__codelineno-39-5" name="__codelineno-39-5" href="#__codelineno-39-5"></a># EXPORT_SIGNING_PASSPHRASE_FILE=
+<a id="__codelineno-39-6" name="__codelineno-39-6" href="#__codelineno-39-6"></a># The key's identifier in the trust store, and the trust store: the public file that says
+<a id="__codelineno-39-7" name="__codelineno-39-7" href="#__codelineno-39-7"></a># whether the key may still sign (rotation, revocation, dates).
+<a id="__codelineno-39-8" name="__codelineno-39-8" href="#__codelineno-39-8"></a># EXPORT_SIGNING_KEY_ID=
+<a id="__codelineno-39-9" name="__codelineno-39-9" href="#__codelineno-39-9"></a># EXPORT_SIGNING_TRUST_STORE=
 </code></pre></div>
 <ul>
 <li><strong>Off by default.</strong> Without <code>EXPORT_SIGNING_KEY_FILE</code>, the route <code>GET /api/jobs/{id}/bundle/signed</code> answers 404, the button

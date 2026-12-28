@@ -4136,6 +4136,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-28-the-other-fields-are-data-too" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-28): the other fields are data too
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10455,6 +10466,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2026-12-28-the-other-fields-are-data-too" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2026-12-28): the other fields are data too
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10562,7 +10584,7 @@ finding:</p>
   the prompt as well as the configuration: the ADR-0072 runs are compared on
   <code>d580e8c</code>, and the configuration they select needs one dev run with this
   prompt before the single test run.</li>
-<li>Names inside claims (3d, 3f, 4c) and entity lists stay outside the markers.
+<li>(Changed by the amendment of 2026-12-28.) Names inside claims (3d, 3f, 4c) and entity lists stay outside the markers.
   They are short strings already checked against the text (Stage 3b); the
   invisible-character and markup rules still apply to them.</li>
 <li>A chunk whose prompt exceeds <code>LLM_MAX_PROMPT_LENGTH</code> now loses the end of
@@ -10571,6 +10593,25 @@ finding:</p>
 <li>Tests: <code>tests/test_stage3.py</code> (<code>TestSanitizeKeepsIntelligence</code>,
   <code>TestSpotlighting</code>, <code>TestPromptVocabulary</code>), <code>tests/test_stage3_calls.py</code>.</li>
 </ul>
+<h2 id="amendment-2026-12-28-the-other-fields-are-data-too">Amendment (2026-12-28): the other fields are data too<a class="headerlink" href="#amendment-2026-12-28-the-other-fields-are-data-too" title="Permanent link">&para;</a></h2>
+<ol>
+<li><strong>The nonce is one the prompt does not contain.</strong> It is still a hash of the
+   text, so the same report gives the same prompt. When the report or another
+   field holds that value, the hash is taken again until neither does.</li>
+<li><strong>Every field made from the report is enclosed.</strong> A template field alone on
+   its line (context, detected entities, claims, questions, pairs, candidates,
+   coreference notes) goes between <code>&lt;&lt;&lt;DATA n&gt;&gt;&gt;</code> and <code>&lt;&lt;&lt;END DATA n&gt;&gt;&gt;</code>, and
+   <code>DATA_RULE</code> names those markers in the system prompt. A name inside a
+   sentence (4c) is written on one line, without quotation marks, in 300
+   characters at most.</li>
+<li><strong>The context of a figure</strong> goes through the sanitiser and between the same
+   markers; <code>PROMPT_VERSION</code> is 3, so cached reads are not reused.</li>
+<li><strong>Stage 3f in <code>verify</code> mode holds what nobody decided.</strong> A technique whose
+   check failed, could not be read, or gave no single verdict goes to review, as
+   a relationship does in Stage 3d (ADR-0082). It used to ship.</li>
+</ol>
+<p>These changes alter the prompts and the prompt fingerprint. Scores measured
+before them describe the earlier prompts.</p>
 
 
 

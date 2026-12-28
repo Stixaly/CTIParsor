@@ -10577,6 +10577,7 @@ and a token of your own.</p>
 <li><strong>Do not count on the order.</strong> <code>occurred_at</code> gives it.</li>
 <li><strong>Answer 2xx</strong> within ten seconds, and do the work after.</li>
 </ol>
+<p>An event id holds no <code>.</code>: refuse a request whose id has one.</p>
 <p><code>scripts/verify_webhook_signature.py</code> checks one request from a command line.</p>
 <h2 id="when-the-receiver-does-not-answer">When the receiver does not answer<a class="headerlink" href="#when-the-receiver-does-not-answer" title="Permanent link">&para;</a></h2>
 <table>

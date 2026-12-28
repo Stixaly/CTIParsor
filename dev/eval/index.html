@@ -10554,9 +10554,9 @@ tables 3 and 10, and the repository):</p>
 <p><code>--release X.Y</code> downloads the three bundles (Enterprise, Mobile, ICS) of that
 release of mitre-attack/attack-stix-data into <code>data/attack-stix/vX.Y/</code> and
 checks each against the sha256 GitHub publishes. Without <code>--release</code> the
-script fetches <code>enterprise-attack.json</code> from the master branch of mitre/cti,
-which is the latest release (20.0 on 2026-10-18). The default track's mapping
-refuses that file: it looks for the release's Enterprise bundle by sha256
+script fetches the default track's release the same way and copies its
+<code>enterprise-attack.json</code> to <code>data/</code>. The default track's mapping
+looks for the release's Enterprise bundle by sha256
 (<code>data/enterprise-attack.json</code> at <code>f7eaf37f…</code>, or
 <code>data/attack-stix/v19.2/enterprise-attack.json</code> at <code>dc1639…</code>), never by name,
 and says what to download when neither is there (ADR-0087).</p>

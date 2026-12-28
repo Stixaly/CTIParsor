@@ -10879,7 +10879,8 @@ string that a wrapped line cut, and it adds an <code>import</code> the report de
 outside the rule. The compile runs with <code>include</code> disabled, so the server never
 opens a file the report names. A rule that includes a file cannot be checked on
 its own, and it is refused. A rule that still does not compile is left out
-(<code>rule_does_not_compile</code>), and the Graph page lists it with the compiler's
+(<code>rule_does_not_compile</code>, or <code>rule_too_large</code> for a rule above 65,536
+characters), and the Graph page lists it with the compiler's
 message (<a href="../adr/0067-quoted-yara-rules-ship-only-if-they-compile/">ADR-0067</a>).
 Sigma, Suricata and Snort rules go through the parsers OpenCTI uses for them,
 when those parsers are installed. Without one, the rule ships unchecked, as a
@@ -10967,6 +10968,7 @@ has one reason:</p>
   bundle, and the older copy is excluded.</li>
 <li><code>baseline_rule_refused</code>: a YARA, Sigma, Suricata or Snort Indicator that its
   checker refuses. A rule whose checker is not installed is kept, with a warning.</li>
+<li><code>rule_too_large</code>: a YARA Indicator above 65,536 characters, which is not compiled.</li>
 <li><code>baseline_id_collision</code>: an object takes the id of CTIParsor's author identity
   (with another name or identity class) or of its TLP or PAP marking (with
   another level).</li>

@@ -10933,7 +10933,8 @@ not answer, each process counts in its own memory.
 <p>An admin can do the same from the web interface, on the Access page (sidebar): create a
 local user, change a role, disable or enable an account, set a password, and create or
 revoke any token. Every user has a "My tokens" page for their own tokens. A token is shown
-once, when it is created. Disabling a user ends their sessions and revokes no token; a
+once, when it is created. A new password or a change of role ends the user's sessions and
+revokes their tokens. Disabling a user ends their sessions and revokes no token; a
 disabled user's tokens are refused until the account is enabled again. An admin cannot
 disable or demote their own account, and the last enabled admin cannot be disabled or
 demoted. The command line stays available and uses the same functions; it is the way to
@@ -11151,6 +11152,12 @@ and removes only newly created files.</p>
 <a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a>chmod<span class="w"> </span><span class="m">640</span><span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chown<span class="w"> </span><span class="m">0</span>:101<span class="w"> </span>docker/nginx/certs/cti.key
 <a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>proxy<span class="w"> </span>up<span class="w"> </span>-d<span class="w">       </span><span class="c1"># https://&lt;host&gt;:8443</span>
 </code></pre></div>
+<p>Use a long generated password, for example the output of <code>openssl rand -base64
+24</code>, and keep it in a password manager. nginx limits each client address to 10
+requests a second (bursts of 1000, then <code>429</code>; clients behind one NAT, or behind
+Docker Desktop or rootless Docker, share one address), which slows guessing down but
+does not stop it: a short or reused password can still be found, from one
+address over time or from many at once.</p>
 <p>Without <code>htpasswd</code>, <code>printf 'alice:%s\n' "$(openssl passwd -6)"</code> writes a
 salted SHA-512-crypt entry, which nginx also reads. Do not use
 <code>openssl passwd -apr1</code>: APR1 is built on MD5. An existing <code>$apr1$</code> line still
@@ -11373,17 +11380,47 @@ wheel/deb bundle):</p>
    directory, check the transfer with <code>sha256sum -c
    cti-parsor-offline-docker-*.tar.sha256</code>, then
    <code>mkdir ctiparsor &amp;&amp; tar xzf ctiparsor-src.tar.gz -C ctiparsor</code>,
-   <code>cd ctiparsor</code>, <code>tar xf ../cti-parsor-offline-docker-*.tar</code>, then
-   <code>bash setup.sh --offline=offline</code>. Checksums and the image architecture are
-   verified before anything is loaded; <code>docker compose up -d</code> is the only step
+   <code>mkdir bundle &amp;&amp; tar xf cti-parsor-offline-docker-*.tar -C bundle</code>,
+   <code>cd ctiparsor</code>, then
+   <code>OFFLINE_BUNDLE_DIGEST=&lt;sha256&gt; bash setup.sh --offline=../bundle/offline</code> (see
+   <em>Where the bundle comes from</em>, below). The bundle's origin, its checksums and
+   the image architecture are verified before anything is loaded;
+   <code>docker compose up -d</code> is the only step
    left afterward — no <code>bootstrap</code> run needed, the data is already restored.
    The archives <code>cti-cache.tar.gz</code> and, when the bundle has a model,
    <code>ollama-models.tar.gz</code> are required: a missing one stops the install. The
    restore also stops on a database that holds a row outside the rule store (see
    below).
    The source tree must be at the bundle's revision (<code>BUNDLE_GIT_REV</code> in
-   <code>offline/bundle.env</code>); nothing checks it.</li>
+   <code>bundle/offline/bundle.env</code>); nothing checks it.</li>
 </ol>
+<p><strong>Where the bundle comes from.</strong> <code>SHA256SUMS</code> and the <code>.tar.sha256</code> travel with
+the files they cover: whoever can change the bundle can rewrite them, so they
+only catch accidental damage. <code>setup.sh --offline</code>,
+<code>check_offline_bundle_docker.sh</code> and <code>update_offline_corpora.sh</code> therefore load
+nothing until one of these holds:</p>
+<ul>
+<li><strong>A signature.</strong> Package with <code>OFFLINE_SIGNING_KEY=&lt;SSH private key&gt;</code> (for
+  example one made by <code>ssh-keygen -t ed25519</code>): it writes <code>SHA256SUMS.sig</code>. On
+  the target, <code>OFFLINE_ALLOWED_SIGNERS=&lt;file&gt;</code> names an
+  <a href="https://man.openbsd.org/ssh-keygen#ALLOWED_SIGNERS">allowed_signers file</a>,
+  one line per trusted signer: <code>alice@example.org ssh-ed25519 AAAA...</code>. Carry
+  that file to the target once, apart from the bundles.</li>
+<li><strong>A digest.</strong> The packaging script prints the sha256 of <code>SHA256SUMS</code>. Send it
+  by another channel than the bundle (phone, a signed message) and pass it as
+  <code>OFFLINE_BUNDLE_DIGEST=&lt;sha256&gt;</code>.</li>
+<li><strong>Neither.</strong> <code>OFFLINE_ALLOW_UNVERIFIED=1</code> installs the bundle anyway, with a
+  warning: you are trusting every hand and medium it went through, with code
+  that runs on this host.</li>
+</ul>
+<p>Where <code>ssh-keygen</code> is installed, a signature that does not match <code>SHA256SUMS</code>
+is refused in every case. A file in the bundle that <code>SHA256SUMS</code> does not list is
+always refused. Unpack the tarball in an empty directory outside the source tree,
+as above: it is unpacked before it can be checked. Keep that directory on a local
+disk that only you can write to until the install ends. For a bundle packaged
+before this check, run <code>sha256sum offline/SHA256SUMS</code> on the machine that built it.
+The source archive is not covered by these checks: compare its sha256 by the
+same other channel, or take it from the release you trust.</p>
 <p>On a host with the classic image store (overlay2 without the containerd
 snapshotter), <code>setup.sh --offline</code> writes a <code>compose.override.yaml</code> next to
 <code>compose.yaml</code> that names the plain tag of each service whose pinned image
@@ -11416,7 +11453,8 @@ in.</p>
 <p>Corpora can be refreshed without losing reports:
 <code>scripts/package_offline_corpora.sh</code> on the connected machine, then
 <code>scripts/update_offline_corpora.sh</code> on the target
-(the commands are in the README's offline section). It replaces <code>corpora/</code> in
+(the commands are in the README's offline section; the bundle's origin is proven
+the same way as above). It replaces <code>corpora/</code> in
 the <code>cti-cache</code> volume and rebuilds the rule store from the clones, reading them
 from disk. The models and the job store are not touched. Run it while no report
 is running, because the rebuild commits one statement at a time.</p>
