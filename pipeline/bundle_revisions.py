@@ -516,6 +516,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "The model marks a relationship as past only when the report says it was over before the activity described; a "
      "verb in the past tense is current (#954)",
      "extraction"),
+    ("9ff39ca8", "2026-12-28",
+     "The lists and names quoted in the prompts are enclosed like the report text; with TTP_MODE=verify a technique "
+     "without a clear verdict is held for review; only well-formed ATT&CK and CAPEC ids become references",
+     "extraction"),
 )
 
 
