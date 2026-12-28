@@ -10457,8 +10457,9 @@ entry per real-world thing, not per mention.</p>
   between two merely co-cited entities counts as a false positive.</li>
 <li>Every relation carries an <strong><code>assertion</code></strong> (gold format v2, mandatory):</li>
 <li><code>assertion: "stated"</code> — the report states the relation, with the <code>quote</code>
-    that shows it. The primary relation score (<code>relations.stated</code>) holds the
-    pipeline to exactly these.</li>
+    that shows it. <code>relations.stated</code> holds the
+    pipeline to exactly these. <code>relations.covered</code> leaves out <code>targets</code> and the
+    detection rules.</li>
 <li><code>assertion: "enrichment"</code> — the relation is verifiable in an external
     base (ATT&amp;CK, a public database) but is ABSENT from the report. It must
     carry a <code>provenance</code>: <code>{"source": ..., "version": ..., "ref_id": ...}</code>
@@ -10480,6 +10481,15 @@ technique or relationship is <strong>mentioned but not asserted</strong>:</p>
 <p>Format: <code>{"kind": "technique", "id": "T1547", "quote": "...", "why": "negated"}</code>
 or <code>{"kind": "relation", "triple": ["APT29", "uses", "Mimikatz"], ...}</code>.
 The score counts how many of them the pipeline wrongly outputs.</p>
+<p>On a relation marked <code>negated</code>, a second field, <code>kind_detail</code>, says what the sentence does:</p>
+<ul>
+<li><code>explicit_denial</code> — the report says that the link does not exist: "Orion did not use Nacre".</li>
+<li><code>inconclusive</code> — the report looks at the link and leaves it open: "the evidence is not enough to attribute it to Orion".</li>
+<li>no field — the relation has not been ruled on, or the report does not speak of the link.</li>
+</ul>
+<p>A person sets it after reading the sentence. <code>why: negated</code> never becomes a denial by itself, and the field changes no
+verdict: it says how to read one (<a href="../negative-relations-1407/">negative-relations-1407.md</a>). A technique has none, because
+a STIX technique carries no polarity.</p>
 <h2 id="7-agreement">7. Agreement<a class="headerlink" href="#7-agreement" title="Permanent link">&para;</a></h2>
 <p>For 3 to 5 reports, a second annotator annotates <strong>independently</strong> (from the
 source file, not from your gold), stored apart in

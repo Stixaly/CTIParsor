@@ -10367,12 +10367,21 @@ Stages 4 and 5 stay on, it writes each report's bundle, and
 <a id="__codelineno-1-52" name="__codelineno-1-52" href="#__codelineno-1-52"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation<span class="w"> </span>agreement<span class="w"> </span>&lt;gold_a.json&gt;<span class="w"> </span>&lt;gold_b.json&gt;<span class="w">   </span><span class="c1"># per-layer F1 + the annotator pair</span>
 </code></pre></div>
 <p><code>inhouse-score</code> publishes the relations twice (gold format v2, issue #933):
-<code>relations.stated</code> against the stated relations — the <strong>primary</strong> metric —
+<code>relations.stated</code> against the stated relations — the historical metric —
 and <code>relations.with_enrichment</code> against the whole gold (enrichments included),
 each with tp/fp/fn and precision/recall/f1 in micro AND macro, per document
 AND per STIX type of the triple (how a macro average counts an empty document:
 <a href="#macro-averages">below</a>); the report is format <code>inhouse-score/3</code> when
-both exist. <code>inhouse-compare</code> accepts <code>/3</code> vs <code>/3</code> (and the historical <code>/2</code> vs
+both exist.</p>
+<p>With <code>--from bundle</code>, it also publishes <code>relations.covered</code>, the <strong>primary</strong> metric since
+2026-12-28 (#1022): the stated relations without the two kinds the annotation does
+not cover, <code>targets</code> (the victims) and the <code>indicates</code> of a detection rule (YARA,
+Sigma…). <code>relations_covered.set_aside</code> counts them: how many the run found, and how
+many victims are annotated (a rule has no name in the annotation, so its count is always 0). They are neither right nor wrong, so <strong>always give this count next to
+the score</strong>: a change that adds hundreds of wrong victims does not move
+<code>relations.covered</code>. <code>relations.stated</code> stays published to compare with older pages.
+<code>inhouse-compare</code> prints <code>set_aside</code> for both runs; a report made before this change has none, so score its run again.</p>
+<p>About the comparison: <code>inhouse-compare</code> accepts <code>/3</code> vs <code>/3</code> (and the historical <code>/2</code> vs
 <code>/2</code>), refuses <code>/2</code> vs <code>/3</code> with exit 2. By default it still refuses two
 reports whose gold hashes differ (exit 2); <code>--allow-gold-change</code> compares them
 anyway and publishes the change: <code>gold_changed</code>, <code>documents_added</code> /

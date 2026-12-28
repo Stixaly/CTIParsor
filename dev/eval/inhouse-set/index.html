@@ -10418,7 +10418,10 @@ is refused with a named error (doc_id, size) — never parsed.</p>
 external base, absent from the report, with <code>provenance</code> and never a report
 quote — see <a href="../annotation-guide/">annotation-guide.md</a> section 5). A v1 file
 (no <code>format</code>) is still accepted; a relation without <code>assertion</code> counts as
-<code>stated</code>. The <strong>primary relation metric is <code>relations.stated</code></strong>; the report
+<code>stated</code>. The <strong>primary relation metric is <code>relations.covered</code></strong> since 2026-12-28
+(<code>inhouse-score --from bundle</code> only): the
+stated relations without the victims (<code>targets</code>) and the detection rules, which this set does not annotate
+(<a href="../">README.md</a>). <code>relations.stated</code> holds them all, and was the primary metric before. The report
 also publishes <code>relations.with_enrichment</code> (predictions vs the whole gold),
 each with tp/fp/fn and P/R/F1 in micro and macro, per document and per STIX
 type of the triple. The score report is format <code>inhouse-score/3</code> when both
