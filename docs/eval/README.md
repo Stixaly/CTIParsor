@@ -133,12 +133,23 @@ python -m evaluation agreement <gold_a.json> <gold_b.json>   # per-layer F1 + th
 ```
 
 `inhouse-score` publishes the relations twice (gold format v2, issue #933):
-`relations.stated` against the stated relations — the **primary** metric —
+`relations.stated` against the stated relations — the historical metric —
 and `relations.with_enrichment` against the whole gold (enrichments included),
 each with tp/fp/fn and precision/recall/f1 in micro AND macro, per document
 AND per STIX type of the triple (how a macro average counts an empty document:
 [below](#macro-averages)); the report is format `inhouse-score/3` when
-both exist. `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
+both exist.
+
+With `--from bundle`, it also publishes `relations.covered`, the **primary** metric since
+2026-12-28 (#1022): the stated relations without the two kinds the annotation does
+not cover, `targets` (the victims) and the `indicates` of a detection rule (YARA,
+Sigma…). `relations_covered.set_aside` counts them: how many the run found, and how
+many victims are annotated (a rule has no name in the annotation, so its count is always 0). They are neither right nor wrong, so **always give this count next to
+the score**: a change that adds hundreds of wrong victims does not move
+`relations.covered`. `relations.stated` stays published to compare with older pages.
+`inhouse-compare` prints `set_aside` for both runs; a report made before this change has none, so score its run again.
+
+About the comparison: `inhouse-compare` accepts `/3` vs `/3` (and the historical `/2` vs
 `/2`), refuses `/2` vs `/3` with exit 2. By default it still refuses two
 reports whose gold hashes differ (exit 2); `--allow-gold-change` compares them
 anyway and publishes the change: `gold_changed`, `documents_added` /
@@ -414,8 +425,11 @@ Measurement pages that the sections above do not link:
 - [relation-false-positives-2026-11.md](relation-false-positives-2026-11.md) — where the 2,041 relation false positives of the 1.0 candidate run come from: producing method, inference rule, relationship type, endpoints, gold link, and a 30-sample reading against the text (2026-11-09).
 - [inhouse-bundle-2026-12-13.md](inhouse-bundle-2026-12-13.md) — the reference re-measure on gold v2 (run `inhouse-ref-20261213-qwen4`, base `739be178`, `qwen4-35b-a3b`, a non-qualified configuration): aggregates, per report, and the same-gold comparison with the rescored `qualified-vllm-inhouse-2` (2026-12-13).
 - [relation-fp-taxonomy-2026-12-13.md](relation-fp-taxonomy-2026-12-13.md) — taxonomy of that run's 489 relation false positives into one primary cause each, analysis of its 192 false negatives, and the ordered improvement plan (2026-12-13).
+- [relation-readings-1022.md](relation-readings-1022.md) — two AI models read the 346 relationships of a run in their reports: 131 of the 222 counted as wrong are right, and the automatic classes do not say why the others are wrong (2026-12-27).
+- [selective-export-934.md](selective-export-934.md) — whether another score would export more relationships at the same risk: no estimator is shown to beat the shipped score, and none can promise 90 % (2026-12-27).
 - [ioc-role-2026-12.md](ioc-role-2026-12.md) — where the 258 IoC false positives of the qualified in-house run come from, and the before/after measure of the #958 role rules on the Indicator layer (2026-12-06, ADR-0116).
 - [ioc-promotion-958.md](ioc-promotion-958.md) — from the observable to the Indicator on three archived runs: expected IoCs with, without an Indicator or missing, benign observables promoted, links and orphans (2026-12-27, no model call).
+- [annotated-fields-2026-12.md](annotated-fields-2026-12.md) — the role rules, the command extractor and the property lexicon against provisional annotations of the 8 in-house reports (2026-12-27, no model call): no default changes (#958, #974, #975).
 - [gazetteer-policy-2026-10.md](gazetteer-policy-2026-10.md) — Stage 2b with and without the gazetteer's ordinary-word policy, on AnnoCTR train and dev.
 - [ner-precision-2026-10.md](ner-precision-2026-10.md) — the CyNER and spaCy precision filters (ADR-0088), designed on train and measured on dev; two adopted.
 - [ner-malware-2026-10.md](ner-malware-2026-10.md) — one malware-precision lead, measured once on AnnoCTR test (2026-10-19): not adopted.
@@ -424,10 +438,12 @@ Measurement pages that the sections above do not link:
 - [llm-inference-live-2026-12.md](llm-inference-live-2026-12.md) — one real run of the inference settings comparison on three synthetic texts (2026-12-26): an example of the tool, no setting recommended.
 - [llm-inference-settings-dev-2026-12.md](llm-inference-settings-dev-2026-12.md) — passage size, answer ceiling and parallel calls on the 16 AnnoCTR dev reports, extraction alone (2026-12-27); no default changed (#1435)
 - [encoder-trial-2026-12.md](encoder-trial-2026-12.md) — ATTACK-BERT and SecureBERT 2.0 against MiniLM as the ATT&CK retrieval encoder, on AnnoCTR train and dev, no LLM (2026-12-22): not adopted, MiniLM stays.
-- [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost; the check stays off
+- [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost, and one name in four uses; the check stays off
 - [coref-review-951.md](coref-review-951.md) — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect
 - [opencti-ranges-claims-2026-12-27.md](opencti-ranges-claims-2026-12-27.md) — IP ranges, claims and denied links imported into a test OpenCTI and read back
 - [assertion-status-readback-2026-12.md](assertion-status-readback-2026-12.md) — the status of a claim followed from the sentence to OpenCTI and a TAXII server, and what a true but unrelated quote does (#954)
+- [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source; with "past" defined in the prompts, the verification marks none of 124 current claims as past (#954)
+- [annotation-agreement-2026-12.md](annotation-agreement-2026-12.md) — two annotations of three in-house reports compared, a provisional `human/ai` pair: F1 0.933 on IoCs, 0.639 on relationships, and the rulings that came out of it (2026-12-27, #933).
 - [selection-cut-off-2026-10.md](selection-cut-off-2026-10.md) — Stage 3f selection answers cut off at `LLM_MAX_OUTPUT_TOKENS` on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).
 - [ttp-barrier-bench-2026-12-27.md](ttp-barrier-bench-2026-12-27.md) — what Stage 3f keeps and refuses, on true and false techniques of the same passages, by kind of error (#960).
 - [selection-loop-2026-10.md](selection-loop-2026-10.md) — the Stage 3f selection loop (about one call in 65 on AnnoCTR dev) and three changes measured against it.

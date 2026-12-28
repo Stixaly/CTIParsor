@@ -195,15 +195,18 @@ def _iter_chunks_chars(text: str) -> Iterator[tuple[str, int]]:
 def _iter_chunks_tokens(text: str, tokenizer: Any) -> Iterator[tuple[str, int]]:
     """#1245 — windows of at most _CHUNK_TOKENS tokens (so under the model's
     _MODEL_TOKEN_LIMIT, read in full), overlapping by up to _OVERLAP_TOKENS
-    tokens.  Built word by word, never cutting inside a word; one word longer
-    than the budget is yielded whole (the model will cut it, and that cut is
-    counted, not hidden — #982)."""
+    tokens.  Built word by word, never cutting inside a word, except a word
+    longer than the budget: it is cut into pieces (_pieces, #1791)."""
     words = [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
     n = len(words)
     i = 0
     while i < n:
         start = words[i][0]
         end = words[i][1]
+        if end - start > _CHUNK_CHARS or _count_tokens(tokenizer, text[start:end]) > _CHUNK_TOKENS:
+            yield from _pieces(text, start, end, tokenizer)
+            i += 1
+            continue
         j = i
         while j + 1 < n and _count_tokens(tokenizer, text[start:words[j + 1][1]]) <= _CHUNK_TOKENS:
             j += 1
@@ -218,6 +221,21 @@ def _iter_chunks_tokens(text: str, tokenizer: Any) -> Iterator[tuple[str, int]]:
         while k > i and _count_tokens(tokenizer, text[words[k][0]:end]) > _OVERLAP_TOKENS:
             k -= 1
         i = max(k, i + 1)
+
+
+def _pieces(text: str, start: int, end: int, tokenizer: Any) -> Iterator[tuple[str, int]]:
+    """#1791 — text[start:end], one unbroken word, in overlapping pieces within
+    the token budget.  GLiNER's own limit counts words, not subword tokens: an
+    inline base64 image reached the model whole, and its memory grows with the
+    square of the tokens.  A page in a script without spaces is such a word
+    too, so the pieces are read, not dropped."""
+    while start < end:
+        piece = text[start:min(end, start + _CHUNK_CHARS)]      # never the whole word: each count stays cheap
+        size = max(1, _chars_within(tokenizer, piece, _CHUNK_TOKENS))
+        yield piece[:size], start
+        if start + size >= end:
+            return
+        start += max(1, size - size * min(_OVERLAP_TOKENS, _CHUNK_TOKENS // 2) // _CHUNK_TOKENS)
 
 
 def _tokenizer_of(model: Any) -> Any:
@@ -252,17 +270,21 @@ def _count_tokens(tokenizer: Any, text: str) -> int:
     return len(ids)
 
 
-def _chars_within_token_limit(tokenizer: Any, chunk_text: str) -> int:
-    """The longest prefix of *chunk_text* that stays within _MODEL_TOKEN_LIMIT
-    tokens — the part of a chunk the model really read before cutting it."""
+def _chars_within(tokenizer: Any, chunk_text: str, limit: int) -> int:
+    """The longest prefix of *chunk_text* that stays within *limit* tokens."""
     lo, hi = 0, len(chunk_text)
     while lo < hi:
         mid = (lo + hi + 1) // 2
-        if _count_tokens(tokenizer, chunk_text[:mid]) <= _MODEL_TOKEN_LIMIT:
+        if _count_tokens(tokenizer, chunk_text[:mid]) <= limit:
             lo = mid
         else:
             hi = mid - 1
     return lo
+
+
+def _chars_within_token_limit(tokenizer: Any, chunk_text: str) -> int:
+    """The part of a chunk the model really read before cutting it, at _MODEL_TOKEN_LIMIT tokens."""
+    return _chars_within(tokenizer, chunk_text, _MODEL_TOKEN_LIMIT)
 
 
 def _unread_share(text: str, chunks: list[tuple[str, int]], tokenizer: Any) -> tuple[int, float]:

@@ -12,6 +12,8 @@ from pipeline.orchestrator import Document, RunOptions, run_document
 def _no_heavy_models(monkeypatch):
     for module in ("pipeline.stage2c_ttp_semantic", "pipeline.stage2d_cyner", "pipeline.stage2e_gliner"):
         monkeypatch.setattr(f"{module}._SKIP_HEAVY", True)
+    # Stage 2c of the select mode: with its model, it proposes candidates that the model mock does not answer for.
+    monkeypatch.setattr("pipeline.ttp_retrieval.retrieval_available", lambda: False)
 
 
 def _opts(**kw) -> RunOptions:

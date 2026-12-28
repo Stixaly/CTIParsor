@@ -180,12 +180,13 @@ def test_without_a_tokenizer_the_char_windows_apply():
     assert list(stage2e_gliner._iter_chunks(text, None)) == list(stage2e_gliner._iter_chunks(text))
 
 
-def test_a_single_word_longer_than_the_budget_is_yielded_whole_and_the_iteration_ends(monkeypatch):
-    """One 5 000-char blob (base64-like): one window, no crawl, no infinite loop.
-    The model will cut it — that cut is counted, never hidden (#982)."""
+def test_the_iteration_ends_on_a_word_longer_than_the_budget(monkeypatch):
+    """One 5 000-char blob (base64-like): pieces of the budget, no infinite loop (#1791)."""
     monkeypatch.setattr(stage2e_gliner, "_CHUNK_TOKENS", 10)
+    monkeypatch.setattr(stage2e_gliner, "_OVERLAP_TOKENS", 2)
     chunks = list(stage2e_gliner._iter_chunks("x" * 5000, _FakeTokenizer()))
-    assert chunks == [("x" * 5000, 0)]
+    assert {len(t) for t, _ in chunks[:-1]} == {28}             # 10 tokens at 0.35 token/char
+    assert chunks[-1][1] + len(chunks[-1][0]) == 5000
 
 
 def test_unread_text_is_reported_above_the_threshold(_token_model, monkeypatch):

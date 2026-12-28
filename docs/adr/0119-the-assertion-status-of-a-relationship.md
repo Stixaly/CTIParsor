@@ -28,7 +28,7 @@ in the text itself:
 |---|---|---|
 | polarity | `affirmed` \| `denied` | "no evidence that X used Y", "X did not use Y" |
 | modality | `certain` \| `probable` \| `hypothetical` + the founding word | "likely", "may", "appears to" |
-| epoch | `current` \| `past` | "in 2019, X used Y" (the date itself stays in `times`, ADR-0063) |
+| epoch | `current` \| `past` | "previously used", "in an earlier campaign" (see the amendment of 2026-12-28; a date stays in `times`, ADR-0063) |
 | source | `report` \| `named_third_party` + the named party | "Vendor Z attributes Y to X" |
 
 ## Decision
@@ -128,6 +128,16 @@ until this date: `pipeline/edge_justification.py` now puts it under the title of
 description for any status other than affirmed / certain / current / report, and the
 review badge shows the epoch and the source as well. A relationship that is not
 plainly affirmed still keeps its confidence: a ceiling is the open decision of #1047.
+
+*Amendment 2026-12-27 (#954).* `past` is kept only when the quoted sentence places the claim in time: a year, or a
+word such as "previously". Without one, the epoch is `current`, the default. The model gave `past` to any verb in the
+past tense, so most links marked so were not. The claim is not held for review, unlike one whose modality word is
+missing: the link stays right without the mark. Stage 3d counts these in `llm_stats` (`rel_assertion_past_unbacked`).
+The words are looked for in English; a year is read in any language.
+
+*Amendment 2026-12-28 (#954).* The prompts define `past`: the report says that the relationship was over before the
+activity it describes. A verb in the past tense, or the date of that activity, is `current`. The check of the date stays.
+Measured in `docs/eval/assertion-accuracy-2026-12.md`.
 
 ## Consequences
 

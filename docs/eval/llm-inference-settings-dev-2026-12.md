@@ -3,8 +3,9 @@
 [llm-inference-live-2026-12.md](llm-inference-live-2026-12.md) ran the comparison tool on three synthetic texts. This
 page is a run on real annotated reports: the 16 of the AnnoCTR **dev** split, on 2026-12-27.
 
-**No default changes.** Larger passages look better and faster here, and that has to be confirmed on the whole
-pipeline first.
+**No default changes.** Larger passages look better and faster in the extraction alone. The whole pipeline does not
+confirm the gain in quality ([below](#the-whole-pipeline-with-passages-of-6000-characters)), so passages stay at 3,000
+characters.
 
 ## What ran
 
@@ -75,8 +76,8 @@ it, the three readings of the baseline took 990, 993 and 994 s: the second and t
 
 - **Whether to change the passage size.** It is not a setting today: `chunk_size_for` (`pipeline/orchestrator.py`) picks
   it, and `CHUNK_MAX_CHARS` has no effect on a run. Relationships are not scored here, and a passage of 6,000
-  characters may lose some. The other stages also catch part of what the extraction misses. The next step is a run of
-  the whole pipeline at 6,000 characters, on this split and on the in-house reports, which have relationships.
+  characters may lose some. The other stages also catch part of what the extraction misses. The run of the
+  whole pipeline is in the next section.
 - **How another model or server behaves**, the qualified one first.
 - **Memory, time per call and time to the first token:** the server does not report them, or the tool does not.
 - Combined settings: one factor changed at a time.
@@ -84,6 +85,48 @@ it, the three readings of the baseline took 990, 993 and 994 s: the second and t
 Several variants were compared on the same 16 reports, with no correction for it. The best of them is flattered by
 the choice, which is one more reason to confirm it elsewhere. Other work ran on the computer that sent the requests;
 the model runs on another machine.
+
+## The whole pipeline with passages of 6,000 characters
+
+The same model and server, every stage of an evaluation run, 4 calls at a time, on 2026-12-27 and 28. The only
+difference between the two runs is the passage size. Two sets of reports:
+
+- **AnnoCTR dev, 14 reports of 16.** The run at 6,000 characters was stopped in the 15th report, the longest: the server
+  was changing its model. Both sizes are compared on the 14 reports that both finished. The interval is a paired
+  bootstrap over those reports (4,000 draws, 95 %).
+- **The 8 in-house reports**, scored on the bundle. They have relationships. The run at 3,000 characters was made twice
+  and gave the same scores. This set is a check, not a set to choose a setting on
+  ([ADR-0060](../adr/0060-evaluation-protocol.md)).
+
+| AnnoCTR dev, F1 | 3,000 | 6,000 | Difference |
+|---|--:|--:|--:|
+| Techniques | 0.540 | 0.536 | −0.005 [−0.058; +0.062] |
+| Malware | 0.333 | 0.333 | 0 |
+| Threat actors | 0.538 | 0.538 | 0 |
+| Tools | 0.488 | 0.500 | +0.012 [−0.043; +0.102] |
+| Identities | 0.418 | 0.413 | −0.005 [−0.043; +0.021] |
+| Locations | 0.481 | 0.447 | −0.034 [−0.097; 0.000] |
+
+| In-house reports, F1 | 3,000 | 6,000 | Difference |
+|---|--:|--:|--:|
+| Relationships | 0.369 | 0.377 | +0.008 |
+| Techniques | 0.729 | 0.708 | −0.020 |
+| Malware | 0.367 | 0.360 | −0.007 |
+| Tools | 0.549 | 0.482 | −0.067 |
+| Threat actors | 0.427 | 0.427 | 0 |
+
+- **The gain in precision of the extraction does not reach the result.** No F1 of the dev split moves beyond what the
+  choice of reports explains. In-house, relationships win 0.008 (fewer false ones, 183 against 223, and fewer true ones,
+  117 against 123), while tools and techniques lose more.
+- **The time gain is smaller:** 19 % on the 14 dev reports, 14 % on the in-house reports, against 29 % for the
+  extraction alone. The other stages take the same time.
+- **Longer answers are cut.** On the dev split, 3 answers reached the ceiling of 8,192 tokens at 6,000 characters, and
+  none at 3,000. As many answers of the relationship check could not be read, against none.
+
+The passages stay at 3,000 characters: 14 to 19 % of time does not pay for cut answers with no gain in quality.
+
+**Not run:** 12,000 characters on the whole pipeline, another server, another quantization, and the full report in one
+call. The memory of the server and the time to the first token are not reported by it.
 
 ## To run it again
 

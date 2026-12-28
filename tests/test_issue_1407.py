@@ -15,6 +15,7 @@ from evaluation import bundle, inhouse
 from models.schemas import AssertionStatus
 from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
 from pipeline.stage4_stix_mapping import build_stix_bundle
+from pipeline.temporal import TemporalAssertion
 
 U = "00000000-0000-4000-8000-0000000000{:02d}"
 
@@ -323,6 +324,8 @@ def test_negative_case_taxonomy_explicit_denial_vs_absent_or_ungrounded() -> Non
             {"kind": "relation", "triple": ["A", "uses", "4"], "reason": "Explicit denial in section 2"},
             {"kind": "relation", "triple": ["A", "uses", "5"], "why": "generic"},
             {"kind": "relation", "triple": ["A", "uses", "6"]},
+            {"kind": "relation", "triple": ["A", "uses", "7"], "kind_detail": "inconclusive",
+             "reason": "neither stated nor denied"},
         ],
     }
     s = inhouse.score(_doc(gold, ()), {"entities": [], "ttp_ids": [], "relations": []}, lambda t: t)
@@ -334,6 +337,7 @@ def test_negative_case_taxonomy_explicit_denial_vs_absent_or_ungrounded() -> Non
         "explicit_denial",
         "absent_or_ungrounded",
         "absent_or_ungrounded",
+        "inconclusive",
     ]
 
 
@@ -575,11 +579,27 @@ GOLD_NIGHTBELL = {
 }
 
 
-def _pipeline_bundle(**assertion) -> dict:
-    llm = LLMEnrichmentResult(threat_actors=["APT29"], malware_families=["Nightbell"], relationships=[
-        RelationshipExtracted(source_value="APT29", relationship_type="uses", target_value="Nightbell",
-                              assertion=AssertionStatus(**assertion))])
+def _claim(actor: str = "APT29", years: tuple[str, str] | None = None, **assertion) -> RelationshipExtracted:
+    # an exact instant: the only date that Stage 4 writes in start_time by default (ADR-0063)
+    times = [TemporalAssertion(role=role, time_text=year, value=f"{year}-01-01T00:00:00+00:00", precision="instant",
+                               status="verified")
+             for role, year in zip(("start", "end"), years or (), strict=False)]
+    return RelationshipExtracted(source_value=actor, relationship_type="uses", target_value="Nightbell", times=times,
+                                 assertion=AssertionStatus(**assertion))
+
+
+def _mapped(*claims: RelationshipExtracted) -> dict:
+    llm = LLMEnrichmentResult(threat_actors=sorted({c.source_value for c in claims}), malware_families=["Nightbell"],
+                              relationships=list(claims))
     return json.loads(build_stix_bundle([], llm, "issue-1407").serialize())
+
+
+def _pipeline_bundle(**assertion) -> dict:
+    return _mapped(_claim(**assertion))
+
+
+def _outcome(written: dict, gold: dict | None = None) -> dict:
+    return inhouse.score_bundle(_doc(gold or GOLD_NIGHTBELL), bundle.project(written), lambda t: t)
 
 
 def test_every_status_stage_4_writes_is_read_back() -> None:
@@ -603,6 +623,41 @@ def test_only_the_polarity_moves_a_verdict() -> None:
                   {"source": "named_third_party", "source_name": "Vendor Z"}):
         scored = inhouse.score_bundle(_doc(GOLD_NIGHTBELL), bundle.project(_pipeline_bundle(**extra)), lambda t: t)
         assert scored["negatives_v2"]["details"][0]["outcome"] == "affirmed_violation", extra
+
+
+def test_a_statement_and_a_denial_through_stage_4_are_scored_as_the_statement() -> None:
+    """Stage 4 ships one relationship for the two (ADR-0156): the score sees no contradiction."""
+    stated, denied = _claim(years=("2022", "2023")), _claim("Cozy Bear", years=("2025", "2026"), polarity="denied")
+    for claims in ((stated, denied), (denied, stated)):
+        written = _mapped(*claims)
+        assert len([o for o in written["objects"] if o["type"] == "relationship"]) == 1
+        [detail] = _outcome(written)["negatives_v2"]["details"]
+        assert (detail["outcome"], detail["polarities"]) == ("affirmed_violation", ["affirmed"])
+
+
+@pytest.mark.parametrize(("denied_years", "outcome"), [(("2025", "2026"), "temporal_split"),
+                                                       (("2022", "2023"), "contradictory_same_period"),
+                                                       (None, "contradictory_same_period")])
+def test_the_periods_stage_4_writes_are_those_the_score_compares(denied_years, outcome) -> None:
+    """An analyst or a supplied bundle can hold both relationships: each one is as Stage 4 writes it."""
+    written = _mapped(_claim(years=("2022", "2023")))
+    other = _mapped(_claim(years=denied_years, polarity="denied"))
+    [stated] = [o for o in written["objects"] if o["type"] == "relationship"]
+    [denial] = [o for o in other["objects"] if o["type"] == "relationship"]
+    assert stated["start_time"].startswith("2022") and ("start_time" in denial) == (denied_years is not None)
+    written["objects"].append({**denial, "id": _id("relationship", 99), "source_ref": stated["source_ref"],
+                               "target_ref": stated["target_ref"]})
+    [detail] = _outcome(written)["negatives_v2"]["details"]
+    assert detail["outcome"] == outcome
+
+
+def test_a_denial_from_stage_4_is_no_true_positive() -> None:
+    gold = {**GOLD_NIGHTBELL, "negatives": [], "relations": [
+        {"source": "APT29", "type": "uses", "target": "Nightbell", "quote": "q"}]}
+    for polarity, legacy, current in (("affirmed", 1, 1), ("denied", 1, 0)):
+        scored = _outcome(_pipeline_bundle(polarity=polarity), gold)
+        assert scored["relations"]["stated"]["strict"].tp == legacy
+        assert scored["relations_polarity"]["stated"]["strict"].tp == current, polarity
 
 
 def test_a_doubtful_denial_is_still_a_denial() -> None:

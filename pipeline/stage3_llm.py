@@ -38,6 +38,7 @@ from models.schemas import (
     RawEntity,
     assertion_doubt,
     coerce_assertion,
+    epoch_backed_by,
 )
 from pipeline import attack_data, decisions
 from pipeline.coref import CorefNote, chunk_notes_enabled, coref_enabled, coref_setting, rests_on_ambiguous
@@ -912,8 +913,12 @@ _ASSERTION_RULE = """- Every relationship also carries an "assertion" object —
                 "hypothetical" "may", "might", "could", "possibly"
                 modality_word = the exact word of the text that carries the
                 modality (e.g. "may"); it MUST appear in evidence_text.
-    epoch     = "current" (default) or "past" — "in 2019, X used Y" is past
-                (the date itself still goes in "times").
+    epoch     = "current" (default) or "past".  "past" ONLY when the text
+                says the relationship was over before the activity it reports:
+                an earlier campaign, a former member, a tool since replaced
+                ("previously used X", "in 2019, ..."; the date itself still
+                goes in "times").  A verb in the past tense ("the group used
+                X"), or the date of the activity itself, is "current".
     source    = "report" (default) the report itself says it
                 "named_third_party" — "Vendor Z attributes Y to X",
                 "according to Mandiant, ..."; source_name = the named party.
@@ -2113,7 +2118,8 @@ def _normalize_llm_json(data: dict) -> dict:
             # ADR-0119 (#954): the assertion status, whitelisted field by
             # field — a malformed status must not discard the relationship.
             if "assertion" in r:
-                r["assertion"] = coerce_assertion(r["assertion"]).model_dump(mode="json")
+                r["assertion"] = epoch_backed_by(
+                    coerce_assertion(r["assertion"]), str(r.get("evidence_text") or "")).model_dump(mode="json")
             # Only keep entries that have all three required fields
             if all(r.get(f) for f in ("source_value", "relationship_type", "target_value")):
                 norm_rels.append(r)
