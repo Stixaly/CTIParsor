@@ -7,6 +7,7 @@ error quotes the address it failed on.  Starts from `pipeline.vlm._redact`
 from __future__ import annotations
 
 import os
+import re
 from urllib.parse import urlsplit, urlunsplit
 
 from pipeline.regex_safety import PY_WHITESPACE as _WS
@@ -28,7 +29,7 @@ _PATTERNS = (
                      r"(?:(?:basic|bearer|token|digest|apikey)[" + _WS + r"]+)?"       # the scheme, then the value
                      r"[^<\"',;}&" + _WS + r"][^\"',;}&" + _WS + r"]*"), "<redacted>"),
     (compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@<" + _WS + r"]+@"), "<redacted>"),
-    (compile_pattern(r"\bsk-[A-Za-z0-9_*-]{8,}"), "<redacted>"),
+    (compile_pattern(r"\bsk-[A-Za-z0-9_*-]{8,}", re.ASCII), "<redacted>"),
 )
 
 #: The environment variables whose value is a secret, by the end of their name.
