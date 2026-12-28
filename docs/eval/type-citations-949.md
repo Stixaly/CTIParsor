@@ -62,6 +62,37 @@ text", the replay finds again:
 Whether these relationships are right was not judged. The second cause stays: a check that accepts a hole in a
 sentence would also accept one that leaves out "not".
 
+## One name, four uses
+
+The same everyday word is used in four ways: as that word, as a legitimate tool, as a malware, and as a vendor cited as a
+reference. There are three words in English and three in French, so 24 short texts written for the test. Each one is asked in
+two separate calls, with the name claimed as a malware, then as a tool.
+
+```bash
+LLM_SEED=13 LLM_TEMPERATURE=0 python -m evaluation.type_context_949 --out FILE
+```
+
+Two runs on 2026-12-28 with `qwen4-35b-a3b` gave the same 48 answers.
+
+| Use of the name | Expected | Claimed as a malware | Claimed as a tool |
+|---|---|---:|---:|
+| Everyday word | Held for review | 6 of 6 | 6 of 6 |
+| Legitimate tool | Tool | 6 of 6 | 6 of 6 |
+| Vendor cited as a reference | Held for review | 6 of 6 | 6 of 6 |
+| Malware | Malware | 6 of 6 | 4 of 6 |
+
+- **No everyday word, vendor or legitimate tool leaves as a malware.**
+- The two errors are French texts: a malware claimed as a tool stays a tool, although the sentence kept as its proof calls it
+  a backdoor. The code checks that the sentence is in the text and names the entity, not that it supports the type.
+- The way of asking counts. In a first version, with both claims in one call and other names, 4 of the 6 claims "tool" on a
+  malware were held and 1 of 6 was corrected. The pass sends several candidates in one call, so a real report is closer to
+  that version.
+- The check gives a type, not a part in the incident: a tool that the attackers did not touch still leaves as a tool.
+- Some of these words may be the name of a real product that the model knows.
+
+These texts are far easier than a report, as the tables above show: they do not change the default. No measure was made on
+AnnoCTR dev.
+
 ## Limits
 
 - One arbiter for the gold, one model, eight reports.
