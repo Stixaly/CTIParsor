@@ -38,11 +38,17 @@ What Stage 3d does with the right relationship:
 
 | Help given to Stage 3d | Kept | Held for review | Refused |
 |---|---:|---:|---:|
-| None | 38 | 4 | 26 |
-| The references that the model resolves | 38 | 4 | 26 |
-| The annotated references (the upper bound) | 56 | 5 | 7 |
+| None | 44 | 4 | 20 |
+| The references that the model resolves | 44 | 5 | 19 |
+| The annotated references (the upper bound) | 56 | 4 | 8 |
 
-The 68 wrong twins are refused in the three cases.
+What it does with the 68 wrong twins:
+
+| Help given to Stage 3d | Kept | Held for review | Refused |
+|---|---:|---:|---:|
+| None | 0 | 1 | 67 |
+| The references that the model resolves | 1 | 1 | 66 |
+| The annotated references | 0 | 1 | 67 |
 
 | Resolution by the model | |
 |---|---:|
@@ -52,12 +58,16 @@ The 68 wrong twins are refused in the three cases.
 
 ## What it shows
 
-- **A perfect resolution would be worth having**: 18 more relationships kept out of 68, and no wrong twin let through.
-- **The resolution in place brings none of it.** It resolves 4 references out of 68. For 47 of them, the expression,
+- **A perfect resolution would be worth having**: 12 more relationships kept out of 68, and no wrong twin let through.
+- **The resolution in place brings none of it**, and one wrong twin was kept with it. It resolves 4 references out of 68. For 47 of them, the expression,
   such as "operators" or "the archives", is not among the words that the code looks for. The model leaves most of the 21
   others unresolved.
-- The option therefore stays off by default. Before the correction, the same test gave 5 resolved, 5 right and 39 kept.
-  Three relationships changed answer between the two runs: a difference of one means nothing here.
+- The option therefore stays off by default.
+- **The wording of the Stage 3d prompt weighs as much as the help.** The same test was run three times earlier the same
+  day, before #954 changed what the prompt calls "past". Without help it kept 38 relationships, not 44, and 56 with the
+  annotated references: the gain looked like 18. A difference of a few relationships means nothing here.
+- Before the correction, and with the earlier prompt, the model resolved 5 references, all 5 right. The correction did
+  not improve the resolution on these reports.
 
 ## Limits
 
@@ -65,7 +75,7 @@ The 68 wrong twins are refused in the three cases.
 - 42 other annotated relationships with a reference were left out: the reference is outside the sentence (15), the
   sentence is not found in the text (11), no other entity of that type can make a wrong twin (9), the end is not a named
   entity (7).
-- The wrong twins are easy: Stage 3d refuses them all without help. They do not show what a wrong resolution would let
+- The wrong twins are easy: Stage 3d keeps none of them without help. They do not show what a wrong resolution would let
   through.
 - Three seeds gave the same totals on the pairs, before and after the correction. At temperature 0 they are not
   independent runs. The 68 relationships were read with seed 13 only.
