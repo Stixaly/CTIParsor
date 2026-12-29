@@ -175,6 +175,37 @@ the whole sentence is enough. In 64 cases the name is more than ten sentences ba
 help, not those it would solve. A "sentence" is what `pipeline/evidence_span.py` cuts: a table or a list without a full
 stop can count as one, and "Mr. Name" as two.
 
+#### The shortest proof, read by two models
+
+A name nearby is not a proof. So two AI models marked, for each link, the smallest set of sentences that proves it with nothing
+else: `mistral-5-nano` and Claude Haiku, without seeing each other's answer. They read 205 of the 260 relationships: the 27
+whose quote `locate` does not find are left out (8 have only one or two words), and so are the 28 of `greyvibe-withsecure-web`, a second form of a report of the
+set.
+
+| What proves the link | Mistral | Haiku |
+|---|--:|--:|
+| the sentence of the quote alone | 33 | 33 |
+| that sentence and one more | 117 | 121 |
+| that sentence and two more, or more than two | 38 | 23 |
+| the sentences shown do not prove it | 17 | 28 |
+
+They fall on the same line of this table for 161 relationships out of 205. What the added sentence brings, for most: who
+"the group" or "it" is (73 and 62), or another fact (60 and 33). Less often, a title (11 and 31) or a line of a table (4 and 10).
+
+**All the proof is in the quoted sentence and the three before it for 70 relationships (Mistral) or 65 (Haiku) out of 205**,
+about one in three. That is less than the table above suggests, because the nearest mention of a name often proves nothing.
+When something must be added, it is most often more than ten sentences back (72 and 66).
+
+One of the readers found no proof for 30 relationships, or neither did. Claude Opus went back to the reports for these:
+
+- **20 are in one list of tools**, in `apt44-mandiant-2024`. Each line says what a tool does, not that the group uses it. One
+  sentence at the start of the chapter says it for the whole list. No window around the quote reaches it.
+- **6 name a value that the sentences do not write**: it is in a figure, or in the list of indicators at the end.
+- **4 are proved by the report**: a table of indicators or the text around gives the link.
+
+None of the 30 was found wrong. **No person read these answers.** The two models disagree on where "the report states it" ends and "it
+follows from it" begins (58 relationships), so that count is not published as a result.
+
 The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
 which relationships need two passages.
 
@@ -279,9 +310,30 @@ An AI wrote the passages too, and six passages are examples, not a rate.
 | 3d | 59 | 2,117 | 12 | 543 |
 | 3e | 12 | 479 | 8 | 401 |
 
+### What a second checker is given (#961)
+
+[#961](https://github.com/Stixaly/CTIParsor/issues/961) is to try a small independent model as a second opinion on 3d. It can start from
+the cases below, which are invented and in the repository, and from the choices they call for.
+
+| Cases | File | What they test |
+|---|---|---|
+| 20 passages, 10 causes, two languages | `evaluation/relation_causes_1022.json` | one right and one wrong claim for each cause |
+| 6 passages, 9 versions each | `evaluation/assertion_changes_960.json` | date, denial, doubt, third party, earlier campaign, use that is over, antecedent |
+| changes of an annotated relationship | `evaluation/verifier_bench.py` | subject, object, type, direction, only named together; needs an annotation |
+
+| What the text does | What the check must answer | What 3d does today |
+|---|---|---|
+| states the link | keep | keeps 0.63 of the right ones |
+| denies it | mark denied, never as true | right on the passages |
+| "may have", "possibly" | mark hypothetical | says probable: to correct |
+| says that the use is over | keep, marked past | marks denied: to correct ([#1835](https://github.com/Stixaly/CTIParsor/issues/1835)) |
+| a third party says it | keep, with its source | right on the passages |
+| only names the two together | refuse | keeps 0.26: the weakest point |
+| gives the link in several sentences | keep, with all of them | must be shown more than the sentences near the quote |
+
 ### Limits
 
 - One pass at temperature 0.6, except for the cases of #670 and the changed sentences: two passes would differ. The intervals draw the events again, not the answers.
-- One model, nine events. The model is not the qualified one, whose server no longer exists (#944).
+- One model, nine events. `mistral-5-nano` is the qualified model since 2026-12-29 ([ADR-0159](../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md)); it was a candidate when this was measured.
 - 3e is here the same model twice. Two different models may agree less, or better.
 - The annotation and the readings were prepared by AI models; one person ruled on part of the doubtful cases of the first.
