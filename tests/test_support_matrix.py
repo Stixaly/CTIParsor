@@ -154,10 +154,11 @@ def test_the_configuration_page_agrees_with_the_record_on_the_measured_gate():
     record = (ROOT / "docs" / "releases" / "1.0-readiness.md").read_text(encoding="utf-8")
     assert re.search(r"^\s*default_provider_measured: \{status: pass\b", record, re.MULTILINE)
     page = (ROOT / "docs" / "configuration.md").read_text(encoding="utf-8")
-    _, heading, tail = page.partition("### Qualified for 1.0\n")
+    _, heading, tail = page.partition("### Qualified configuration\n")
     assert heading, "missing the qualified configuration section"
     section = tail.split("\n### ", 1)[0]
     assert "default_provider_measured" in section
+    assert '<a id="qualified-for-10"></a>' in page     # released interfaces link to this anchor
     assert not re.search(r"\bnot(?:\s+yet)?\s+(?:been\s+)?measured\b|\bis\s+pending\b", section)
 
 

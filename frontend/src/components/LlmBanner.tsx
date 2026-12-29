@@ -2,7 +2,7 @@
 // install diagnostic (GET /api/llm/diagnostic); one on a report's page, driven by the
 // run's own stage report.  Both say what the result is missing — technique selection,
 // LLM relationships, figure reading — and link to the Installation page, which says
-// how to configure a provider (the qualified configuration, ADR-0100).
+// how to configure a provider (the qualified configuration, ADR-0159).
 
 import { Link } from 'react-router-dom'
 import { AlertTriangle } from 'lucide-react'

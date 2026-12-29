@@ -1,6 +1,7 @@
 # ADR-0100: A local vLLM is the qualified LLM configuration of 1.0
 
-**Status:** Accepted (2026-11-13). Amends ADR-0094 decision 13 (the default
+**Status:** Accepted (2026-11-13). The model and settings of decision 1 are replaced by
+[ADR-0159](0159-mistral-5-nano-is-the-qualified-llm-configuration.md) (2026-12-29). Amends ADR-0094 decision 13 (the default
 provider gets a recorded run before 1.0). ADR-0094's status line is left as
 written.
 **Date:** 2026-11-13

@@ -314,15 +314,19 @@ Reading a 19.2 / 20.0 comparison on this gold:
 * The paired comparison of the two tracks on dev, and how its difference splits:
   [attack-v20-2026-10.md](attack-v20-2026-10.md).
 
-## Measuring the qualified configuration (ADR-0100, gate `default_provider_measured`)
+<a id="measuring-the-qualified-configuration-adr-0100-gate-default_provider_measured"></a>
 
-The 1.0 qualified LLM configuration is a local vLLM serving
-`Inferact/Qwen3.8-27B-NVFP4`, for the text and the figures
-([ADR-0100](../adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md), which
-amends ADR-0094 decision 13 and item 11). The gate `default_provider_measured`
-needs one recorded measure of it, with figure reading on: two runs at
-`LLM_TEMPERATURE=0` and `LLM_SEED=13` on AnnoCTR test and two on the in-house
-set, with the spread between the two runs of each set published.
+## Measuring the qualified configuration (ADR-0159, gate `default_provider_measured`)
+
+The qualified LLM configuration is a local server of `mistral-5-nano`, for the
+text and the figures ([ADR-0159](../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md),
+which replaces the model and settings of
+[ADR-0100](../adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)). Its first
+measurement, made while it was a candidate, is
+[mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md). For a release, the gate
+`default_provider_measured` needs one recorded measure with figure reading on: two
+runs on AnnoCTR test and two on the in-house set, at temperature 0.6 with seeds 13
+and 14, with the spread between the two runs of each set published.
 `scripts/measure_default_provider.py` runs the four and writes the summary. Its
 default, `--provider vllm`, is this configuration; `--provider anthropic` runs
 the billed option instead, which is supported and not qualified.
@@ -330,16 +334,17 @@ the billed option instead, which is supported and not qualified.
 ```bash
 python scripts/measure_default_provider.py --dry-run     # the checks, then the commands; runs nothing
 python scripts/measure_default_provider.py               # the four runs, their scores, the spreads
-python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 --provider anthropic \
+python scripts/measure_default_provider.py --estimate qualified-mistral-5-nano-inhouse-1 --provider anthropic \
     --price-in <USD per million input tokens> --price-out <USD per million output tokens>
 ```
 
 * **The vLLM run is not billed.** The script refuses to start unless
-  `LLM_PROVIDER=vllm`, `VLLM_BASE_URL` is set, `VLLM_MODEL` is
-  `Inferact/Qwen3.8-27B-NVFP4`, `VLLM_ENABLE_THINKING=false`, `LLM_TIMEOUT=600`,
-  `LLM_SEED=13`, `LLM_TEMPERATURE=0`, `VISION_PROVIDER` is `vllm` or `auto` (the
-  script sets `vllm`), and none of the four run names exists yet. Its runs are
-  named `qualified-vllm-*`. The summary records `llm_seed` and `billed: false`.
+  `LLM_PROVIDER=vllm`, `VLLM_BASE_URL` is set, every setting has the value of
+  [configuration.md](../configuration.md#qualified-for-10), `VISION_PROVIDER` is
+  `vllm` or `auto` (the script sets `vllm`), and none of the four run names exists
+  yet. Its runs are named `qualified-mistral-5-nano-*`; the `qualified-vllm-*` runs
+  are those of the former model. The summary records the seed of each run, the
+  limits and `billed: false`.
 * **The anthropic option is billed.** `--provider anthropic` refuses to start
   unless `ANTHROPIC_API_KEY` is set, `LLM_PROVIDER` is `anthropic` (or unset),
   `LLM_TEMPERATURE` is `0`, `VISION_PROVIDER` does not turn figure reading off,
@@ -430,6 +435,7 @@ Measurement pages that the sections above do not link:
 - [baseline-2026-10.md](baseline-2026-10.md) — the LLM selector (`TTP_MODE=select`, ADR-0072) against the best configuration measured so far, on dev; the test split is run once.
 - [inhouse-bundle-2026-11.md](inhouse-bundle-2026-11.md) — the exported bundle on the 8 in-house reports, 0.6.0 against the 1.0 candidate at the same configuration (2026-11-09): the same bundles, so the same figures.
 - [relation-false-positives-2026-11.md](relation-false-positives-2026-11.md) — where the 2,041 relation false positives of the 1.0 candidate run come from: producing method, inference rule, relationship type, endpoints, gold link, and a 30-sample reading against the text (2026-11-09).
+- [mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md) — the measurement that qualified `mistral-5-nano` (ADR-0159): AnnoCTR test read once, dev, and two runs of the in-house set (2026-12-29).
 - [inhouse-bundle-2026-12-13.md](inhouse-bundle-2026-12-13.md) — the reference re-measure on gold v2 (run `inhouse-ref-20261213-qwen4`, base `739be178`, `qwen4-35b-a3b`, a non-qualified configuration): aggregates, per report, and the same-gold comparison with the rescored `qualified-vllm-inhouse-2` (2026-12-13).
 - [relation-fp-taxonomy-2026-12-13.md](relation-fp-taxonomy-2026-12-13.md) — taxonomy of that run's 489 relation false positives into one primary cause each, analysis of its 192 false negatives, and the ordered improvement plan (2026-12-13).
 - [relation-readings-1022.md](relation-readings-1022.md) — two AI models read the 346 relationships of a run in their reports: 131 of the 222 counted as wrong are right, and the automatic classes do not say why the others are wrong (2026-12-27). Then the same on four runs and two models: two causes hold most of the errors, the type of a name and the name itself (2026-12-29).
