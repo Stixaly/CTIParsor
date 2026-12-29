@@ -51,26 +51,26 @@ Target: the readers (243 right).
 | Estimator | ECE | Brier | Log-loss | Mean risk | Against the shipped score |
 |---|---:|---:|---:|---:|---|
 | Shipped score | 0.186 | 0.226 | 0.692 | 0.223 | |
-| Constant | 0.247 | 0.244 | 0.699 | 0.298 | +0.075 [+0.042, +0.117] |
+| Constant | 0.247 | 0.244 | 0.699 | 0.298 | +0.075 [+0.042, +0.121] |
 | Platt | 0.140 | 0.224 | 0.644 | 0.223 | 0 (same order) |
 | Isotonic | 0.151 | 0.227 | 0.663 | 0.241 | +0.018 [−0.007, +0.042] |
-| Score + producer | 0.150 | 0.223 | 0.645 | 0.221 | −0.002 [−0.008, +0.002] |
-| Score + evidence | 0.138 | 0.234 | 0.669 | 0.227 | +0.004 [−0.007, +0.025] |
-| Score + verb and ends | 0.130 | 0.178 | 0.553 | 0.216 | −0.006 [−0.057, +0.034] |
-| All | 0.110 | 0.182 | 0.561 | 0.219 | −0.004 [−0.042, +0.026] |
+| Score + producer | 0.150 | 0.223 | 0.645 | 0.221 | −0.002 [−0.007, +0.002] |
+| Score + evidence | 0.138 | 0.234 | 0.669 | 0.227 | +0.004 [−0.006, +0.026] |
+| Score + verb and ends | 0.130 | 0.178 | 0.553 | 0.216 | −0.006 [−0.057, +0.035] |
+| All | 0.110 | 0.182 | 0.561 | 0.219 | −0.004 [−0.042, +0.025] |
 
 Target: the annotation (124 right).
 
 | Estimator | ECE | Brier | Log-loss | Mean risk | Against the shipped score |
 |---|---:|---:|---:|---:|---|
 | Shipped score | 0.530 | 0.511 | 1.535 | 0.616 | |
-| Constant | 0.142 | 0.247 | 0.691 | 0.642 | +0.026 [−0.144, +0.142] |
-| Platt | 0.287 | 0.277 | 0.767 | 0.814 | +0.198 [0.000, +0.359] |
-| Isotonic | 0.197 | 0.271 | 0.749 | 0.677 | +0.061 [−0.017, +0.143] |
-| Score + producer | 0.291 | 0.267 | 0.729 | 0.634 | +0.018 [−0.016, +0.075] |
-| Score + evidence | 0.142 | 0.256 | 0.725 | 0.556 | −0.059 [−0.280, +0.069] |
-| Score + verb and ends | 0.351 | 0.366 | 0.999 | 0.735 | +0.119 [−0.154, +0.316] |
-| All | 0.204 | 0.239 | 0.687 | 0.563 | −0.053 [−0.402, +0.202] |
+| Constant | 0.142 | 0.247 | 0.691 | 0.642 | +0.026 [−0.150, +0.142] |
+| Platt | 0.287 | 0.277 | 0.767 | 0.814 | +0.198 [0.000, +0.369] |
+| Isotonic | 0.197 | 0.271 | 0.749 | 0.677 | +0.061 [−0.017, +0.145] |
+| Score + producer | 0.291 | 0.267 | 0.729 | 0.634 | +0.018 [−0.016, +0.079] |
+| Score + evidence | 0.142 | 0.256 | 0.725 | 0.556 | −0.059 [−0.280, +0.072] |
+| Score + verb and ends | 0.351 | 0.366 | 0.999 | 0.735 | +0.119 [−0.158, +0.317] |
+| All | 0.204 | 0.239 | 0.687 | 0.563 | −0.053 [−0.402, +0.213] |
 
 For the readers, the verb and the end types bring the numbers closer to a rate (Brier 0.178 against 0.226), but not the
 order: every interval but the constant's holds zero. On the annotation the intervals are too wide to conclude, and Platt
@@ -122,7 +122,7 @@ score, at a higher precision, on one run. It is a lead for #1047, not a result.
 ## Another version of the pipeline
 
 On the bundles of 1.1.0 (647 relationships, 148 right by the annotation; no readings), the verb and the end types do
-sort better than the score: −0.101 [−0.123, −0.057], and −0.115 [−0.137, −0.073] with every feature. That version still
+sort better than the score: −0.101 [−0.123, −0.057], and −0.115 [−0.136, −0.073] with every feature. That version still
 shipped the generic `related-to` and the unsupported indicators. On the current code, against the same annotation, the
 gain is not there: +0.119 and −0.053, with wide intervals.
 
@@ -158,13 +158,13 @@ The verdict does not change: no estimator is shown to sort better than the shipp
 | Estimator | Run 1: Brier | Run 1: mean risk against the shipped score | Run 2: Brier | Run 2: mean risk against the shipped score |
 |---|---:|---|---:|---|
 | Shipped score | 0.569 | | 0.538 | |
-| Constant | 0.227 | +0.045 [−0.157, +0.130] | 0.235 | +0.017 [−0.094, +0.066] |
-| Platt | 0.249 | +0.121 [−0.015, +0.243] | 0.241 | −0.008 [−0.012, 0.000] |
-| Isotonic | 0.236 | −0.002 [−0.081, +0.026] | 0.249 | +0.036 [+0.011, +0.056] |
+| Constant | 0.227 | +0.045 [−0.157, +0.132] | 0.235 | +0.017 [−0.094, +0.066] |
+| Platt | 0.249 | +0.121 [−0.015, +0.245] | 0.241 | −0.008 [−0.011, 0.000] |
+| Isotonic | 0.236 | −0.002 [−0.082, +0.026] | 0.249 | +0.036 [+0.013, +0.056] |
 | Score + producer | 0.231 | +0.064 [−0.036, +0.143] | 0.221 | −0.023 [−0.093, +0.085] |
-| Score + evidence | 0.257 | +0.147 [−0.026, +0.238] | 0.217 | −0.029 [−0.126, +0.071] |
-| Score + verb and ends | 0.260 | +0.014 [−0.252, +0.146] | 0.279 | −0.005 [−0.193, +0.143] |
-| All | 0.203 | −0.009 [−0.336, +0.141] | 0.204 | −0.086 [−0.272, +0.019] |
+| Score + evidence | 0.257 | +0.147 [−0.026, +0.242] | 0.217 | −0.029 [−0.126, +0.070] |
+| Score + verb and ends | 0.260 | +0.014 [−0.257, +0.149] | 0.279 | −0.005 [−0.191, +0.154] |
+| All | 0.203 | −0.009 [−0.338, +0.148] | 0.204 | −0.086 [−0.272, +0.021] |
 
 - **Below 80, the annotation holds 1 relationship of 41** over the two runs. Most of these are transitive links, a kind
   that it never holds and that the readers judged right 5 times of 24 on the first run studied. From 80 up, its share
