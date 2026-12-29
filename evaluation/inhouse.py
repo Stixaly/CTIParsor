@@ -411,13 +411,16 @@ def check(root: Path | None = None, second_root: Path | None = None) -> list[str
 
 def annotator_kind(g: dict) -> str:
     """The kind of annotator a gold records: "ai" when `annotator` starts with
-    "ai:", else "human"."""
-    return "ai" if str(g.get("annotator", "")).lower().startswith("ai:") else "human"
+    "ai:", "ai-assisted" when the gold says `"prepared_by": "ai"` (an AI wrote it and
+    a person ruled on part of it), else "human"."""
+    if str(g.get("annotator", "")).lower().startswith("ai:"):
+        return "ai"
+    return "ai-assisted" if str(g.get("prepared_by", "")).lower() == "ai" else "human"
 
 
 def agreement_pair(a: dict, b: dict) -> str:
-    """The annotation pair of two golds: "human/human", "human/ai" or "ai/ai"
-    (published by `agreement` alongside the per-layer F1)."""
+    """The annotation pair of two golds: "human/human", "human/ai", "ai/ai",
+    or with "ai-assisted" on a side (published by `agreement` alongside the per-layer F1)."""
     return f"{annotator_kind(a)}/{annotator_kind(b)}"
 
 
@@ -979,7 +982,7 @@ def draft_from_run(doc_id: str, source_file: str, pred: dict) -> dict:
     Format v2: every relation the pipeline quotes from the report is "stated"."""
     return {
         "doc_id": doc_id, "source_file": source_file, "annotator": "", "annotated_at": "",
-        "guide_version": "2", "status": "pre-annotation", "format": GOLD_FORMAT,
+        "guide_version": "3", "status": "pre-annotation", "format": GOLD_FORMAT,
         "layers": [],
         "iocs": [{"type": e["type"], "value": e["value"]} for e in pred["entities"]
                  if e["type"] in IOC_TYPES],

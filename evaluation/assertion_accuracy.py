@@ -36,17 +36,19 @@ def _form(name: str) -> str:
 
 
 def claims(bundle: dict) -> list[dict]:
-    """The relationships of the bundle as the score reads them, each with the sentence it quotes."""
+    """The relationships of the bundle as the score reads them, each with the sentence it quotes and its dates."""
     objects = bundle.get("objects", [])
     ids = {o.get("id") for o in objects}
     edges = [o for o in objects if o.get("type") == "relationship" and o.get("relationship_type") != "based-on"
              and {o.get("source_ref"), o.get("target_ref")} <= ids]
     rows = bundle_eval.project(bundle)["relation_assertions"]
-    return [{**row, "quote": str(edge.get("x_evidence_text") or "")} for row, edge in zip(rows, edges, strict=True)]
+    return [{**row, "quote": str(edge.get("x_evidence_text") or ""),
+             "times": edge.get("x_temporal_assertions") or []} for row, edge in zip(rows, edges, strict=True)]
 
 
-def compare(gold: dict, edges: list[dict]) -> tuple[Pairs, Counter]:
-    """(dimension -> Counter of (annotated, shipped); the relations matched, and those shipped as past)."""
+def matched(gold: dict, edges: list[dict]) -> list[tuple[dict, list[dict]]]:
+    """Each relation annotated with a status or dates, and the edges of the bundle that hold its triple, by any name
+    of its ends."""
     label: dict[str, str] = {}
     for entity in gold.get("entities", []):
         for form in metrics.norm_forms([entity["value"], *entity.get("aliases", [])]):
@@ -60,14 +62,19 @@ def compare(gold: dict, edges: list[dict]) -> tuple[Pairs, Counter]:
     shipped: dict[tuple, list[dict]] = {}
     for r in edges:
         shipped.setdefault(metrics.norm_triple((end(r["source"]), r["type"], end(r["target"]))), []).append(r)
+    return [(r, shipped.get(metrics.norm_triple((end([r["source"]]), r["type"], end([r["target"]]))), []))
+            for r in gold.get("relations", []) if "status" in r or "dates" in r]
+
+
+def compare(gold: dict, edges: list[dict]) -> tuple[Pairs, Counter]:
+    """(dimension -> Counter of (annotated, shipped); the relations matched, and those shipped as past)."""
     pairs: Pairs = {d: Counter() for d in DIMENSIONS}
     seen: Counter = Counter(annotated=0, matched=0, without_status=0, past_with_cue=0, past_with_cue_right=0,
                             past_without_cue=0, past_without_cue_right=0)
-    for r in gold.get("relations", []):
+    for r, found in matched(gold, edges):
         if "status" not in r:
             continue
         seen["annotated"] += 1
-        found = shipped.get(metrics.norm_triple((end([r["source"]]), r["type"], end([r["target"]]))), [])
         if not found:
             continue
         stated = [f for f in found if f["polarity"]]

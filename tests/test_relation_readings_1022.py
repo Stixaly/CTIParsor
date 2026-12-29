@@ -60,10 +60,15 @@ def test_the_interval_draws_events_and_not_reports():
     assert rd.interval(two_events, rd.precision) == [0.0, 1.0]
 
 
-@pytest.mark.parametrize(("a", "b"), [("greyvibe-x", "greyvibe-y"), ("cert-polska-1", "danfoss-1"),
+@pytest.mark.parametrize(("a", "b"), [("greyvibe-x", "greyvibe-y"), ("certfr-2026-cti-009-scan", "danfoss-1"),
                                       ("cert-ua", "industroyer2-eset-2022")])
 def test_the_reports_of_one_event_are_one_family(a, b):
     assert rd.family_of(a) == rd.family_of(b) != rd.family_of("apt44-x") == "apt44-x"
+
+
+def test_the_attacks_of_poland_and_of_france_are_two_events():
+    assert rd.family_of("cert-polska-energy-2025") != rd.family_of("certfr-2026-cti-009")
+    assert rd.family_of("certfr-2026-cti-011") == "certfr-2026-cti-011"
 
 
 def test_a_filter_shows_the_right_ones_it_would_lose():

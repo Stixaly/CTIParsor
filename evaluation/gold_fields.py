@@ -5,7 +5,8 @@
     python -m evaluation.gold_fields compare A.json B.json  # two annotators of one report, field by field
 
 The fields are extra keys on the entries of `gold.json` (docs/eval/annotation-guide.md, section 8).
-`evaluation/inhouse.py` ignores them, so no published score moves when one is added.
+`evaluation/inhouse.py` ignores them, so no score of a layer moves when one is added.  `evaluation/field_scores.py`
+compares those that a bundle can answer, and publishes them apart.
 
 **A field nobody annotated is not scored: its score is null, never zero.**  So is one that the other side does not
 carry.  An entry without the field is left out and counted, because it was not annotated: it is not an error.
