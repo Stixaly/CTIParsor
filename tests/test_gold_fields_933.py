@@ -15,6 +15,7 @@ GOLD = {
                   "dates": [{"role": "observed", "date": "2022-04"}]}],
     "relations": [{"source": "X", "type": "uses", "target": "Night", "assertion": "stated", "status": STATUS,
                    "dates": [], "anaphora": {"end": "source", "words": "the group"}}],
+    "techniques": [{"id": "T1059.001", "quote": "It runs PowerShell.", "level": {"fit": "supported"}}],
 }
 
 
@@ -38,6 +39,16 @@ def test_only_the_entries_both_annotated_count():
     assert result["entities.type_quote"] == {"a": 1, "b": 1, "both": 1, "same": None, "agreement": None}
 
 
+def test_two_annotators_agree_on_a_level_only_with_the_same_other_technique():
+    one, other = copy.deepcopy(GOLD), copy.deepcopy(GOLD)
+    one["techniques"][0]["level"] = {"fit": "ambiguous", "other": "T1204.002"}
+    other["techniques"][0]["level"] = {"fit": "ambiguous", "other": "T1059"}
+    assert gf.problems(one, "d") == [] and gf.compare(one, one)["techniques.level"]["agreement"] == 1.0
+    assert gf.compare(one, other)["techniques.level"]["agreement"] == 0.0
+    one["techniques"][0]["level"]["other"] = "T1059.001"
+    assert gf.problems(one, "d") == ["d: techniques[0].level.other is the id of the entry itself"]
+
+
 def test_the_coverage_says_what_is_left_to_annotate():
     assert gf.coverage(GOLD)["iocs.role"] == {"entries": 2, "annotated": 1}
 
@@ -49,6 +60,9 @@ def test_the_coverage_says_what_is_left_to_annotate():
     ("entities", "dates", [{"role": "start", "date": "April 2022"}]), ("entities", "dates", {}),
     ("relations", "status", {"polarity": "denied"}), ("relations", "status", STATUS | {"extra": 1}),
     ("relations", "status", STATUS | {"source": "named_third_party"}), ("relations", "status", "stated"),
+    ("techniques", "level", "supported"), ("techniques", "level", {"fit": "ambiguous"}),
+    ("techniques", "level", {"fit": "supported", "other": "T1059"}), ("techniques", "level", {"fit": "exact"}),
+    ("techniques", "level", {"fit": "ambiguous", "other": "PowerShell"}),
     ("relations", "anaphora", True), ("relations", "anaphora", {"end": "both", "words": "it"}),
 ])
 def test_a_value_out_of_the_guide_is_named(layer, key, value):

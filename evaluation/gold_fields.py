@@ -39,6 +39,9 @@ STATUS = {
 ORGANISATION_ROLES = ("targeted_organisation", "targeted_sector", "targeted_country", "report_author", "vendor",
                       "source")
 ADVICE_KINDS = ("explicit_target", "general")
+#: How the quote carries the ATT&CK id: it does; another id fits as well; only the table of the report gives the id.
+LEVEL_FITS = ("supported", "ambiguous", "listed")
+_TECHNIQUE = re.compile(r"T\d{4}(\.\d{3})?", re.ASCII)
 DATE_ROLES = ("start", "end", "during", "observed")
 _DATE = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?", re.ASCII)
 CHUNK = 1 << 20
@@ -67,6 +70,14 @@ def _dates(v: Any) -> bool:
 def _anaphora(v: Any) -> bool:
     return v is False or (isinstance(v, dict) and set(v) == {"end", "words"}
                           and _one_of(("source", "target"))(v["end"]) and _text(v["words"]))
+
+
+def _level(v: Any) -> bool:
+    if not (isinstance(v, dict) and _one_of(LEVEL_FITS)(v.get("fit"))):
+        return False
+    if v["fit"] != "ambiguous":
+        return set(v) == {"fit"}
+    return set(v) == {"fit", "other"} and isinstance(v["other"], str) and bool(_TECHNIQUE.fullmatch(v["other"]))
 
 
 @dataclass(frozen=True)
@@ -98,6 +109,8 @@ FIELDS = (
     Field("entities", "role", _one_of(ENTITY_ROLES), f"one of {ENTITY_ROLES}"),
     Field("entities", "type_quote", lambda v: v is False or _text(v), "the sentence, or false without one", None),
     Field("iocs", "role", _one_of(IOC_ROLES), f"one of {IOC_ROLES}"),
+    Field("techniques", "level", _level, f"{{fit, other}}, fit in {LEVEL_FITS}, other (an ATT&CK id) with ambiguous",
+          lambda v: (v["fit"], v.get("other"))),
 )
 
 
@@ -140,7 +153,8 @@ def _entries(gold: dict, layer: str) -> list[dict]:
 
 
 def _identity(layer: str, row: dict) -> tuple:
-    keys = {"relations": ("source", "type", "target"), "entities": ("type", "value"), "iocs": ("type", "value")}[layer]
+    keys = {"relations": ("source", "type", "target"), "entities": ("type", "value"), "iocs": ("type", "value"),
+            "techniques": ("id",)}[layer]
     return tuple(str(row.get(k, "")).strip().casefold() for k in keys)
 
 
@@ -149,6 +163,9 @@ def problems(gold: dict, doc_id: str) -> list[str]:
     return [f"{doc_id}: {f.layer}[{i}].{f.key} is not {f.expected}"
             for f in FIELDS for i, row in enumerate(_entries(gold, f.layer))
             if f.key in row and not f.valid(row[f.key])] + [
+        f"{doc_id}: techniques[{i}].level.other is the id of the entry itself"
+        for i, row in enumerate(_entries(gold, "techniques"))
+        if isinstance(row.get("level"), dict) and row["level"].get("other") == row.get("id", "")] + [
         f"{doc_id}: {x.key} is not a list" for x in LISTS if x.key in gold and _list(gold, x) is None] + [
         f"{doc_id}: {x.key}[{i}] is not {x.expected}"
         for x in LISTS for i, row in enumerate(_list(gold, x) or []) if not x.valid(row)]
