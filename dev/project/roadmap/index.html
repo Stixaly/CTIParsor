@@ -2104,6 +2104,8 @@
       
         
       
+        
+      
     
     
     
@@ -6386,6 +6388,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6510,6 +6540,8 @@
   
     
     
+      
+        
       
         
       
@@ -8503,6 +8535,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -10611,8 +10671,9 @@ used local vLLM serving <code>Inferact/Qwen3.8-27B-NVFP4</code>. The in-house ru
 IoCs and relationships on the exported bundles with figures on. The
 <a href="../../releases/1.0-qualification/#figure-reading-with-the-default-provider">separate figure check</a>
 showed <code>VISION_PROVIDER=auto</code> following the selected text provider (vLLM)
-on one report. The shipped <code>anthropic</code> provider is supported but was not
-qualified for 1.0; the shipped TLP default blocks external provider calls for
+on one report. Since 2026-12-29 the qualified model is <code>mistral-5-nano</code>, because
+the former server is gone (<a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>).
+The shipped <code>anthropic</code> provider is supported but not qualified; the shipped TLP default blocks external provider calls for
 unmarked reports.</p>
 <p>The intended audience is one team on one self-hosted Compose install
 (<a href="../../adr/0097-1-0-is-a-shared-service-for-one-team/">ADR-0097</a>).
@@ -10663,7 +10724,7 @@ checking evidence outside CTIParsor and combining independent reports
 <h3 id="experimental-capabilities-and-open-questions">Experimental capabilities and open questions<a class="headerlink" href="#experimental-capabilities-and-open-questions" title="Permanent link">&para;</a></h3>
 <ul>
 <li><strong>LLM providers <code>gemini</code>, <code>mistral</code>, <code>lmstudio</code>, <code>ollama</code>, and vLLM with
-  another model.</strong> Wired, with no recorded run in the repository. Each needs a
+  another model than the qualified one.</strong> Wired. Each needs a
   recorded run to become supported
   (<a href="../../adr/0094-what-1-0-promises/">ADR-0094</a>, decision 13). <code>anthropic</code> is
   the exception: supported, not qualified

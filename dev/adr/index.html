@@ -1981,6 +1981,8 @@
       
         
       
+        
+      
     
     
     
@@ -6266,6 +6268,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6390,6 +6420,8 @@
   
     
     
+      
+        
       
         
       
@@ -8383,6 +8415,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -10841,7 +10901,7 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <tr>
 <td><a href="0100-a-local-vllm-is-the-1-0-llm-configuration/">0100</a></td>
 <td>A local vLLM serving <code>Inferact/Qwen3.8-27B-NVFP4</code> is the qualified LLM configuration of 1.0, for the text and the figures (<code>VISION_PROVIDER=vllm</code>). Anthropic stays supported, not qualified: the maintainer's decision of 2026-11-13 amends ADR-0094 decision 13 (its recorded run is no longer a 1.0 gate). The gate <code>default_provider_measured</code> becomes a recorded run of this configuration with figures on. <code>.env.example</code> keeps its shipped default and does not name the maintainer's server; the configuration is in configuration.md</td>
-<td>Accepted (2026-11-13)</td>
+<td>Accepted (2026-11-13); model and settings replaced by <a href="0159-mistral-5-nano-is-the-qualified-llm-configuration/">0159</a></td>
 </tr>
 <tr>
 <td><a href="0101-the-targets-product-needs-one-actor/">0101</a></td>
@@ -11147,6 +11207,11 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 <td><a href="0158-the-checkpoint-lives-until-the-result-is-stored/">0158</a></td>
 <td>The Stage 3 checkpoint lives until the result is stored (#1404): the orchestrator writes it, the worker deletes it once the terminal status is committed, and a worker that lost its job does neither</td>
 <td>Accepted (2026-12-27)</td>
+</tr>
+<tr>
+<td><a href="0159-mistral-5-nano-is-the-qualified-llm-configuration/">0159</a></td>
+<td>A local server of <code>mistral-5-nano</code> is the qualified LLM configuration (#944), at temperature 0.6 with thinking on: the server of ADR-0100's model is gone. Techniques keep their level on AnnoCTR test; identities and locations are lower. What 1.0 and 1.1 published stays as written</td>
+<td>Accepted (2026-12-29)</td>
 </tr>
 </tbody>
 </table>

@@ -11,7 +11,7 @@
         <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/eval/">
       
       
-        <link rel="prev" href="../adr/0158-the-checkpoint-lives-until-the-result-is-stored/">
+        <link rel="prev" href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">
       
       
         <link rel="next" href="../performance/">
@@ -1670,6 +1670,8 @@
       
         
           
+        
+      
         
       
         
@@ -6256,6 +6258,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6385,6 +6415,8 @@
   
     
     
+      
+        
       
         
       
@@ -8381,6 +8413,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -10435,10 +10495,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#measuring-the-qualified-configuration-adr-0100-gate-default_provider_measured" class="md-nav__link">
+  <a href="#measuring-the-qualified-configuration-adr-0159-gate-default_provider_measured" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Measuring the qualified configuration (ADR-0100, gate default_provider_measured)
+        Measuring the qualified configuration (ADR-0159, gate default_provider_measured)
       
     </span>
   </a>
@@ -10874,29 +10934,33 @@ manifest recorded it has no <code>attack</code> block and is mapped on the defau
 <li>The paired comparison of the two tracks on dev, and how its difference splits:
   <a href="attack-v20-2026-10/">attack-v20-2026-10.md</a>.</li>
 </ul>
-<h2 id="measuring-the-qualified-configuration-adr-0100-gate-default_provider_measured">Measuring the qualified configuration (ADR-0100, gate <code>default_provider_measured</code>)<a class="headerlink" href="#measuring-the-qualified-configuration-adr-0100-gate-default_provider_measured" title="Permanent link">&para;</a></h2>
-<p>The 1.0 qualified LLM configuration is a local vLLM serving
-<code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and the figures
-(<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>, which
-amends ADR-0094 decision 13 and item 11). The gate <code>default_provider_measured</code>
-needs one recorded measure of it, with figure reading on: two runs at
-<code>LLM_TEMPERATURE=0</code> and <code>LLM_SEED=13</code> on AnnoCTR test and two on the in-house
-set, with the spread between the two runs of each set published.
+<p><a id="measuring-the-qualified-configuration-adr-0100-gate-default_provider_measured"></a></p>
+<h2 id="measuring-the-qualified-configuration-adr-0159-gate-default_provider_measured">Measuring the qualified configuration (ADR-0159, gate <code>default_provider_measured</code>)<a class="headerlink" href="#measuring-the-qualified-configuration-adr-0159-gate-default_provider_measured" title="Permanent link">&para;</a></h2>
+<p>The qualified LLM configuration is a local server of <code>mistral-5-nano</code>, for the
+text and the figures (<a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>,
+which replaces the model and settings of
+<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>). Its first
+measurement, made while it was a candidate, is
+<a href="mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a>. For a release, the gate
+<code>default_provider_measured</code> needs one recorded measure with figure reading on: two
+runs on AnnoCTR test and two on the in-house set, at temperature 0.6 with seeds 13
+and 14, with the spread between the two runs of each set published.
 <code>scripts/measure_default_provider.py</code> runs the four and writes the summary. Its
 default, <code>--provider vllm</code>, is this configuration; <code>--provider anthropic</code> runs
 the billed option instead, which is supported and not qualified.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>python<span class="w"> </span>scripts/measure_default_provider.py<span class="w"> </span>--dry-run<span class="w">     </span><span class="c1"># the checks, then the commands; runs nothing</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>python<span class="w"> </span>scripts/measure_default_provider.py<span class="w">               </span><span class="c1"># the four runs, their scores, the spreads</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>python<span class="w"> </span>scripts/measure_default_provider.py<span class="w"> </span>--estimate<span class="w"> </span>qualified-vllm-inhouse-1<span class="w"> </span>--provider<span class="w"> </span>anthropic<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>python<span class="w"> </span>scripts/measure_default_provider.py<span class="w"> </span>--estimate<span class="w"> </span>qualified-mistral-5-nano-inhouse-1<span class="w"> </span>--provider<span class="w"> </span>anthropic<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">    </span>--price-in<span class="w"> </span>&lt;USD<span class="w"> </span>per<span class="w"> </span>million<span class="w"> </span>input<span class="w"> </span>tokens&gt;<span class="w"> </span>--price-out<span class="w"> </span>&lt;USD<span class="w"> </span>per<span class="w"> </span>million<span class="w"> </span>output<span class="w"> </span>tokens&gt;
 </code></pre></div>
 <ul>
 <li><strong>The vLLM run is not billed.</strong> The script refuses to start unless
-  <code>LLM_PROVIDER=vllm</code>, <code>VLLM_BASE_URL</code> is set, <code>VLLM_MODEL</code> is
-  <code>Inferact/Qwen3.8-27B-NVFP4</code>, <code>VLLM_ENABLE_THINKING=false</code>, <code>LLM_TIMEOUT=600</code>,
-  <code>LLM_SEED=13</code>, <code>LLM_TEMPERATURE=0</code>, <code>VISION_PROVIDER</code> is <code>vllm</code> or <code>auto</code> (the
-  script sets <code>vllm</code>), and none of the four run names exists yet. Its runs are
-  named <code>qualified-vllm-*</code>. The summary records <code>llm_seed</code> and <code>billed: false</code>.</li>
+  <code>LLM_PROVIDER=vllm</code>, <code>VLLM_BASE_URL</code> is set, every setting has the value of
+  <a href="../configuration/#qualified-for-10">configuration.md</a>, <code>VISION_PROVIDER</code> is
+  <code>vllm</code> or <code>auto</code> (the script sets <code>vllm</code>), and none of the four run names exists
+  yet. Its runs are named <code>qualified-mistral-5-nano-*</code>; the <code>qualified-vllm-*</code> runs
+  are those of the former model. The summary records the seed of each run, the
+  limits and <code>billed: false</code>.</li>
 <li><strong>The anthropic option is billed.</strong> <code>--provider anthropic</code> refuses to start
   unless <code>ANTHROPIC_API_KEY</code> is set, <code>LLM_PROVIDER</code> is <code>anthropic</code> (or unset),
   <code>LLM_TEMPERATURE</code> is <code>0</code>, <code>VISION_PROVIDER</code> does not turn figure reading off,
@@ -10976,6 +11040,7 @@ baseline-dev-r2</code>) and <code>compare</code> the two; the interval is the no
 <li><a href="baseline-2026-10/">baseline-2026-10.md</a> — the LLM selector (<code>TTP_MODE=select</code>, ADR-0072) against the best configuration measured so far, on dev; the test split is run once.</li>
 <li><a href="inhouse-bundle-2026-11/">inhouse-bundle-2026-11.md</a> — the exported bundle on the 8 in-house reports, 0.6.0 against the 1.0 candidate at the same configuration (2026-11-09): the same bundles, so the same figures.</li>
 <li><a href="relation-false-positives-2026-11/">relation-false-positives-2026-11.md</a> — where the 2,041 relation false positives of the 1.0 candidate run come from: producing method, inference rule, relationship type, endpoints, gold link, and a 30-sample reading against the text (2026-11-09).</li>
+<li><a href="mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a> — the measurement that qualified <code>mistral-5-nano</code> (ADR-0159): AnnoCTR test read once, dev, and two runs of the in-house set (2026-12-29).</li>
 <li><a href="inhouse-bundle-2026-12-13/">inhouse-bundle-2026-12-13.md</a> — the reference re-measure on gold v2 (run <code>inhouse-ref-20261213-qwen4</code>, base <code>739be178</code>, <code>qwen4-35b-a3b</code>, a non-qualified configuration): aggregates, per report, and the same-gold comparison with the rescored <code>qualified-vllm-inhouse-2</code> (2026-12-13).</li>
 <li><a href="relation-fp-taxonomy-2026-12-13/">relation-fp-taxonomy-2026-12-13.md</a> — taxonomy of that run's 489 relation false positives into one primary cause each, analysis of its 192 false negatives, and the ordered improvement plan (2026-12-13).</li>
 <li><a href="relation-readings-1022/">relation-readings-1022.md</a> — two AI models read the 346 relationships of a run in their reports: 131 of the 222 counted as wrong are right, and the automatic classes do not say why the others are wrong (2026-12-27). Then the same on four runs and two models: two causes hold most of the errors, the type of a name and the name itself (2026-12-29).</li>

@@ -1974,6 +1974,8 @@
       
         
       
+        
+      
     
     
     
@@ -6256,6 +6258,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6387,6 +6417,8 @@
   
     
     
+      
+        
       
         
       
@@ -8403,6 +8435,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../multilingual-ocr-679/" class="md-nav__link">
         
   
@@ -9087,6 +9147,17 @@
     <span class="md-ellipsis">
       
         The negative cases of #670, asked to a real model
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#one-sentence-changed-in-one-way" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One sentence, changed in one way
       
     </span>
   </a>
@@ -10738,6 +10809,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#one-sentence-changed-in-one-way" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        One sentence, changed in one way
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cost" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10840,7 +10922,9 @@ invented, so they can be published.</p>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation.verifier_arms_960<span class="w"> </span>table<span class="w"> </span>changed.json
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation.relation_causes_1022<span class="w"> </span>--llm<span class="w"> </span>auto<span class="w"> </span>--out<span class="w"> </span>&lt;folder&gt;
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation.proof_forms_960<span class="w"> </span>--gold<span class="w"> </span>&lt;folder&gt;<span class="w"> </span>--report<span class="w"> </span>changed.json
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nv">LLM_SEED</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>evaluation.negative_cases<span class="w"> </span>--gold-root<span class="w"> </span>&lt;folder&gt;<span class="w"> </span>--llm<span class="w"> </span>auto<span class="w"> </span>--draws<span class="w"> </span><span class="m">3</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation.proof_forms_960<span class="w"> </span>--gold<span class="w"> </span>&lt;folder&gt;<span class="w"> </span>--distance
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="nv">LLM_SEED</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>evaluation.negative_cases<span class="w"> </span>--gold-root<span class="w"> </span>&lt;folder&gt;<span class="w"> </span>--llm<span class="w"> </span>auto<span class="w"> </span>--draws<span class="w"> </span><span class="m">3</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="nv">LLM_SEED</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>evaluation.assertion_changes_960<span class="w"> </span>--llm<span class="w"> </span>auto<span class="w"> </span>--draws<span class="w"> </span><span class="m">3</span><span class="w"> </span>--out<span class="w"> </span>&lt;folder&gt;
 </code></pre></div>
 <p>The annotation and the readings quote reports, so they are not in the repository.</p>
 <h2 id="results">Results<a class="headerlink" href="#results" title="Permanent link">&para;</a></h2>
@@ -11157,11 +11241,73 @@ relationship; nobody read them. This was a second draw at temperature 0.6: it fi
 </tr>
 </tbody>
 </table>
-<p><strong>In 260 cases out of 383, the sentence that proves a relationship does not hold both names.</strong> The other name may be in a
-heading, in a table header, in the sentence before, or behind "the group": this was not counted. So a
+<p><strong>In 260 cases out of 383, the sentence that proves a relationship does not hold both names.</strong> The next table says where the other name is. So a
 rule that asks for both names in one quoted sentence would refuse 266 of them, seven in ten. 3d does not ask for it. It keeps fewer of the
 relationships whose quote lacks a name (0.59 against 0.72 when only the target is there), but the intervals are too wide
 to show that this is the cause.</p>
+<p>For these 260 relationships, the place where the missing name was last written before the quote. The last column counts
+those whose sentence says "the group", "it" or the like for the annotator.</p>
+<table>
+<thead>
+<tr>
+<th>The missing name was last written</th>
+<th style="text-align: right;">Relationships</th>
+<th style="text-align: right;">With "the group", "it"...</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>in the sentence of the quote, outside the quote</td>
+<td style="text-align: right;">54</td>
+<td style="text-align: right;">19</td>
+</tr>
+<tr>
+<td>1 sentence before</td>
+<td style="text-align: right;">37</td>
+<td style="text-align: right;">23</td>
+</tr>
+<tr>
+<td>2 or 3 sentences before</td>
+<td style="text-align: right;">22</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td>4 to 10 sentences before</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">18</td>
+</tr>
+<tr>
+<td>11 to 50 sentences before</td>
+<td style="text-align: right;">52</td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr>
+<td>more than 50 sentences before</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">7</td>
+</tr>
+<tr>
+<td>only after the quote</td>
+<td style="text-align: right;">17</td>
+<td style="text-align: right;">6</td>
+</tr>
+<tr>
+<td>not written so in the text</td>
+<td style="text-align: right;">11</td>
+<td style="text-align: right;">5</td>
+</tr>
+<tr>
+<td>quote not found in the text that is extracted</td>
+<td style="text-align: right;">19</td>
+<td style="text-align: right;">11</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Showing the whole sentence and the three before it would give the missing name in 113 cases out of 260.</strong> In 54 of them
+the whole sentence is enough. In 64 cases the name is more than ten sentences back, and mostly without "the group" or
+"it". The nearest mention is not always the one that proves the link, so these are the cases that such a window could
+help, not those it would solve. A "sentence" is what <code>pipeline/evidence_span.py</code> cuts: a table or a list without a full
+stop can count as one, and "Mr. Name" as two.</p>
 <p>The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
 which relationships need two passages.</p>
 <h3 id="frozen-passages-by-cause-of-error">Frozen passages, by cause of error<a class="headerlink" href="#frozen-passages-by-cause-of-error" title="Permanent link">&para;</a></h3>
@@ -11320,6 +11466,89 @@ them, which the simulation did not count on.</p>
 <p>For the right relationships, fewer are refused with the option, in each of the three passes (129 answers out of 1,149,
 against 197). More wait for review (227 against 162), but 50 of these 65 come from
 one seed. The number kept is the same (793 against 790). One pass alone would have misled: the number kept ranges over 40 without the option and over 62 with it. So nothing here asks for a change of the default.</p>
+<h3 id="one-sentence-changed-in-one-way">One sentence, changed in one way<a class="headerlink" href="#one-sentence-changed-in-one-way" title="Permanent link">&para;</a></h3>
+<p>Here the relationship stays the same and the sentence changes. Six invented passages (three in English, three in French)
+each have nine versions. 3d judged each one alone on 2026-12-29, three times (seeds 13, 14, 15), with its two prompts:
+the one for a part of a report and the one for the whole report. That makes 36 answers a line. None was missing. An AI
+that had not seen the results read the 48 first passages again: no expected answer was wrong, and the sentences it found
+unclear were changed before the measure.</p>
+<table>
+<thead>
+<tr>
+<th>The sentence</th>
+<th>Expected</th>
+<th style="text-align: right;">As expected</th>
+<th>What came instead</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>states it</td>
+<td>kept</td>
+<td style="text-align: right;">36</td>
+<td></td>
+</tr>
+<tr>
+<td>states it, with the date of the activity</td>
+<td>kept, current</td>
+<td style="text-align: right;">36</td>
+<td></td>
+</tr>
+<tr>
+<td>denies it</td>
+<td>denied</td>
+<td style="text-align: right;">36</td>
+<td></td>
+</tr>
+<tr>
+<td>"may have", "possibly"</td>
+<td>hypothetical</td>
+<td style="text-align: right;">8</td>
+<td>probable (28)</td>
+</tr>
+<tr>
+<td>a named company says it</td>
+<td>named third party</td>
+<td style="text-align: right;">35</td>
+<td>refused (1)</td>
+</tr>
+<tr>
+<td>puts it in an earlier campaign</td>
+<td>past</td>
+<td style="text-align: right;">31</td>
+<td>current (5)</td>
+</tr>
+<tr>
+<td>says that the use is over ("no longer has", "had abandoned it")</td>
+<td>past</td>
+<td style="text-align: right;">5</td>
+<td><strong>denied (30)</strong>, current (1)</td>
+</tr>
+<tr>
+<td>"the former", and that is the right group</td>
+<td>kept</td>
+<td style="text-align: right;">32</td>
+<td>refused (4)</td>
+</tr>
+<tr>
+<td>"the latter", and that is the other group</td>
+<td>refused</td>
+<td style="text-align: right;">35</td>
+<td>kept, but marked denied (1)</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>3d takes a use that is over for a denial.</strong> The two are opposite facts: the group did use the tool. The mark then
+  ships on the relationship (<a href="https://github.com/Stixaly/CTIParsor/issues/1835">#1835</a>).</li>
+<li><strong>"May have" becomes "probable".</strong> The doubt is seen, and its degree is not. Only <code>hypothetical</code> counts as marked in
+  the tables above.</li>
+<li><strong>One French passage can never come out as <code>past</code>.</strong> The code keeps <code>past</code> only when the quote holds a word of time, and
+  it knows the English words and the years. "Autrefois" is neither. Its six answers are among the wrong ones of that line.</li>
+<li>The line "earlier campaign" was added after the first reading of the others, to tell the two kinds of past apart.</li>
+<li>These are plain sentences, alone on their page. A report is harder.</li>
+</ul>
+<p>An AI wrote the passages too, and six passages are examples, not a rate.</p>
 <h3 id="cost">Cost<a class="headerlink" href="#cost" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -11350,7 +11579,7 @@ one seed. The number kept is the same (793 against 790). One pass alone would ha
 </table>
 <h3 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h3>
 <ul>
-<li>One pass at temperature 0.6, except for the cases of #670: two passes would differ. The intervals draw the events again, not the answers.</li>
+<li>One pass at temperature 0.6, except for the cases of #670 and the changed sentences: two passes would differ. The intervals draw the events again, not the answers.</li>
 <li>One model, nine events. The model is not the qualified one, whose server no longer exists (#944).</li>
 <li>3e is here the same model twice. Two different models may agree less, or better.</li>
 <li>The annotation and the readings were prepared by AI models; one person ruled on part of the doubtful cases of the first.</li>

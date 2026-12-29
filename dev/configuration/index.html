@@ -876,10 +876,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#qualified-for-10" class="md-nav__link">
+  <a href="#qualified-configuration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Qualified for 1.0
+        Qualified configuration
       
     </span>
   </a>
@@ -2186,6 +2186,8 @@
       
         
           
+        
+      
         
       
         
@@ -6772,6 +6774,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6896,6 +6926,8 @@
   
     
     
+      
+        
       
         
       
@@ -8909,6 +8941,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../eval/mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../eval/multilingual-ocr-679/" class="md-nav__link">
         
   
@@ -10891,10 +10951,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#qualified-for-10" class="md-nav__link">
+  <a href="#qualified-configuration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Qualified for 1.0
+        Qualified configuration
       
     </span>
   </a>
@@ -11423,7 +11483,7 @@ not <code>bootstrap</code>:</p>
 </code></pre></div>
 <h2 id="llm-provider">LLM provider<a class="headerlink" href="#llm-provider" title="Permanent link">&para;</a></h2>
 <p>Set <code>LLM_PROVIDER</code> to choose your backend.</p>
-<p><strong>The one qualified configuration is <a href="#qualified-for-10">below</a> (ADR-0100) — copy
+<p><strong>The one qualified configuration is <a href="#qualified-for-10">below</a> (ADR-0159) — copy
 its variables from there; <code>.env.example</code> deliberately does not ship them</strong> (it
 would name a server that exists on one machine only). A fresh install without
 them runs with Stage 3 off, and says so in the interface: a banner on the
@@ -11493,34 +11553,45 @@ above <code>WORKER_JOB_TIMEOUT</code>.</p>
 of an earlier revision appends it as a new one. Its values are checked again against today's registry, bounds and
 combinations: a field that is no longer valid is refused until it is set aside, and then takes the deployment's
 value. A revision does not record the deployment's values of its time, so a comparison shows them as <code>null</code>.</p>
-<h3 id="qualified-for-10">Qualified for 1.0<a class="headerlink" href="#qualified-for-10" title="Permanent link">&para;</a></h3>
-<p>The LLM configuration qualified for 1.0 is a local vLLM serving
-<code>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and for the figures
-(<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>):
+<p><a id="qualified-for-10"></a></p>
+<h3 id="qualified-configuration">Qualified configuration<a class="headerlink" href="#qualified-configuration" title="Permanent link">&para;</a></h3>
+<p>The qualified LLM configuration is a local server with an OpenAI-compatible API
+serving <code>mistral-5-nano</code>, for the text and for the figures
+(<a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>, since 2026-12-29):
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>LLM_PROVIDER=vllm
 <a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>VLLM_BASE_URL=http://&lt;server&gt;:8000
-<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4
-<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>VLLM_ENABLE_THINKING=false
-<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>LLM_TIMEOUT=600
-<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>LLM_TEMPERATURE=0
-<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>LLM_SEED=13
-<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>VISION_PROVIDER=vllm
-<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>WORKER_JOB_TIMEOUT=3600
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a>VLLM_MODEL=mistral-5-nano
+<a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>VLLM_ENABLE_THINKING=true
+<a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>LLM_TEMPERATURE=0.6
+<a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>LLM_SEED=13
+<a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>LLM_TIMEOUT=600
+<a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a>LLM_MAX_OUTPUT_TOKENS=16384
+<a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>LLM_MAX_RESPONSE_LENGTH=100000
+<a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a>LLM_PARALLELISM=4
+<a id="__codelineno-4-11" name="__codelineno-4-11" href="#__codelineno-4-11"></a>VISION_PROVIDER=vllm
+<a id="__codelineno-4-12" name="__codelineno-4-12" href="#__codelineno-4-12"></a>VISION_TIMEOUT_S=600
+<a id="__codelineno-4-13" name="__codelineno-4-13" href="#__codelineno-4-13"></a>VISION_CONCURRENCY=4
+<a id="__codelineno-4-14" name="__codelineno-4-14" href="#__codelineno-4-14"></a>WORKER_JOB_TIMEOUT=3600
 </code></pre></div>
-<code>LLM_TEMPERATURE</code> and <code>LLM_SEED</code> are the sampling of the recorded runs; the seed
+At temperature 0 this model sometimes repeats itself until the output ceiling, so
+keep 0.6. It always reasons before it answers: <code>VLLM_ENABLE_THINKING=true</code> says so,
+and gives the technique selection the ceiling of a reasoning model. The seed
 reaches vLLM only. <code>LLM_TIMEOUT=600</code> allows a local model's long answers
 (<code>.env.example</code>, section 1). <code>WORKER_JOB_TIMEOUT=3600</code> gives one report an
-hour: with the figures read by the same server, a 15-chunk PDF ran past the default
-1,800 s (1,932 s, 408 s of it reading 21 figures). A server named by a host name, rather than by an
+hour: with the former model and the figures read by the same server, a 15-chunk PDF
+ran past the default 1,800 s (1,932 s, 408 s of it reading 21 figures). A server named by a host name, rather than by an
 address, must also be listed in <code>LLM_LOCAL_HOSTS</code>, or its provider counts as
 external and an AMBER report is refused (<a href="#egress-policy-tlp">egress policy</a>).</p>
-<p>What this qualifies is this server and model, with thinking off. It was
-measured with figures on for the 1.0 candidate
-(<a href="../releases/1.0-qualification/#the-qualified-configuration-measured">qualification</a>,
-gate <code>default_provider_measured</code>). That run also had <code>CVE_ENRICHMENT=1</code>,
-<code>LLM_PARALLELISM=1</code>, <code>VISION_CONCURRENCY=1</code> and <code>VISION_ASSUME_CAPABLE=1</code> (the
-image probe was skipped), which the block above does not set. Anthropic remains
-supported as an option; it is not qualified for 1.0.</p>
+<p>What this qualifies is this model with these settings. The measured runs also had
+CyNER on, which the image ships off
+(<a href="../eval/mistral-5-nano-2026-12/">measurement</a>). Anthropic remains supported as an
+option; it is not qualified.</p>
+<p><strong>The configuration of 1.0 and 1.1</strong> was vLLM serving
+<code>Inferact/Qwen3.8-27B-NVFP4</code>, thinking off, temperature 0
+(<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>). It passed the
+gate <code>default_provider_measured</code> on the 1.0 candidate
+(<a href="../releases/1.0-qualification/#the-qualified-configuration-measured">qualification</a>).
+Its server was decommissioned in December 2026: later code has no measurement with it.</p>
 <h3 id="anthropic-default">Anthropic (default)<a class="headerlink" href="#anthropic-default" title="Permanent link">&para;</a></h3>
 <p><div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>LLM_PROVIDER=anthropic
 <a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a>ANTHROPIC_API_KEY=sk-ant-xxxxxxx
@@ -11557,7 +11628,7 @@ vision backend, so the key does not apply to figures.</p>
 <a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>VLLM_ENABLE_THINKING=false
 </code></pre></div>
 <code>VLLM_MODEL</code> must match the id the server lists at <code>/v1/models</code>, organisation
-prefix included (e.g. <code>Inferact/Qwen3.8-27B-NVFP4</code>); a wrong name 404s and
+prefix included when it has one (e.g. <code>Inferact/Qwen3.8-27B-NVFP4</code>); a wrong name 404s and
 Stage 3 comes back empty. <code>VLLM_ENABLE_THINKING=false</code> (the default) turns off
 Qwen3-style thinking, which on the Stage 3 prompt used the whole output budget
 without returning JSON. The same server reads figures by default (<code>VISION_PROVIDER=auto</code>).
@@ -11575,11 +11646,11 @@ If <code>OLLAMA_MODEL</code> is left unset the code falls back to <code>llama3.2
 <p>Inside a container, <code>localhost</code> is the container itself: the bundled <code>ollama</code> profile is reached at <code>http://ollama:11434</code>, which the air-gap install writes. The context window is the server's, because the pipeline calls Ollama's OpenAI-compatible endpoint and that takes no per-request window. Ollama 0.40.8 defaults to 4096 tokens and truncates a longer prompt silently: a 14,322-token prompt was cut to 2,050 tokens and answered wrongly (measured). The bundled service sets the window from <code>CTI_OLLAMA_CONTEXT_LENGTH</code> (default 16384); an Ollama you run yourself needs <code>OLLAMA_CONTEXT_LENGTH</code> on its server. The KV cache grows with the window (about 2 GB per 16384 tokens for a 7B model), so raise <code>CTI_OLLAMA_MEMORY</code> with it.</p>
 <p>Ollama 0.40.8 handles one request at a time by default (<code>OLLAMA_NUM_PARALLEL</code>, measured), and the air-gap install starts <code>LLM_PARALLELISM=1</code> to match. <code>CTI_OLLAMA_CPUS</code> (default 8) must not exceed the host's CPUs: Docker refuses to start the container otherwise (measured on a 4-CPU host: <code>range of CPUs is from 0.01 to 4.00</code>). On a host with fewer than 8 CPUs, the air-gap install sets it to the host's CPU count in a <code>.env</code> it creates.</p>
 <p>The bundled service reserves no GPU. The commented <code>deploy.resources.reservations.devices</code> block in <code>compose.yaml</code> enables one and needs the NVIDIA container toolkit; on an air-gapped host, the driver and that toolkit must be installed from offline packages too.</p>
-<p><code>.env.example</code> recommends <code>mistral-nemo</code> over <code>mistral</code> for JSON adherence. The pipeline's quality was measured with Qwen3.8-27B on vLLM only, so evaluate the model you choose on your own reports (<a href="../eval/">docs/eval/</a>).</p>
+<p><code>.env.example</code> recommends <code>mistral-nemo</code> over <code>mistral</code> for JSON adherence. The pipeline's quality was measured with the models of the <a href="../eval/">evaluation pages</a> only, not with these, so evaluate the model you choose on your own reports (<a href="../eval/">docs/eval/</a>).</p>
 <p><code>--with-llm=MODEL[,MODEL...]</code> on the packager bundles several models: the first is the text model, and a vision-capable one can serve Stage 1f. <code>setup.sh --offline</code> then prints the <code>VISION_PROVIDER</code> and <code>VISION_MODEL</code> lines to set.</p>
 <p>A reasoning block (<code>&lt;think&gt;…&lt;/think&gt;</code>) in a reply is removed before Stage 3 reads the JSON. When the opening tag was in the prompt, the reasoning ends at the first <code>&lt;/think&gt;</code>. A reply that starts with <code>{</code>, <code>[</code> or a code fence is an answer, and a <code>&lt;/think&gt;</code> inside it is data, so nothing is cut. A block with no closing tag leaves an empty answer. This holds for every provider that uses the OpenAI-compatible call: Gemini, Mistral, Ollama, LM Studio and vLLM.</p>
 <h3 id="running-without-an-llm">Running without an LLM<a class="headerlink" href="#running-without-an-llm" title="Permanent link">&para;</a></h3>
-<p>Leave <code>ANTHROPIC_API_KEY</code> unset. Stage 3 is skipped. The pipeline still produces a valid STIX bundle from the Stage 1, 2, 2b, 2c, 2d and 2e results (every offline stage). This is the state of a fresh install as shipped, and the interface says so rather than leaving the bundle silently poorer (ADR-0112, issue #939): the dashboard and each report's page carry a banner naming what the result is missing (technique selection, LLM relationships, figure reading) and linking to the <a href="../web-ui/#installation-page-adr-0112">Installation page</a>, whose diagnostic route (<code>GET /api/llm/diagnostic</code>, <a href="../api/#install-diagnostic-adr-0112">api.md</a>) reports the provider, whether its model answers, whether the image probe passes and whether the default marking may leave — and the qualified configuration of <a href="#qualified-for-10">ADR-0100</a> to copy.</p>
+<p>Leave <code>ANTHROPIC_API_KEY</code> unset. Stage 3 is skipped. The pipeline still produces a valid STIX bundle from the Stage 1, 2, 2b, 2c, 2d and 2e results (every offline stage). This is the state of a fresh install as shipped, and the interface says so rather than leaving the bundle silently poorer (ADR-0112, issue #939): the dashboard and each report's page carry a banner naming what the result is missing (technique selection, LLM relationships, figure reading) and linking to the <a href="../web-ui/#installation-page-adr-0112">Installation page</a>, whose diagnostic route (<code>GET /api/llm/diagnostic</code>, <a href="../api/#install-diagnostic-adr-0112">api.md</a>) reports the provider, whether its model answers, whether the image probe passes and whether the default marking may leave — and the qualified configuration of <a href="#qualified-for-10">ADR-0159</a> to copy.</p>
 <h2 id="nlp-stages">NLP stages<a class="headerlink" href="#nlp-stages" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a># Stage 2c — Semantic TTP embedding model
 <a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a># Default: all-MiniLM-L6-v2 (80 MB, fast)

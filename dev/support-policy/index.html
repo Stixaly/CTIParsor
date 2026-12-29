@@ -2219,6 +2219,8 @@
       
         
       
+        
+      
     
     
     
@@ -6501,6 +6503,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6625,6 +6655,8 @@
   
     
     
+      
+        
       
         
       
@@ -8618,6 +8650,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -11473,21 +11533,27 @@ distinguishes it from later runs against <code>main</code>.</p>
 <td>—</td>
 </tr>
 <tr>
+<td>LLM: <code>LLM_PROVIDER=vllm</code> with a local server of <code>mistral-5-nano</code></td>
+<td>supported; the qualified LLM configuration since 2026-12-29 (<a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>)</td>
+<td>the settings of <a href="../configuration/#qualified-for-10">configuration.md</a>. Answers are sampled (temperature 0.6): two runs with different seeds differ</td>
+<td><a href="../eval/mistral-5-nano-2026-12/">measurement of 2026-12-29</a></td>
+</tr>
+<tr>
 <td>LLM: vLLM serving <code>Inferact/Qwen3.8-27B-NVFP4</code></td>
-<td>supported; the qualified LLM configuration of 1.0 (<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>)</td>
-<td><code>VLLM_ENABLE_THINKING=false</code>, <code>LLM_TIMEOUT=600</code>, <code>VISION_PROVIDER=vllm</code> for figures; repeatable runs need <code>LLM_TEMPERATURE</code> and <code>LLM_SEED</code> set</td>
-<td>every evaluation run recorded in <a href="../eval/">eval/</a> that calls an LLM</td>
+<td>supported; the qualified LLM configuration of 1.0 and 1.1 (<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>)</td>
+<td><code>VLLM_ENABLE_THINKING=false</code>, <code>LLM_TIMEOUT=600</code>, <code>VISION_PROVIDER=vllm</code> for figures. Its server was decommissioned in December 2026: later code was not measured with it</td>
+<td><a href="../releases/1.0-qualification/#the-qualified-configuration-measured">the 1.0 candidate</a></td>
 </tr>
 <tr>
 <td>LLM: <code>anthropic</code>, the default <code>LLM_PROVIDER</code></td>
-<td>supported; not qualified for 1.0 (<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>)</td>
+<td>supported; not qualified (<a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>, decision 2)</td>
 <td><code>ANTHROPIC_MODEL</code> defaults to <code>claude-sonnet-5-5</code>; calls to Anthropic's API are billed. No seed reaches it, so two runs can differ. The external provider can run only on CLEAR or GREEN reports; unmarked reports take the shipped <code>STIX_TLP=amber</code> unless configured otherwise (<a href="../configuration/#egress-policy-tlp">configuration.md</a>)</td>
 <td>fake-client tests: <code>tests/test_stage3_calls.py</code>, <code>tests/test_stage3_providers.py</code>. No recorded qualification run</td>
 </tr>
 <tr>
 <td>LLM: <code>gemini</code>, <code>mistral</code>, <code>lmstudio</code>, <code>ollama</code>, or vLLM with another model</td>
 <td>experimental</td>
-<td>wired; no recorded run in the repository</td>
+<td>wired; not qualified</td>
 <td>the request code, with a fake client: <code>tests/test_stage3_calls.py</code>, <code>tests/test_stage3_providers.py</code>, <code>tests/test_local_llm_providers.py</code></td>
 </tr>
 <tr>
@@ -11646,10 +11712,17 @@ what it did not cover.</p>
 <td>#709</td>
 </tr>
 <tr>
+<td><code>LLM_PROVIDER=vllm</code> with a local server of <code>mistral-5-nano</code></td>
+<td><strong>yes</strong>: <code>pipeline/stage3_llm.py</code>, <code>pipeline/vlm.py</code></td>
+<td><strong>yes</strong> (2026-12-29): the configuration of <a href="../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>, <a href="../eval/mistral-5-nano-2026-12/">measured</a> on AnnoCTR test (34 documents, one run) and on the 8 in-house reports with figures on (two runs). No report failed. One run of the tutorial's report (<a href="../tutorial/example-llm/">example</a>)</td>
+<td>One server on the local network. No release candidate was run with it yet, nor the model journey and the real use that the former model had. CyNER was on in the measured runs. An answer can reach the output ceiling</td>
+<td>#944</td>
+</tr>
+<tr>
 <td>vLLM serving <code>Inferact/Qwen3.8-27B-NVFP4</code></td>
 <td><strong>yes</strong>: <code>pipeline/stage3_llm.py</code>, <code>pipeline/vlm.py</code></td>
-<td><strong>yes</strong> (2026-11-14 to 2026-11-15): the configuration of <a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a> was <a href="../releases/1.0-qualification/#the-qualified-configuration-measured">measured on the 1.0 candidate</a> with figures on (AnnoCTR test, 34 documents, and the 8 in-house reports, two runs each, spread 0), run through the <a href="../releases/1.0-qualification/#failure-recipe-and-model-journey">model journey</a> (a PDF and a URL), and <a href="../releases/1.0-qualification/#real-use-on-five-reports">used on five real reports</a>. Earlier runs, figures off: the <a href="../eval/inhouse-bundle-2026-11/">in-house measurement of 2026-11-09</a> and the <a href="../releases/1.0-model-journey/#runs">model journey of 2026-11-09</a></td>
-<td><code>VLLM_ENABLE_THINKING=false</code>. One server on the local network. The measurement inherited <code>CVE_ENRICHMENT=1</code>, <code>LLM_PARALLELISM=1</code>, <code>VISION_CONCURRENCY=1</code> and <code>VISION_ASSUME_CAPABLE=1</code>, outside ADR-0100's table. <code>WORKER_JOB_TIMEOUT=3600</code> is part of the configuration: a PDF with 21 figures exceeded the default 1800 s</td>
+<td><strong>yes</strong> for 1.0 (2026-11-14 to 2026-11-15): the configuration of <a href="../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a> was <a href="../releases/1.0-qualification/#the-qualified-configuration-measured">measured on the 1.0 candidate</a> with figures on (AnnoCTR test, 34 documents, and the 8 in-house reports, two runs each, spread 0), run through the <a href="../releases/1.0-qualification/#failure-recipe-and-model-journey">model journey</a> (a PDF and a URL), and <a href="../releases/1.0-qualification/#real-use-on-five-reports">used on five real reports</a>. Earlier runs, figures off: the <a href="../eval/inhouse-bundle-2026-11/">in-house measurement of 2026-11-09</a> and the <a href="../releases/1.0-model-journey/#runs">model journey of 2026-11-09</a></td>
+<td>Its server was decommissioned in December 2026. <code>VLLM_ENABLE_THINKING=false</code>. The measurement inherited <code>CVE_ENRICHMENT=1</code>, <code>LLM_PARALLELISM=1</code>, <code>VISION_CONCURRENCY=1</code> and <code>VISION_ASSUME_CAPABLE=1</code>, outside ADR-0100's table. <code>WORKER_JOB_TIMEOUT=3600</code> is part of the configuration: a PDF with 21 figures exceeded the default 1800 s</td>
 <td>#709</td>
 </tr>
 <tr>
@@ -12010,7 +12083,7 @@ figure is the same for both:</p>
 </table>
 <p>The page gives the counts, the 17 of 36 negative cases violated, and each
 report. Not measured there: figure reading (<code>VISION_PROVIDER=none</code> in both
-runs), the <code>anthropic</code> provider (not qualified for 1.0, ADR-0100), and the
+runs), the <code>anthropic</code> provider (not qualified, ADR-0100), and the
 commits after <code>fe0b0f3</code>.</p>
 <p>The AnnoCTR figures below describe Stages 1 to 3, not the bundle: the AnnoCTR
 runner turns off Stages 1f, 4 and 5 (<code>evaluation/__main__.py</code>). They are at the

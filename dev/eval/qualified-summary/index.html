@@ -1974,6 +1974,8 @@
       
         
       
+        
+      
     
     
     
@@ -6256,6 +6258,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6387,6 +6417,8 @@
   
     
     
+      
+        
       
         
       
@@ -8403,6 +8435,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../multilingual-ocr-679/" class="md-nav__link">
         
   
@@ -8882,10 +8942,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#current-qualified-summary-generated-2026-12-24" class="md-nav__link">
+  <a href="#current-qualified-summary-generated-2026-12-29" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current qualified summary (generated 2026-12-24)
+        Current qualified summary (generated 2026-12-29)
       
     </span>
   </a>
@@ -10616,10 +10676,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#current-qualified-summary-generated-2026-12-24" class="md-nav__link">
+  <a href="#current-qualified-summary-generated-2026-12-29" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current qualified summary (generated 2026-12-24)
+        Current qualified summary (generated 2026-12-29)
       
     </span>
   </a>
@@ -10854,9 +10914,10 @@ validation.</p>
    that <code>scripts/download_attack.py</code> contains no AnnoCTR download logic or
    upstream AnnoCTR repository markers.</li>
 </ol>
-<h2 id="current-qualified-summary-generated-2026-12-24">Current qualified summary (generated 2026-12-24)<a class="headerlink" href="#current-qualified-summary-generated-2026-12-24" title="Permanent link">&para;</a></h2>
+<h2 id="current-qualified-summary-generated-2026-12-29">Current qualified summary (generated 2026-12-29)<a class="headerlink" href="#current-qualified-summary-generated-2026-12-29" title="Permanent link">&para;</a></h2>
 <p>The tables below are rendered directly by <code>scripts/publish_eval_summary.py</code> from
 checked-in reports:
+<a href="../mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a>,
 <a href="../baseline-2026-10/">baseline-2026-10.md</a>,
 <a href="../inhouse-bundle-2026-12-13/">inhouse-bundle-2026-12-13.md</a>,
 <a href="../presentation-stability/">presentation-stability.md</a>, and
@@ -10864,8 +10925,8 @@ checked-in reports:
 <h2 id="badge-fresh-fresh">Badge: <code>fresh</code> (Fresh)<a class="headerlink" href="#badge-fresh-fresh" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>Schema version:</strong> <code>qualified-eval-summary/1</code></li>
-<li><strong>Generated at:</strong> <code>2026-12-24</code></li>
-<li><strong>Reference date:</strong> <code>2026-12-24</code> (max age: <code>90</code> days)</li>
+<li><strong>Generated at:</strong> <code>2026-12-29</code></li>
+<li><strong>Reference date:</strong> <code>2026-12-29</code> (max age: <code>90</code> days)</li>
 <li><strong>Missing tiers:</strong> none</li>
 <li><strong>Stale entries:</strong> none</li>
 <li><strong>Reason:</strong> All required tiers have executed entries within 90d</li>
@@ -10894,6 +10955,28 @@ checked-in reports:
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>annoctr-test-mistral-5-nano</code></td>
+<td><code>1cae1991</code></td>
+<td><code>2026-12-29</code></td>
+<td>AnnoCTR (cyber layer) (<code>test</code>)</td>
+<td>mistral-5-nano</td>
+<td><code>llm_provider</code>=vllm; <code>vllm_enable_thinking</code>=True; <code>llm_temperature</code>=0.6; <code>llm_seed</code>=13; <code>llm_max_output_tokens</code>=16384; <code>llm_parallelism</code>=4; <code>attack_release</code>=19.2; <code>cyner</code>=enabled; <code>prompt_fingerprint</code>=f92e8a1e502adf90</td>
+<td><code>reports</code>=34; <code>gold_parent_techniques</code>=332; <code>ttp_precision</code>=0.712; <code>ttp_recall</code>=0.699; <code>ttp_f1_parent_micro</code>=0.705; <code>ttp_f1_per_document</code>=0.583; <code>ttp_exact_id_f1</code>=0.456; <code>seconds_per_report</code>=244.0</td>
+<td><code>on_release</code></td>
+<td><a href="../mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a></td>
+</tr>
+<tr>
+<td><code>inhouse-mistral-5-nano</code></td>
+<td><code>1cae1991</code></td>
+<td><code>2026-12-29</code></td>
+<td>In-house CTI report bundle set (annotation of 2026-11-07) (<code>final_test</code>)</td>
+<td>mistral-5-nano</td>
+<td><code>llm_provider</code>=vllm; <code>vllm_enable_thinking</code>=True; <code>llm_temperature</code>=0.6; <code>llm_seed</code>=13, 14; <code>llm_max_output_tokens</code>=16384; <code>llm_parallelism</code>=4; <code>attack_release</code>=19.2; <code>cyner</code>=enabled; <code>prompt_fingerprint</code>=f92e8a1e502adf90; <code>vision_provider</code>=vllm; <code>score_format</code>=inhouse-score/3; <code>source</code>=bundle</td>
+<td><code>reports_scored</code>=8/8; <code>ioc_f1</code>=0.603, 0.603; <code>technique_f1</code>=0.728, 0.706; <code>relations_covered_f1</code>=0.360, 0.403; <code>relations_stated_f1</code>=0.307, 0.348</td>
+<td><code>on_release</code></td>
+<td><a href="../mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a></td>
+</tr>
 <tr>
 <td><code>inhouse-gold-v2-2026-12-13</code></td>
 <td><code>d3744be4</code></td>
@@ -10934,6 +11017,17 @@ checked-in reports:
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>annoctr-dev-mistral-5-nano</code></td>
+<td><code>1cae1991</code></td>
+<td><code>2026-12-29</code></td>
+<td>AnnoCTR (cyber layer) (<code>dev</code>)</td>
+<td>mistral-5-nano</td>
+<td><code>llm_provider</code>=vllm; <code>vllm_enable_thinking</code>=True; <code>llm_temperature</code>=0.6; <code>llm_seed</code>=13; <code>llm_max_output_tokens</code>=16384; <code>llm_parallelism</code>=4; <code>attack_release</code>=19.2; <code>cyner</code>=enabled; <code>prompt_fingerprint</code>=f92e8a1e502adf90</td>
+<td><code>reports</code>=16; <code>gold_parent_techniques</code>=129; <code>ttp_precision</code>=0.585; <code>ttp_recall</code>=0.612; <code>ttp_f1_parent_micro</code>=0.599; <code>ttp_f1_per_document</code>=0.5; <code>ttp_exact_id_f1</code>=0.252; <code>seconds_per_report</code>=330.5</td>
+<td><code>on_change</code></td>
+<td><a href="../mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a></td>
+</tr>
 <tr>
 <td><code>annoctr-dev-sel-dcd685e</code></td>
 <td><code>dcd685e</code></td>
@@ -10978,6 +11072,13 @@ checked-in reports:
 </table>
 <h2 id="limits-and-non-executed-entries">Limits and non-executed entries<a class="headerlink" href="#limits-and-non-executed-entries" title="Permanent link">&para;</a></h2>
 <ul>
+<li><strong><code>annoctr-test-mistral-5-nano</code>:</strong> Clean-text benchmark only; does not measure IoCs, relationships, or PDF/OCR/table ingestion.</li>
+<li><strong><code>annoctr-test-mistral-5-nano</code>:</strong> One reading of the test split (ADR-0060): no spread between runs.</li>
+<li><strong><code>annoctr-test-mistral-5-nano</code>:</strong> CyNER was on; the shipped image has it off (ADR-0099).</li>
+<li><strong><code>inhouse-mistral-5-nano</code>:</strong> Small AI-assisted set (8 reports), arbitrated by one person.</li>
+<li><strong><code>inhouse-mistral-5-nano</code>:</strong> CyNER was on; the shipped image has it off (ADR-0099).</li>
+<li><strong><code>annoctr-dev-mistral-5-nano</code>:</strong> Dev split only (16 reports, 129 document-level parent techniques).</li>
+<li><strong><code>annoctr-dev-mistral-5-nano</code>:</strong> Does not measure IoCs, relationships, or PDF/OCR/table ingestion.</li>
 <li><strong><code>inhouse-gold-v2-2026-12-13</code>:</strong> Non-qualified reference re-measure: model qwen4-35b-a3b differs from the ADR-0100 qualified model Inferact/Qwen3.8-27B-NVFP4.</li>
 <li><strong><code>inhouse-gold-v2-2026-12-13</code>:</strong> Small AI-assisted pilot set (8 reports); delta against qualified-vllm-inhouse-2 mixes code and model changes and is not attributable.</li>
 <li><strong><code>inhouse-gold-v2-2026-12-13</code>:</strong> No enrichment relations are annotated in gold v2, so relations.with_enrichment equals relations.stated by construction.</li>

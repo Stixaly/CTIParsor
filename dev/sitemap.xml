@@ -733,6 +733,10 @@
          <lastmod>2026-12-29</lastmod>
     </url>
     <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/</loc>
+         <lastmod>2026-12-29</lastmod>
+    </url>
+    <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/</loc>
          <lastmod>2026-12-29</lastmod>
     </url>
@@ -982,6 +986,10 @@
     </url>
     <url>
          <loc>https://stixaly.github.io/CTIParsor/dev/eval/messaging-ingestion-1024/</loc>
+         <lastmod>2026-12-29</lastmod>
+    </url>
+    <url>
+         <loc>https://stixaly.github.io/CTIParsor/dev/eval/mistral-5-nano-2026-12/</loc>
          <lastmod>2026-12-29</lastmod>
     </url>
     <url>

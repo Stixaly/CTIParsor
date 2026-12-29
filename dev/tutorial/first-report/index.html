@@ -2158,6 +2158,8 @@
       
         
       
+        
+      
     
     
     
@@ -6440,6 +6442,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6564,6 +6594,8 @@
   
     
     
+      
+        
       
         
       
@@ -8557,6 +8589,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../eval/mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -10684,7 +10744,7 @@ off (<code>SKIP_HEAVY_MODELS=1</code> in <code>compose.yaml</code>) and Stage 3 
 first bundle holds what the non-LLM stages found — which is exactly the bundle
 frozen in <a href="../expected-bundle.no-llm.json">expected-bundle.no-llm.json</a> and checked
 in CI by <code>tests/test_tutorial_944.py</code>. With a qualified LLM configuration
-(<a href="../../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>) the same
+(<a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>) the same
 report gives a richer bundle; see <a href="#going-further-with-an-llm">Going further with an LLM</a>.</p>
 <p><img alt="The journey in five screens: import, review, decision, bundle, graph" src="../tutorial.gif" /></p>
 <p>The sample report is <a href="../sample-report.txt">sample-report.txt</a>: CISA Cybersecurity
@@ -10872,13 +10932,13 @@ techniques; see <a href="../../detection-coverage/">Detection coverage</a> for t
 <p>See <a href="../../stix-output/">STIX 2.1 output &amp; OpenCTI</a> and the
 <a href="../../api/">API guide</a> for what the preview checks.</p>
 <h2 id="going-further-with-an-llm">Going further with an LLM<a class="headerlink" href="#going-further-with-an-llm" title="Permanent link">&para;</a></h2>
-<p>The one qualified configuration is a local vLLM: copy the exact variables from
-<a href="../../configuration/">docs/configuration.md</a> ("Qualified for 1.0", ADR-0100)
+<p>The one qualified configuration is a local model server: copy the exact variables from
+<a href="../../configuration/#qualified-for-10">docs/configuration.md</a> ("Qualified configuration", ADR-0159)
 into <code>.env</code>, restart the stack (<code>docker compose up -d</code>), and upload the sample
 report again. Stage 3 then runs and the counts above grow. A different model
-gives a different result, which is why the frozen bundle is the no-LLM one.
-<a href="../example-llm/">One recorded run</a> shows what a local model added to this report,
-and what it left for you to decide.</p>
+gives a different result, and CI checks only the no-LLM bundle.
+<a href="../example-llm/">The expected bundle with an LLM</a> shows what the qualified model
+added to this report, and what it left for you to decide.</p>
 <h2 id="appendix-a--the-sample-report">Appendix A — the sample report<a class="headerlink" href="#appendix-a--the-sample-report" title="Permanent link">&para;</a></h2>
 <p><a href="../sample-report.txt">sample-report.txt</a> is CISA Cybersecurity Advisory
 <strong>AA25-266A</strong>, “CISA Shares Lessons Learned from an Incident Response

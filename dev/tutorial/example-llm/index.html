@@ -70,7 +70,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#the-sample-report-with-an-llm-one-recorded-run" class="md-skip">
+        <a href="#the-sample-report-with-an-llm-the-expected-bundle" class="md-skip">
           Skip to content
         </a>
       
@@ -1189,10 +1189,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#why-56-relationships-give-five-more-links" class="md-nav__link">
+  <a href="#why-63-relationships-give-two-more-links" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why 56 relationships give five more links
+        Why 63 relationships give two more links
       
     </span>
   </a>
@@ -1766,6 +1766,8 @@
       
         
           
+        
+      
         
       
         
@@ -6352,6 +6354,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6476,6 +6506,8 @@
   
     
     
+      
+        
       
         
       
@@ -8489,6 +8521,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../eval/mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../eval/multilingual-ocr-679/" class="md-nav__link">
         
   
@@ -10459,10 +10519,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#why-56-relationships-give-five-more-links" class="md-nav__link">
+  <a href="#why-63-relationships-give-two-more-links" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Why 56 relationships give five more links
+        Why 63 relationships give two more links
       
     </span>
   </a>
@@ -10500,15 +10560,15 @@
   
 
 
-<h1 id="the-sample-report-with-an-llm-one-recorded-run">The sample report with an LLM: one recorded run<a class="headerlink" href="#the-sample-report-with-an-llm-one-recorded-run" title="Permanent link">&para;</a></h1>
-<p>This page shows what an LLM adds to the bundle of the
-<a href="../first-report/">tutorial</a>. It is <strong>one run of one model</strong>, on 2026-12-24, to
-read next to your own. It is not a reference: another model, or the same one on
-another server, gives another result. It measures no quality either; for that, see
-the <a href="../../eval/">evaluation reports</a>.</p>
-<p><strong>The model is not the one qualified for 1.0.</strong> That server
-(<a href="../../adr/0100-a-local-vllm-is-the-1-0-llm-configuration/">ADR-0100</a>) was not
-available that day.</p>
+<h1 id="the-sample-report-with-an-llm-the-expected-bundle">The sample report with an LLM: the expected bundle<a class="headerlink" href="#the-sample-report-with-an-llm-the-expected-bundle" title="Permanent link">&para;</a></h1>
+<p>This page shows what the qualified LLM configuration
+(<a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>) adds
+to the bundle of the <a href="../first-report/">tutorial</a>. Its bundle is
+<a href="../expected-bundle.llm.json">expected-bundle.llm.json</a>, to compare with yours.</p>
+<p><strong>Expect close counts, not always the same ones.</strong> It is one run, on 2026-12-29. A
+second run on the same server, with the same seed, gave the same counts; another
+server or another model can give others. This page measures no
+quality; for that, see the <a href="../../eval/mistral-5-nano-2026-12/">measurement</a>.</p>
 <h2 id="the-run">The run<a class="headerlink" href="#the-run" title="Permanent link">&para;</a></h2>
 <table>
 <thead>
@@ -10520,19 +10580,19 @@ available that day.</p>
 <tbody>
 <tr>
 <td>Report</td>
-<td><a href="../sample-report.txt">sample-report.txt</a>, TLP:AMBER (the default)</td>
+<td><a href="../sample-report.txt">sample-report.txt</a>, TLP:AMBER, PAP:AMBER</td>
 </tr>
 <tr>
 <td>Code</td>
-<td>the pipeline of <code>main</code> at <code>075c8549</code></td>
+<td>the pipeline of <code>main</code> at <code>0023555e</code></td>
 </tr>
 <tr>
 <td>Model</td>
-<td><code>qwen4-35b-a3b</code>, on a server of the local network with an OpenAI-compatible API: the report left for no external provider</td>
+<td><code>mistral-5-nano</code>, on a server of the local network with an OpenAI-compatible API: the report left for no external provider</td>
 </tr>
 <tr>
 <td>Settings</td>
-<td><code>LLM_PROVIDER=vllm</code>, <code>VLLM_ENABLE_THINKING=false</code>, <code>LLM_TEMPERATURE=0</code>, <code>LLM_SEED=13</code>, <code>LLM_TIMEOUT=600</code>, <code>LLM_PARALLELISM=1</code>; every other setting at its default</td>
+<td>a <code>.env</code> copied from <code>.env.example</code>, with the <a href="../../configuration/#qualified-for-10">qualified configuration</a></td>
 </tr>
 <tr>
 <td>Local models</td>
@@ -10540,22 +10600,27 @@ available that day.</p>
 </tr>
 <tr>
 <td>Duration</td>
-<td>4 min 30 s, from the upload to <code>for_review</code>, one call at a time</td>
+<td>6 min 55 s, from the upload to <code>for_review</code>, four calls at a time</td>
 </tr>
 </tbody>
 </table>
-<p><img alt="The review page of the run with an LLM: 91 entities, 56 relationships" src="../llm-review.png" /></p>
+<p><img alt="The review page of the run with an LLM: 84 entities, 63 relationships" src="../llm-review.png" /></p>
 <h2 id="what-changes-in-the-bundle">What changes in the bundle<a class="headerlink" href="#what-changes-in-the-bundle" title="Permanent link">&para;</a></h2>
 <p>Before any review, both bundles are <code>validated</code> by Stage 5:</p>
 <table>
 <thead>
 <tr>
 <th>STIX type</th>
-<th style="text-align: right;">Without an LLM</th>
-<th style="text-align: right;">With this LLM</th>
+<th style="text-align: right;"><a href="../expected-bundle.no-llm.json">Without an LLM</a></th>
+<th style="text-align: right;"><a href="../expected-bundle.llm.json">With this LLM</a></th>
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>course-of-action</code></td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">49</td>
+</tr>
 <tr>
 <td><code>tool</code></td>
 <td style="text-align: right;">7</td>
@@ -10564,22 +10629,12 @@ available that day.</p>
 <tr>
 <td><code>attack-pattern</code></td>
 <td style="text-align: right;">22</td>
-<td style="text-align: right;">25</td>
-</tr>
-<tr>
-<td><code>malware</code></td>
-<td style="text-align: right;">1</td>
-<td style="text-align: right;">2</td>
-</tr>
-<tr>
-<td><code>course-of-action</code></td>
-<td style="text-align: right;">0</td>
-<td style="text-align: right;">42</td>
+<td style="text-align: right;">23</td>
 </tr>
 <tr>
 <td><code>identity</code></td>
 <td style="text-align: right;">1</td>
-<td style="text-align: right;">3</td>
+<td style="text-align: right;">2</td>
 </tr>
 <tr>
 <td><code>location</code></td>
@@ -10587,24 +10642,34 @@ available that day.</p>
 <td style="text-align: right;">1</td>
 </tr>
 <tr>
+<td><code>malware</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
 <td><code>relationship</code></td>
+<td style="text-align: right;">36</td>
 <td style="text-align: right;">38</td>
-<td style="text-align: right;">43</td>
 </tr>
 <tr>
-<td><code>indicator</code>, <code>file</code>, <code>url</code>, <code>ipv4-addr</code>, <code>domain-name</code>, <code>vulnerability</code></td>
-<td style="text-align: right;">79</td>
-<td style="text-align: right;">79</td>
+<td><code>indicator</code>, <code>file</code>, <code>url</code>, <code>ipv4-addr</code>, <code>vulnerability</code></td>
+<td style="text-align: right;">75</td>
+<td style="text-align: right;">75</td>
 </tr>
 <tr>
-<td><code>artifact</code>, <code>marking-definition</code>, <code>report</code></td>
-<td style="text-align: right;">3</td>
-<td style="text-align: right;">3</td>
+<td><code>marking-definition</code></td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td><code>artifact</code>, <code>report</code></td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">2</td>
 </tr>
 <tr>
 <td><strong>All objects</strong></td>
-<td style="text-align: right;"><strong>151</strong></td>
-<td style="text-align: right;"><strong>218</strong></td>
+<td style="text-align: right;"><strong>145</strong></td>
+<td style="text-align: right;"><strong>213</strong></td>
 </tr>
 </tbody>
 </table>
@@ -10612,32 +10677,29 @@ available that day.</p>
 <li><strong>The indicators and observables are the same.</strong> The deterministic stages find
   them; the LLM adds none.</li>
 <li><strong>No actor appears</strong>: the advisory names none.</li>
+<li><strong>The second marking is the PAP</strong> chosen at the upload, not the work of the LLM.</li>
 <li><strong>The names need a review.</strong> The model gives both <code>Stowaway</code> and
-  <code>Stowaway Proxy Tool</code>, and <code>BusyBox</code> both as malware and as a tool. Of the 91
-  entities, 20 wait for a decision.</li>
+  <code>Stowaway Proxy Tool</code>. Of the 84 entities, 21 wait for a decision.</li>
 </ul>
-<h2 id="why-56-relationships-give-five-more-links">Why 56 relationships give five more links<a class="headerlink" href="#why-56-relationships-give-five-more-links" title="Permanent link">&para;</a></h2>
-<p>The review page lists 56 relationships, all under <strong>To Review</strong> until a person
-decides, and the bundle only gains five. This is
-the intended behaviour: a link that is not sure waits, or is left out with a
-reason.</p>
+<h2 id="why-63-relationships-give-two-more-links">Why 63 relationships give two more links<a class="headerlink" href="#why-63-relationships-give-two-more-links" title="Permanent link">&para;</a></h2>
+<p>The review page lists 63 relationships, all under <strong>To Review</strong> until a person
+decides, and the bundle only gains two. This is the intended behaviour: a link that
+is not sure waits, or is left out with a reason.</p>
 <ul>
-<li>46 relationships <strong>wait for your decision</strong>. Most are generic <code>related-to</code>
-  links, which do not ship before a review
-  (<a href="../../adr/0146-retain-llm-related-to/">ADR-0146</a>).</li>
-<li>10 are accepted by default (the API gives <code>"accepted": true</code> with
-  <code>"decision_origin": "default"</code>). Nine of them still do not ship, and the ledger says
-  why. For example <code>PowerShell uses T1059.001</code> is <code>ambiguous_name</code>, because
-  PowerShell is both a tool and a technique here, and
-  <code>cyber threat actors exploits CVE-2024-36401</code> is <code>unresolved_source</code>, because no
-  actor of that name exists in the bundle.</li>
+<li>43 relationships <strong>wait for your decision</strong>. 33 are generic
+  links: STIX does not list that verb for those two types, so they would ship as
+  <code>related-to</code>, and only after a review (<a href="../../adr/0146-retain-llm-related-to/">ADR-0146</a>).</li>
+<li>20 are accepted by default (the API gives <code>"accepted": true</code> with
+  <code>"decision_origin": "default"</code>). Most of them still do not ship, and the ledger
+  says why. For example <code>cyber threat actors drops China Chopper</code> is
+  <code>unresolved_source</code>, because no actor of that name exists in the bundle.</li>
 </ul>
 <p>Read the reasons of your own run:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-s<span class="w"> </span>http://127.0.0.1:8000/api/jobs/<span class="nv">$JOB</span>/bundle/ledger
 </code></pre></div>
 <h2 id="run-it-yourself">Run it yourself<a class="headerlink" href="#run-it-yourself" title="Permanent link">&para;</a></h2>
-<p>Set the variables of <a href="../../configuration/#qualified-for-10">Qualified for 1.0</a> in
-<code>.env</code> with the address and the model of your server, restart the stack, then
+<p>Set the variables of the <a href="../../configuration/#qualified-for-10">qualified configuration</a> in
+<code>.env</code> with the address of your server, restart the stack, then
 upload the report again (Step 2 of the <a href="../first-report/">tutorial</a>).</p>
 
 

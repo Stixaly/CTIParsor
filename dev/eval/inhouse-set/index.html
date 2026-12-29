@@ -1974,6 +1974,8 @@
       
         
       
+        
+      
     
     
     
@@ -6256,6 +6258,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6387,6 +6417,8 @@
   
     
     
+      
+        
       
         
       
@@ -8081,6 +8113,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#who-is-targeted-and-what-the-report-advises-added-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who is targeted, and what the report advises (added on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -8591,6 +8634,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -10628,6 +10699,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#who-is-targeted-and-what-the-report-advises-added-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who is targeted, and what the report advises (added on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -11233,6 +11315,51 @@ enables.</p>
 <p><strong>All 14 files are for measuring.</strong> The manifest puts each one in the partition <code>final</code>: none may be used to choose a
 threshold, a prompt or an example. AnnoCTR train and dev are for that. The 8 older files are not blind, though: their errors
 were studied to decide what to fix.</p>
+<h3 id="who-is-targeted-and-what-the-report-advises-added-on-2026-12-29">Who is targeted, and what the report advises (added on 2026-12-29)<a class="headerlink" href="#who-is-targeted-and-what-the-report-advises-added-on-2026-12-29" title="Permanent link">&para;</a></h3>
+<p>Two lists stand beside the layers (<a href="../annotation-guide/">guide, section 8.1</a>). No layer and no score moved. They
+cover 13 of the 14 files: the 12 distinct reports and the scan, which takes the lists of its PDF. <code>greyvibe-withsecure-web</code>
+was not annotated.</p>
+<table>
+<thead>
+<tr>
+<th>Organisations, by part</th>
+<th style="text-align: right;">Entries in the 12 reports</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>targeted organisation, with a name</td>
+<td style="text-align: right;">26</td>
+</tr>
+<tr>
+<td>targeted sector or kind of organisation</td>
+<td style="text-align: right;">63</td>
+</tr>
+<tr>
+<td>targeted country or region</td>
+<td style="text-align: right;">39</td>
+</tr>
+<tr>
+<td>author of the report</td>
+<td style="text-align: right;">13</td>
+</tr>
+<tr>
+<td>vendor of a product</td>
+<td style="text-align: right;">34</td>
+</tr>
+<tr>
+<td>other source</td>
+<td style="text-align: right;">27</td>
+</tr>
+</tbody>
+</table>
+<p>There are 26 pieces of advice, in 6 reports: 13 name what they are against and 13 are general. The other 6 reports give none.
+No report cites a GHSA identifier, so the set cannot measure the pair GHSA–CVE.</p>
+<p><strong>No person read these lists again.</strong> Two AI models read each report without seeing the other's answer
+(<code>mistral-5-nano</code> by passages, Claude Haiku in whole), and a third one, Claude Opus, ruled on the differences. For the
+organisations they gave 205 and 162 entries, 105 of them the same (F1 0.57). Most differences are one name for several
+("country A and country B"), a longer form of a name, or a vendor that only one of them saw. For the advice, 28 of Mistral's
+44 sentences were also in Haiku's list, 23 of them with the same kind.</p>
 <h2 id="what-is-missing">What is missing<a class="headerlink" href="#what-is-missing" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>French reports: two, short, from one publisher.</strong> They show whether French is read, not how well in general.</li>

@@ -1974,6 +1974,8 @@
       
         
       
+        
+      
     
     
     
@@ -6256,6 +6258,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    ADR-0159: Mistral 5 Nano on a local server is the qualified LLM configuration
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -6387,6 +6417,8 @@
   
     
     
+      
+        
       
         
       
@@ -6912,6 +6944,23 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="8. Optional fields (added on 2026-12-27)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#81-two-lists-beside-the-layers-added-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.1 Two lists beside the layers (added on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -8546,6 +8595,34 @@
     
   
     Standalone Messaging Ingestion (#1024)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../mistral-5-nano-2026-12/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement that qualified Mistral 5 Nano (2026-12-29)
   
 
     
@@ -10619,6 +10696,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="8. Optional fields (added on 2026-12-27)">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#81-two-lists-beside-the-layers-added-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        8.1 Two lists beside the layers (added on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -10877,6 +10971,55 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 </code></pre></div>
 <p><code>compare</code> gives an <code>agreement</code> per field, on the entries that both annotated, and <code>null</code> when there are none.
 <code>type_quote</code> is free text: it is counted, not compared.</p>
+<h3 id="81-two-lists-beside-the-layers-added-on-2026-12-29">8.1 Two lists beside the layers (added on 2026-12-29)<a class="headerlink" href="#81-two-lists-beside-the-layers-added-on-2026-12-29" title="Permanent link">&para;</a></h3>
+<p>They are keys of <code>gold.json</code> itself. <strong>An absent list was not annotated. An empty one says that the report has none.</strong></p>
+<p><strong><code>organisations</code></strong>: <code>{name, role, quote}</code>, one entry for each organisation and role. A longer or shorter
+form of the same name ("Lab Y", "Lab Y Research") is the same organisation.</p>
+<table>
+<thead>
+<tr>
+<th><code>role</code></th>
+<th>Who</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>targeted_organisation</code></td>
+<td>a named organisation that the text says was attacked or targeted</td>
+</tr>
+<tr>
+<td><code>targeted_sector</code></td>
+<td>a kind of organisation or an industry that was attacked or targeted</td>
+</tr>
+<tr>
+<td><code>targeted_country</code></td>
+<td>a country or a region that was attacked or targeted</td>
+</tr>
+<tr>
+<td><code>report_author</code></td>
+<td>who wrote or published this report</td>
+</tr>
+<tr>
+<td><code>vendor</code></td>
+<td>the maker of a product named in the text, not attacked itself</td>
+</tr>
+<tr>
+<td><code>source</code></td>
+<td>another organisation whose findings the text uses</td>
+</tr>
+</tbody>
+</table>
+<p>Only the first three can be the target of <code>targets</code>. "An energy provider" with no name is a sector. A country named only as
+the origin of an actor, or as the place of a server, has no entry.</p>
+<p><strong><code>recommendations</code></strong>: <code>{action, kind, target, quote}</code>, one entry for each sentence that tells a defender what to do.</p>
+<ul>
+<li><code>explicit_target</code>: the sentence, or the title it stands under, names the malware, the technique, the vulnerability or the
+  address it is against. <code>target</code> is that name as the report writes it.</li>
+<li><code>general</code>: it names none ("keep backups"). <code>target</code> is <code>null</code>. A link from this advice to a threat of the report is an
+  error.</li>
+</ul>
+<p>A detection rule, the description of an attack and a title are not advice.</p>
+<p><strong>A GHSA identifier is not a CVE.</strong> Write the pair only when the report itself states it.</p>
 <h2 id="9-rulings">9. Rulings<a class="headerlink" href="#9-rulings" title="Permanent link">&para;</a></h2>
 <p>Decisions of the maintainer. Where one differs from a section above, the ruling holds.</p>
 <p><strong>Settled on 2026-11-07</strong>, applied to the gold then, written here on 2026-12-27:</p>
