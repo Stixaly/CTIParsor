@@ -1,6 +1,6 @@
 # ADR-0145: qualifying the TAXII 2.1 push client against real servers (medallion, OpenCTI)
 
-**Status:** Accepted (2026-12-27, the maintainer's choice, #1044, after the run was repeated the same day; the push stays experimental until a run on a release candidate)
+**Status:** Accepted (2026-12-27, the maintainer's choice, #1044, after the run was repeated the same day; the push stays experimental until a run on a release candidate, done on 2026-12-29: point 8)
 **Date:** 2026-12-22
 **Deciders:** maintainer
 **Relates to:** [ADR-0137](0137-taxii-21-push-client.md) (the TAXII 2.1 push client this
@@ -108,12 +108,45 @@ a real TAXII 2.1 server:
    and OpenCTI 7.261215.0 (platform and worker). `docker/opencti-test/compose.yaml` now sets that limit for the worker.
    It names worker 7.261223.0 since then: this run did not test that version.
 
+8. **Run on a release candidate (2026-12-29).** A release promotes an image that `main` published (ADR-0085). The
+   candidate is the image of `a4b98d96`: the API `ghcr.io/stixaly/ctiparsor@sha256:50edf5c5…f3622`, whose attestation
+   was checked, and the worker `ghcr.io/stixaly/ctiparsor-worker@sha256:b163cbb1…ef116`. The worker read an invented
+   report with the qualified model. The API image sent the validated bundle through `POST /api/jobs/{id}/push/taxii`, in
+   batches of 10. The bundle held 52 objects: identities, SDOs, SCOs, indicators, 16 relationships, a Report, a TLP marking.
+
+   | Case | medallion (image of point 6) | OpenCTI 7.261215.0, platform and worker |
+   |---|---|---|
+   | First push | 52 submitted, 52 accepted, 0 refused, 0 pending | 51 submitted, all pending at first, then 51 accepted, 0 refused |
+   | Read-back | 52 objects equal to those sent, one version each | 51 found by their STIX id; relationship types right; the Report holds its 48 objects |
+   | Marking and author | equal to those sent, as is the rest of each object | TLP:GREEN on the 49 objects that carry it, author on the 41 that have one |
+   | Same bundle again | 52 submitted, 52 counted as refused, nothing added (the limit of point 6) | 51 accepted, no relationship added |
+   | Bundle rebuilt after one more refusal in the review | 51 submitted, 42 accepted, 9 unchanged ones counted as refused; new versions read back | 49 accepted, 0 refused, all found; no relationship added; **a second Report** |
+   | Bundle older than the review | HTTP 409, nothing sent | not run |
+   | `TAXII_MAX_TLP` below the bundle, wrong password | HTTP 409 and 502, nothing added | not run |
+   | Answer lost after the first batch was stored (#1556) | the client read the collection, did not send that batch again, and ended with 51 of 51 objects | not run: the collection cannot be read, so the client stops with an error |
+
+   The bundles differ in size because the review refused a tool between two cases. On OpenCTI, relationships were counted
+   on the actor, the malware and the tools.
+
+   **A rebuilt bundle is not the same bundle.** Rebuilding gives every relationship and the Report a new id, even when
+   the review changed nothing (ADR-0066, point 3), and gives every other object that carries dates, except the TLP marking, a new
+   `created` as well as a new `modified`. A server that knows objects only by their id then keeps both: after the second push,
+   medallion held 33 relationships for the 17 of the bundle, and two Reports. OpenCTI recognises a relationship by its
+   ends and type, and added none. It recognises a Report by its name and date: without a date of publication in the
+   source, the date is the build time, so it also kept two Reports.
+
+   OpenCTI 7.261224.0, the version the support policy qualifies for the import, was not tried here.
+
+   `tests/test_issue_1044.py` never deleted the collection it created in OpenCTI: the request had a syntax error that
+   the clean-up ignored. 358 were left on the test server, which explains the queues of point 7. The request is fixed.
+
 ## Consequences
 
 - The TAXII push row of `docs/support-policy.md` now carries a dated live-qualification
-  result with the versions and digests above; the capability stays **experimental**
-  until a run is repeated on a release candidate.
-- Re-running the qualification is one pytest file: `tests/test_issue_1044.py` (the two
+  result with the versions and digests above. The run on a release candidate is done (point 8).
+  The capability stays **experimental** until the maintainer lifts it: a rebuilt bundle leaves
+  duplicates on a server that knows objects only by their id.
+- Re-running points 6 and 7 is one pytest file: `tests/test_issue_1044.py` (the two
   integration tests run wherever docker and the compose stack are available, skip
   cleanly elsewhere — "non vérifié localement" then applies).
 - The route `POST /api/jobs/{job_id}/push/taxii` (`api/routes/export.py`, claim of
