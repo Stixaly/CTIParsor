@@ -226,3 +226,9 @@ def test_verdicts_sont_indexes_par_document_pas_par_triplet_seul(tmp_path):
            for it in report["items"]}
     assert v3b[("doc-x", "Conti", "uses", "Ryuk")] == vb.RETENU
     assert v3b[("doc-y", "Conti", "uses", "Ryuk")] == vb.REJETE
+
+
+def test_3b_finds_a_defanged_address_as_the_product_does():
+    text = "Oldrat calls evil[.]com and notevil[.]com."
+    assert vb.nom_dans_texte("evil.com", text) and vb.nom_dans_texte("Oldrat", text)
+    assert not vb.nom_dans_texte("vil.com", text) and not vb.nom_dans_texte("", text)

@@ -52,6 +52,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import cast
 
@@ -276,15 +277,25 @@ def modele_document():
     return partial(_call_llm, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
 
 
-def _verdict_3b(item: Item, texte: str) -> str:
-    """Stage 3b as the issue scopes it: `_name_in_text` on the document text,
-    on both endpoints of the triple (a relationship survives 3b only when both
-    its endpoints are locatable in the text)."""
+@lru_cache(maxsize=4)
+def _refange(texte: str) -> str:
+    from pipeline.stage2_extraction import refang
+
+    return refang(texte).lower()
+
+
+def nom_dans_texte(nom: str, texte: str) -> bool:
+    """As Stage 3b looks for the end of a relationship: in the text, or whole in the refanged text (the text says
+    evil[.]com, the relationship evil.com)."""
     from pipeline.stage3b_validate import _name_in_text
 
-    if _name_in_text(item.source, texte) and _name_in_text(item.target, texte):
-        return RETENU
-    return REJETE
+    return bool(nom) and (_name_in_text(nom, texte) or bool(
+        re.search(r"(?<!\w)" + re.escape(nom.lower()) + r"(?!\w)", _refange(texte))))
+
+
+def _verdict_3b(item: Item, texte: str) -> str:
+    """Stage 3b as the issue scopes it: both ends of the triple are in the document text."""
+    return RETENU if nom_dans_texte(item.source, texte) and nom_dans_texte(item.target, texte) else REJETE
 
 
 # The reasons Stage 3d gives when the model did not answer, or not readably.

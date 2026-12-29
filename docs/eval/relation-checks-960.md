@@ -42,7 +42,7 @@ python -m evaluation.verifier_arms_960 run --llm auto --gold <folder> --readings
 python -m evaluation.verifier_arms_960 table changed.json
 python -m evaluation.relation_causes_1022 --llm auto --out <folder>
 python -m evaluation.proof_forms_960 --gold <folder> --report changed.json
-python -m evaluation.negative_cases --gold-root <folder> --llm auto --draws 3
+LLM_SEED=13 python -m evaluation.negative_cases --gold-root <folder> --llm auto --draws 3
 ```
 
 The annotation and the readings quote reports, so they are not in the repository.
@@ -56,12 +56,13 @@ Measured on 2026-12-28 with `mistral-5-nano` at temperature 0.6, thinking on. On
 - **On made-up errors, 3d and 3e stop most of them.** 3d keeps 3 % of the wrong subjects and objects, 11 % of the wrong
   types and 17 % of the reversed ones. Among the kinds with enough cases, it is weakest on two entities that are only
   named together: 26 % kept.
-- **On real errors, no check alone is shown to help.** 3d goes from 0.690 to 0.729 in precision, and the interval of the
-  difference holds 0. It still keeps 64 of the 97 wrong relationships.
+- **On real errors, no check and no combination is shown to help.** 3d goes from 0.687 to 0.729 in precision, and the
+  interval of the difference holds 0. It still keeps 64 of the 97 wrong relationships.
 - **Of the single checks, 3e is the most precise and loses the most.** It keeps 88 of the 215 right relationships. It
   must not remove anything; the product does not use it so.
-- **All three together raise the precision** (0.894 against 0.690), but the interval of the gain starts just above 0, and
-  they keep two right relationships in five. This is a strict use of 3e, which the product does not make (rule 6).
+- **All three together have the highest precision** (0.894 against 0.687), but the interval of the gain just holds 0
+  [-0.002; 0.264], and they keep two right relationships in five. This is a strict use of 3e, which the product does not
+  make (rule 6).
 - Nothing changes in the product with this page.
 
 ### Changed relationships
@@ -71,28 +72,28 @@ only compares the lines with each other.
 
 | Checks | Precision | Recall | To review | Precision against 3b | Recall against 3b |
 |---|--:|--:|--:|---|---|
-| none | 0.176 | 1.000 | 0.000 | -0.034 [-0.040; -0.027] | 0.091 [0.023; 0.177] |
-| 3b | 0.210 | 0.909 | 0.000 | reference | reference |
-| 3d | 0.532 | 0.627 | 0.060 | 0.322 [0.244; 0.371] | -0.282 [-0.379; -0.170] |
-| 3e | 0.808 | 0.407 | 0.000 | 0.598 [0.461; 0.686] | -0.501 [-0.759; -0.407] |
-| 3b+3d | 0.535 | 0.580 | 0.054 | 0.325 [0.235; 0.373] | -0.329 [-0.430; -0.241] |
-| 3b+3d+3e | 0.822 | 0.290 | 0.014 | 0.612 [0.444; 0.683] | -0.619 [-0.781; -0.566] |
+| none | 0.176 | 1.000 | 0.000 | -0.036 [-0.041; -0.031] | 0.042 [0.012; 0.092] |
+| 3b | 0.212 | 0.958 | 0.000 | reference | reference |
+| 3d | 0.532 | 0.627 | 0.060 | 0.320 [0.242; 0.369] | -0.332 [-0.447; -0.206] |
+| 3e | 0.808 | 0.407 | 0.000 | 0.596 [0.458; 0.685] | -0.551 [-0.816; -0.449] |
+| 3b+3d | 0.539 | 0.606 | 0.058 | 0.327 [0.244; 0.377] | -0.352 [-0.458; -0.241] |
+| 3b+3d+3e | 0.816 | 0.290 | 0.014 | 0.604 [0.441; 0.681] | -0.668 [-0.834; -0.596] |
 
 Share kept, by kind of candidate:
 
 | Kind | Number | 3b | 3d | 3e | 3b+3d | 3b+3d+3e |
 |---|--:|--:|--:|--:|--:|--:|
-| **right** | 383 | 0.909 | 0.627 | 0.407 | 0.580 | 0.290 |
-| wrong subject | 379 | 0.499 | 0.034 | 0.003 | 0.032 | 0.003 |
-| wrong object | 335 | 0.397 | 0.027 | 0.018 | 0.024 | 0.009 |
-| wrong type | 382 | 0.908 | 0.113 | 0.003 | 0.107 | 0.000 |
-| reversed | 380 | 0.908 | 0.166 | 0.024 | 0.140 | 0.013 |
-| denied by the text | 14 | 1.000 | 0.357 | 0.071 | 0.357 | 0.071 |
-| only named together | 300 | 0.940 | 0.260 | 0.063 | 0.247 | 0.047 |
+| **right** | 383 | 0.958 | 0.627 | 0.407 | 0.606 | 0.290 |
+| wrong subject | 379 | 0.512 | 0.034 | 0.003 | 0.032 | 0.003 |
+| wrong object | 335 | 0.412 | 0.027 | 0.018 | 0.024 | 0.009 |
+| wrong type | 382 | 0.958 | 0.113 | 0.003 | 0.107 | 0.000 |
+| reversed | 380 | 0.958 | 0.166 | 0.024 | 0.150 | 0.013 |
+| not supported by the text | 14 | 1.000 | 0.357 | 0.071 | 0.357 | 0.071 |
+| only named together | 300 | 0.953 | 0.260 | 0.063 | 0.250 | 0.050 |
 
 Three things to know before reading 3d here. It gets a list in which five claims out of six are wrong, which no run
-gives it. It sees the right claim and its changed copies in the same list. And 14 denied relationships are too few for a
-rate.
+gives it. It sees the right claim and its changed copies in the same list. And 14 relationships not supported by the text are
+too few for a rate.
 
 ### Judged relationships
 
@@ -106,15 +107,20 @@ decided after the first reading of the table. With them, no precision changes by
 
 | Checks | Precision | Recall | To review | Precision against 3b | Recall against 3b |
 |---|--:|--:|--:|---|---|
-| none | 0.689 | 1.000 | 0.000 | -0.001 [-0.013; 0.032] | 0.070 [0.009; 0.254] |
-| 3b | 0.690 | 0.930 | 0.000 | reference | reference |
-| 3d | 0.729 | 0.800 | 0.048 | 0.039 [-0.073; 0.114] | -0.130 [-0.460; 0.167] |
-| 3e | 0.889 | 0.409 | 0.000 | 0.199 [-0.023; 0.260] | -0.521 [-0.839; -0.245] |
-| 3b+3d | 0.723 | 0.740 | 0.042 | 0.033 [-0.102; 0.084] | -0.191 [-0.503; -0.043] |
-| 3b+3d+3e | 0.894 | 0.391 | 0.013 | 0.204 [0.004; 0.271] | -0.539 [-0.839; -0.284] |
+| none | 0.689 | 1.000 | 0.000 | 0.002 [-0.008; 0.026] | 0.042 [0.000; 0.203] |
+| 3b | 0.687 | 0.958 | 0.000 | reference | reference |
+| 3d | 0.729 | 0.800 | 0.048 | 0.042 [-0.072; 0.107] | -0.158 [-0.473; 0.092] |
+| 3e | 0.889 | 0.409 | 0.000 | 0.202 [-0.029; 0.257] | -0.549 [-0.868; -0.275] |
+| 3b+3d | 0.726 | 0.763 | 0.048 | 0.039 [-0.091; 0.092] | -0.195 [-0.508; -0.050] |
+| 3b+3d+3e | 0.894 | 0.391 | 0.013 | 0.207 [-0.002; 0.264] | -0.567 [-0.868; -0.314] |
 
-By rule 4, only the last line shows a gain in precision, by a small margin. 3b used alone
-as a filter would lose 15 right relationships to stop 7 wrong ones: a name that the report writes otherwise is not an error.
+By rule 4, no line shows a gain in precision: with 6 events, even the last one is not settled. 3b used alone
+as a filter would lose 9 right relationships to stop 3 wrong ones: a name that the report writes otherwise is not an error.
+
+One correction was made after a first reading of the figures. The bench looked for the names in the text as written, where an
+address is "evil[.]com"; the product also looks in the text with its addresses restored. The bench now does the same, with
+the same answers of 3d and 3e. The recall of 3b went from 0.930 to 0.958, and the gain of the three together, whose
+interval began at 0.004, is no longer shown.
 
 ### Why 3e finds so little
 
@@ -135,16 +141,16 @@ The quotes of the 383 right relationships, sorted by the names they hold, other 
 
 | The quote holds | Relationships | Kept by 3b | Kept by 3d | Kept by 3e |
 |---|--:|---|---|---|
-| both names, one sentence | 115 | 0.957 [0.839; 1.000] | 0.722 [0.576; 0.807] | 0.313 [0.090; 0.422] |
-| both names, several sentences | 4 | 1.000 [1.000; 1.000] | 0.750 [0.000; 1.000] | 0.000 [0.000; 0.000] |
-| target only | 199 | 0.955 [0.833; 0.989] | 0.598 [0.450; 0.697] | 0.543 [0.110; 0.744] |
-| source only | 34 | 0.882 [0.706; 1.000] | 0.647 [0.333; 0.894] | 0.059 [0.000; 0.158] |
-| neither name | 31 | 0.452 [0.000; 0.857] | 0.419 [0.143; 1.000] | 0.323 [0.000; 0.405] |
+| both names, one sentence | 117 | 0.957 [0.842; 1.000] | 0.718 [0.570; 0.807] | 0.308 [0.087; 0.412] |
+| both names, several sentences | 6 | 1.000 [1.000; 1.000] | 0.833 [0.400; 1.000] | 0.000 [0.000; 0.000] |
+| target only | 201 | 0.985 [0.924; 1.000] | 0.587 [0.447; 0.699] | 0.537 [0.111; 0.744] |
+| source only | 37 | 0.973 [0.933; 1.000] | 0.622 [0.364; 0.889] | 0.054 [0.000; 0.148] |
+| neither name | 22 | 0.682 [0.000; 0.923] | 0.455 [0.077; 1.000] | 0.455 [0.000; 0.612] |
 
-**In 264 cases out of 383, the sentence that proves a relationship does not hold both names.** The other name is in a
-heading, in a table header, in the sentence before, or behind "the group". So a rule that asks for both names in one
-quoted sentence would refuse seven right relationships in ten. 3d does not ask for it. It keeps fewer of the
-relationships whose quote lacks a name (0.60 against 0.72 when only the target is there), but the intervals are too wide
+**In 260 cases out of 383, the sentence that proves a relationship does not hold both names.** The other name may be in a
+heading, in a table header, in the sentence before, or behind "the group": this was not counted. So a
+rule that asks for both names in one quoted sentence would refuse 266 of them, seven in ten. 3d does not ask for it. It keeps fewer of the
+relationships whose quote lacks a name (0.59 against 0.72 when only the target is there), but the intervals are too wide
 to show that this is the cause.
 
 The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
@@ -188,27 +194,30 @@ The text extracted from the 12 PDF of the annotation that hold text (61,791 word
 nothing here, neither in the quotes that are not found nor in the wrong relationships kept. Its tests cover the case; a
 corpus that shows its effect is still to be found.
 
-### The denied cases of #670, asked to a real model
+### The negative cases of #670, asked to a real model
 
 `STIX_VERIFY_HOLD_NON_STATEMENT` holds for review a relationship whose sentence denies it or leaves it open. It is off by
-default. Its effect (12 denied relationships kept, then 6) was only simulated. Here 3d reads the 14 denied relationships
-of the annotation, mixed with the 383 right ones, three times with the option off and three times with it on: one seed
-for each pass (13, 14, 15). No answer was missing.
+default. Its effect (12 wrong relationships kept, then 6) was only simulated. Here 3d reads the 14 relationships that the
+annotation says the text does not support, mixed with the 383 right ones, three times with the option off and three times
+with it on: one seed for each pass (13, 14, 15). No answer was missing.
+
+Of the 14, 8 are relationships that the report denies or leaves open, and 4 come from a general or background sentence. The
+bench made the last 2, a `uses` between two names of a sentence that is itself an example.
 
 | Relationships | Option | Kept, as if true | Marked denied or uncertain | To review | Refused |
 |---|---|---|---|---|---|
-| Denied (14) | off | 4, 2, 3 | 2, 3, 2 | 0, 0, 0 | 8, 9, 9 |
+| Not supported (14) | off | 4, 2, 3 | 2, 3, 2 | 0, 0, 0 | 8, 9, 9 |
 | | on | 3, 1, 4 | 3, 3, 2 | 3, 1, 1 | 5, 9, 7 |
 | Right (383) | off | 260, 245, 285 | 0, 0, 0 | 54, 58, 50 | 69, 80, 48 |
 | | on | 226, 288, 279 | 0, 0, 0 | 104, 58, 65 | 53, 37, 39 |
 
-**The simulated gain is not found.** Over the three passes, 9 answers out of 42 keep a denied relationship as if it were
+**The simulated gain is not found.** Over the three passes, 9 answers out of 42 keep such a relationship as if it were
 true with the option off, and 8 out of 42 with it on. Without the option, 3d already refuses or marks most of
 them, which the simulation did not count on.
 
-For the right relationships, fewer are refused with the option (129 answers out of 1,149, against 197) and more wait for
-review (227 against 162). The number kept is the same (793 against 790). One pass alone would have misled: the number
-kept moves by 40 to 62 from one seed to another. So nothing here asks for a change of the default.
+For the right relationships, fewer are refused with the option, in each of the three passes (129 answers out of 1,149,
+against 197). More wait for review (227 against 162), but 50 of these 65 come from
+one seed. The number kept is the same (793 against 790). One pass alone would have misled: the number kept ranges over 40 without the option and over 62 with it. So nothing here asks for a change of the default.
 
 ### Cost
 
@@ -219,7 +228,7 @@ kept moves by 40 to 62 from one seed to another. So nothing here asks for a chan
 
 ### Limits
 
-- One pass at temperature 0.6, except for the denied cases of #670: two passes would differ. The intervals draw the events again, not the answers.
+- One pass at temperature 0.6, except for the cases of #670: two passes would differ. The intervals draw the events again, not the answers.
 - One model, nine events. The model is not the qualified one, whose server no longer exists (#944).
 - 3e is here the same model twice. Two different models may agree less, or better.
 - The annotation and the readings were prepared by AI models; one person ruled on part of the doubtful cases of the first.

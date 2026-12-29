@@ -13,9 +13,10 @@ from evaluation import verifier_bench as vb
     ("Alder Wolf was seen again. It used Oldrat.", pf.FORMS[1]),
     ("The group used Oldrat.", pf.FORMS[2]),
     ("Alder Wolf used a remote tool.", pf.FORMS[3]),
-    ("It used a remote tool.", pf.FORMS[4])])
+    ("It used a remote tool.", pf.FORMS[4]),
+    ("Alder Wolf used old[.]rat.", pf.FORMS[0])])                        # defanged, as reports write it
 def test_the_form_follows_the_names_in_the_quote(quote, expected):
-    assert pf.form_of(quote, ["Alder Wolf", "The Pack"], ["Oldrat"]) == expected
+    assert pf.form_of(quote, ["Alder Wolf", "The Pack"], ["Oldrat", "old.rat"]) == expected
 
 
 def test_the_share_kept_is_given_for_each_form():
@@ -37,5 +38,7 @@ def test_the_share_kept_is_given_for_each_form():
     page = pf.table(found, report)
     assert "| both names, one sentence | 1 | 1.000 | 1.000 | – |" in page
     assert "| target only | 1 | 1.000 | 0.000 | – |" in page
-    assert "2 quotes. 1 judged relationships without a quote." in page
+    assert "2 quotes. 1 relationships of the report are not among them." in page
     assert "Alder" not in page and "Kept by" not in pf.table(found)
+    with pytest.raises(SystemExit, match="without --readings"):
+        pf.table(found, {**report, "items": report["items"][3:]})

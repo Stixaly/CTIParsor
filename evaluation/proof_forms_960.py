@@ -25,10 +25,9 @@ FORMS = ("both names, one sentence", "both names, several sentences", "target on
 def form_of(quote: str, source: list[str], target: list[str]) -> str:
     """The form of a quote, given the names of each end."""
     from pipeline.evidence_span import QUOTE_JOIN
-    from pipeline.stage3b_validate import _name_in_text
 
     def holds(names: list[str], text: str) -> bool:
-        return any(_name_in_text(n, text) for n in names)
+        return any(vb.nom_dans_texte(n, text) for n in names)
 
     sentences = re.split(r"(?<=[.!?])\s+|\n+", quote.replace(QUOTE_JOIN, "\n"))
     if any(holds(source, s) and holds(target, s) for s in sentences):
@@ -55,6 +54,8 @@ def forms(docs: list[inhouse.InhouseDoc]) -> dict[tuple[str, str, str, str], str
 def table(found: dict[tuple[str, str, str, str], str], report: dict[str, Any] | None = None) -> str:
     """The number of each form and, with a report, the share of them that each check keeps."""
     rows = [i for i in (report or {}).get("items", []) if i["categorie"] == vb.CATEGORIE_VRAIE]
+    if report and not rows:
+        raise SystemExit("this report has no relationship of the annotation: make it without --readings")
     checks = [b for b in vb.BARRIERES if rows and report and report["barrieres"][b]["state"] == vb.MESUREE]
     judged = [(found.get((i["doc_id"], i["source"], i["type"], i["target"])), i) for i in rows]
     lines = ["| The quote holds | Relationships |" + "".join(f" Kept by {c} |" for c in checks),
@@ -68,7 +69,7 @@ def table(found: dict[tuple[str, str, str, str], str], report: dict[str, Any] | 
                          if mine else "–")
         lines.append("| " + " | ".join(cells) + " |")
     missing = sum(f is None for f, _ in judged)
-    return "\n".join(lines) + f"\n\n{len(found)} quotes. {missing} judged relationships without a quote.\n"
+    return "\n".join(lines) + f"\n\n{len(found)} quotes. {missing} relationships of the report are not among them.\n"
 
 
 def main(argv: list[str] | None = None) -> int:
