@@ -36,13 +36,14 @@ def _form(name: str) -> str:
 
 
 def claims(bundle: dict) -> list[dict]:
-    """The relationships of the bundle as the score reads them, each with the sentence it quotes."""
+    """The relationships of the bundle as the score reads them, each with the sentence it quotes and its dates."""
     objects = bundle.get("objects", [])
     ids = {o.get("id") for o in objects}
     edges = [o for o in objects if o.get("type") == "relationship" and o.get("relationship_type") != "based-on"
              and {o.get("source_ref"), o.get("target_ref")} <= ids]
     rows = bundle_eval.project(bundle)["relation_assertions"]
-    return [{**row, "quote": str(edge.get("x_evidence_text") or "")} for row, edge in zip(rows, edges, strict=True)]
+    return [{**row, "quote": str(edge.get("x_evidence_text") or ""),
+             "times": edge.get("x_temporal_assertions") or []} for row, edge in zip(rows, edges, strict=True)]
 
 
 def matched(gold: dict, edges: list[dict]) -> list[tuple[dict, list[dict]]]:

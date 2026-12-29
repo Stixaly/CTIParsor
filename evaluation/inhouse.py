@@ -413,9 +413,9 @@ def annotator_kind(g: dict) -> str:
     """The kind of annotator a gold records: "ai" when `annotator` starts with
     "ai:", "ai-assisted" when the gold says `"prepared_by": "ai"` (an AI wrote it and
     a person ruled on part of it), else "human"."""
-    if str(g.get("prepared_by", "")).lower() == "ai":
-        return "ai-assisted"
-    return "ai" if str(g.get("annotator", "")).lower().startswith("ai:") else "human"
+    if str(g.get("annotator", "")).lower().startswith("ai:"):
+        return "ai"
+    return "ai-assisted" if str(g.get("prepared_by", "")).lower() == "ai" else "human"
 
 
 def agreement_pair(a: dict, b: dict) -> str:

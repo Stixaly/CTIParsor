@@ -168,9 +168,10 @@ later. That measures consistency, not agreement; report it as such.
 These keys go on the entries you already have. Each one is for a question that the four layers cannot answer. They
 are all optional, one by one: **an entry without the key was not annotated, and is left out.** A field that no entry
 carries is not scored, never scored zero. The layer scores of `inhouse-score` do not read them. With `--from bundle`, it
-gives them a score apart, under `fields`: the four words of `status`, the start and end of a relationship, and the role of
+gives them a score apart, under `fields`: the four words of `status`, the dates of a relationship, and the role of
 an IoC (does it become an Indicator?). `default` beside each says what the usual value
 alone would get. The other fields have no counterpart in a bundle, and the report says so.
+`inhouse-compare` does not compare these scores.
 
 | On | Key | Value | Example |
 |---|---|---|---|

@@ -1331,14 +1331,17 @@ def cmd_inhouse_score(args) -> None:
     instead of the runner's predictions; a report whose bundle cannot be scored
     is named in `documents_unscored` with the reason.  It also writes `fields`, a score
     for each optional field of the gold (evaluation.field_scores, #933): null, never
-    zero, for a field nobody annotated."""
-    from evaluation import field_scores
+    zero, for a field nobody annotated.  An optional value that the guide does not
+    allow stops the command before any score."""
+    from evaluation import field_scores, gold_fields
 
     from_bundle = args.source == "bundle"
     run_dir = OUT / "inhouse-runs" / args.name
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     canonical, _ = _canonical_fn(run_release(meta))
     docs = {d.doc_id: d for d in inhouse.load()}
+    if from_bundle and (bad := [p for d in docs.values() for p in gold_fields.problems(d.gold, d.doc_id)]):
+        sys.exit("\n".join(bad))
     totals: dict[str, metrics.Counts] = {}
     rel_counts: dict[str, list[metrics.Counts]] = {"stated": [], "with_enrichment": []}
     rel_by_type: dict[str, dict[str, metrics.Counts]] = {"stated": {}, "with_enrichment": {}}
@@ -1369,7 +1372,8 @@ def cmd_inhouse_score(args) -> None:
                 unscored[p.stem] = reason
                 continue
             s = inhouse.score_bundle(d, projection, canonical)
-            fields.append(field_scores.count(d.gold, projection))
+            raw, _ = _bundle_json(run_dir, pred)
+            fields.append(field_scores.count(d.gold, raw or {"objects": []}))
         elif "error" in pred:
             continue
         else:

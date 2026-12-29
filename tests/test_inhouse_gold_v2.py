@@ -442,6 +442,7 @@ def test_agreement_pair_levels(aa, bb, pair):
 def test_a_gold_that_an_ai_prepared_is_not_called_human():
     gold = {"annotator": "A. Person (rulings); drafted by a model", "prepared_by": "ai"}
     assert inhouse.agreement_pair(gold, {"annotator": "ai:x"}) == "ai-assisted/ai"
+    assert inhouse.annotator_kind({"annotator": "ai:x", "prepared_by": "ai"}) == "ai"          # nobody ruled on it
 
 
 def test_agreement_command_publishes_the_pair(tmp_path, capsys):
