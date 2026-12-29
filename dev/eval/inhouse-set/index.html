@@ -10969,6 +10969,35 @@ Mistral 5 Nano are those of #944 (2026-12-29).</p>
 <p>IoCs and entities do not move: version 3 left them as they were. The techniques gain precision because version 3 adds
 techniques that the reports describe and that counted as wrong. They lose recall for the same reason. <strong>No run has read
 the 6 new files yet.</strong></p>
+<p><strong>Eleven techniques corrected on 2026-12-29</strong>, with the agreement of the maintainer. The level of the 428 techniques of the 12
+distinct reports was judged by two AI models that did not see each other's answer (<code>mistral-5-nano</code> and Claude Haiku). They
+gave the same verdict on 368, 353 of them "supported". A third one, Claude Opus, ruled on the 75 that one of the two
+doubted. Six ids became the parent, three became a sub-technique, and two were removed. The counts of the table above are
+those of before: the set now has <strong>467</strong> techniques.</p>
+<table>
+<thead>
+<tr>
+<th>How the quote carries the id, after the corrections</th>
+<th style="text-align: right;">Techniques</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a detail supports it</td>
+<td style="text-align: right;">406</td>
+</tr>
+<tr>
+<td>another technique fits as well</td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr>
+<td>only the ATT&amp;CK table of the report gives it</td>
+<td style="text-align: right;">5</td>
+</tr>
+</tbody>
+</table>
+<p>The two runs of Mistral lose one right answer each. The scores above do not move at two decimals (0.846 / 0.682 and
+0.840 / 0.672). The set of before is kept beside the new one, on the workstation of the maintainer.</p>
 <p>The victims (<code>targets</code>) are still not annotated: one relationship in the whole set.</p>
 <h2 id="state-on-2026-11-07">State on 2026-11-07<a class="headerlink" href="#state-on-2026-11-07" title="Permanent link">&para;</a></h2>
 <p><code>data/eval/inhouse/</code> holds <strong>8 reports</strong>, all <code>status: gold</code>, each with the 4
@@ -11331,8 +11360,8 @@ enables.</p>
 </tr>
 <tr>
 <td>Techniques</td>
-<td>GREYVIBE (127), Poland 2025 (89)</td>
-<td style="text-align: right;">216 of 469 (46 %)</td>
+<td>GREYVIBE (126), Poland 2025 (89)</td>
+<td style="text-align: right;">215 of 467 (46 %)</td>
 </tr>
 <tr>
 <td>IoCs</td>
