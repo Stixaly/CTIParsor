@@ -3,7 +3,7 @@
 Issue #934, 2026-12-27. A relationship carries the score of the step that wrote it. This study asks whether an estimator
 fitted on annotated reports would sort the relationships better, so that more of them could leave without a review.
 No bundle, no score and no default changes. Read again on 2026-12-29 [with Mistral 5 Nano](#with-mistral-5-nano).
-What does sort them is [the agreement of two different models](#found-by-two-runs).
+What does sort them is [the agreement of two runs](#found-by-two-runs), above all of two different models.
 
 ## Verdict
 
@@ -167,7 +167,7 @@ The verdict does not change: no estimator is shown to sort better than the shipp
 | All | 0.203 | −0.009 [−0.338, +0.148] | 0.204 | −0.086 [−0.272, +0.021] |
 
 - **Below 80, the annotation holds 1 relationship of 41** over the two runs. Most of these are transitive links, a kind
-  that it never holds and that the readers judged right 5 times of 24 on the first run studied. From 80 up, its share
+  that it never holds and that the readers judged right 5 times of 24 on the first run studied. The readers find 8 of these 41 right. From 80 up, its share
   hardly changes with the score.
 - **The sign of the difference changes between the two runs** for most estimators, with the same model, code and
   reports. Nearly every interval holds zero, so this is what chance would do.
@@ -198,11 +198,12 @@ For the readers, the gain is smaller, and it holds for two runs of one model as 
 
 | Two runs | Found by both: right | Found by one: right | Difference |
 |---|---:|---:|---|
-| Mistral 5 Nano, two seeds | 127 of 166 (0.77) | 112 of 186 (0.60) | +0.16 [+0.07, +0.31] |
-| Mistral run 1 and Qwen4 35B | 102 of 127 (0.80) | 171 of 279 (0.61) | +0.19 [+0.04, +0.36] |
-| Mistral run 2 and Qwen4 35B | 138 of 164 (0.84) | 131 of 229 (0.57) | +0.27 [+0.09, +0.41] |
+| Mistral 5 Nano, two seeds | 127 of 166 (0.77) | 111 of 185 (0.60) | +0.17 [+0.07, +0.31] |
+| Mistral run 1 and Qwen4 35B | 102 of 127 (0.80) | 169 of 277 (0.61) | +0.19 [+0.04, +0.36] |
+| Mistral run 2 and Qwen4 35B | 138 of 164 (0.84) | 129 of 227 (0.57) | +0.27 [+0.09, +0.42] |
 
 More than half of what a single run finds is right too: keeping only what both hold would lose a lot.
+The two or three relationships that nobody read under these types are left out of each line.
 
 This is the strongest signal of the study, and it costs a second extraction of every report. Whether the product should use
 it belongs to #1047.
@@ -257,4 +258,5 @@ number of relationships, so half of each report still takes about as many report
 
 ```
 python -m evaluation.selective_export_934 --run <run> --run <another run> --gold-dir <gold> --readings <readings.json>
+python -m evaluation.selective_export_934 --run <run> --run <another run> --gold-dir <gold> --concordance-readings <readings.json>
 ```
