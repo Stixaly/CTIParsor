@@ -159,19 +159,21 @@ those whose sentence says "the group", "it" or the like for the annotator.
 
 | The missing name was last written | Relationships | With "the group", "it"... |
 |---|--:|--:|
-| 1 sentence before | 45 | 25 |
-| 2 or 3 sentences before | 25 | 13 |
-| 4 to 10 sentences before | 42 | 22 |
-| 11 to 50 sentences before | 60 | 7 |
-| more than 50 sentences before | 15 | 8 |
-| only after the quote | 37 | 17 |
-| not written so in the text | 9 | 5 |
-| quote not found in the text that is extracted | 27 | 11 |
+| in the sentence of the quote, outside the quote | 54 | 19 |
+| 1 sentence before | 37 | 23 |
+| 2 or 3 sentences before | 22 | 13 |
+| 4 to 10 sentences before | 36 | 18 |
+| 11 to 50 sentences before | 52 | 6 |
+| more than 50 sentences before | 12 | 7 |
+| only after the quote | 17 | 6 |
+| not written so in the text | 11 | 5 |
+| quote not found in the text that is extracted | 19 | 11 |
 
-**Showing the three sentences before the quote would give the missing name in 70 cases out of 260.** In 75 it is more than ten
-sentences back, and mostly without "the group" or "it": the subject comes from the title, the section or the table. The
-nearest mention is not always the one that proves the link, so these are the cases that such a window could help, not
-those it would solve. In a table, one cell can count as a sentence.
+**Showing the whole sentence and the three before it would give the missing name in 113 cases out of 260.** In 54 of them
+the whole sentence is enough. In 64 cases the name is more than ten sentences back, and mostly without "the group" or
+"it". The nearest mention is not always the one that proves the link, so these are the cases that such a window could
+help, not those it would solve. A "sentence" is what `pipeline/evidence_span.py` cuts: a table or a list without a full
+stop can count as one, and "Mr. Name" as two.
 
 The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
 which relationships need two passages.

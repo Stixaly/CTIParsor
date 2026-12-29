@@ -26,9 +26,10 @@ from evaluation import inhouse
 from evaluation import verifier_arms_960 as arms
 from evaluation import verifier_bench as vb
 
-DISTANCES = ("1 sentence before", "2 or 3 sentences before", "4 to 10 sentences before", "11 to 50 sentences before",
-             "more than 50 sentences before", "only after the quote", "not written so in the text", "quote not found")
-_LIMITS = (1, 3, 10, 50)
+DISTANCES = ("in the sentence of the quote", "1 sentence before", "2 or 3 sentences before", "4 to 10 sentences before",
+             "11 to 50 sentences before", "more than 50 sentences before", "only after the quote", "not written so in the text",
+             "quote not found")
+_LIMITS = (0, 1, 3, 10, 50)
 FORMS = ("both names, one sentence", "both names, several sentences", "target only", "source only", "neither name")
 
 
@@ -51,16 +52,25 @@ def distance_of(quote: str, source: list[str], target: list[str], text: str) -> 
     from pipeline.evidence_span import locate, sentence_bounds
 
     span = locate(quote, text)
-    if span is None:
+    # `locate` refuses a quote of one or two words: such a quote is looked for as it is
+    exact = None if span else re.search(r"\s+".join(map(re.escape, quote.split())), text)
+    if span is None and exact is None:
         return DISTANCES[-1]
-    missing = [names for names in (source, target) if not any(vb.nom_dans_texte(n, quote) for n in names)]
-    left = list(missing)
-    before = [(a, b) for a, b in sentence_bounds(text) if b <= span.start and text[a:b].strip()]
-    for back, (a, b) in enumerate(reversed(before), start=1):
+    start, end = (span.start, span.end) if span else exact.span() if exact else (0, 0)
+    left = [names for names in (source, target) if not any(vb.nom_dans_texte(n, quote) for n in names)]
+    bounds = [(a, b) for a, b in sentence_bounds(text) if text[a:b].strip()]
+    around = [(a, b) for a, b in bounds if a < end and b > start]
+    first, last = min([start, *(a for a, _ in around)]), max([end, *(b for _, b in around)])
+    windows = [(first, last)]
+    following = last
+    for a, b in reversed([(a, b) for a, b in bounds if b <= first]):
+        windows.append((a, following))              # with the next sentence: a name can be cut between the two
+        following = b
+    for back, (a, b) in enumerate(windows):
         left = [names for names in left if not any(vb.nom_dans_texte(n, text[a:b]) for n in names)]
         if not left:
             return DISTANCES[next((i for i, limit in enumerate(_LIMITS) if back <= limit), len(_LIMITS))]
-    return DISTANCES[5 if all(any(vb.nom_dans_texte(n, text) for n in names) for names in missing) else 6]
+    return DISTANCES[-3 if all(any(vb.nom_dans_texte(n, text[last:]) for n in names) for names in left) else -2]
 
 
 def distances(docs: list[inhouse.InhouseDoc]) -> dict[str, dict[str, int]]:
