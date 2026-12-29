@@ -1329,7 +1329,11 @@ def cmd_inhouse_score(args) -> None:
 
     `--from bundle` scores the validated bundle the run wrote (evaluation.bundle)
     instead of the runner's predictions; a report whose bundle cannot be scored
-    is named in `documents_unscored` with the reason."""
+    is named in `documents_unscored` with the reason.  It also writes `fields`, a score
+    for each optional field of the gold (evaluation.field_scores, #933): null, never
+    zero, for a field nobody annotated."""
+    from evaluation import field_scores
+
     from_bundle = args.source == "bundle"
     run_dir = OUT / "inhouse-runs" / args.name
     meta = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
@@ -1345,6 +1349,7 @@ def cmd_inhouse_score(args) -> None:
     obs_as_indicator: int | None = 0
     per_doc = {}
     per_document = {}
+    fields: list[field_scores.Counts] = []
     recorded: set[str] = set()
     failed: list[str] = []
     unscored: dict[str, str] = {}
@@ -1364,6 +1369,7 @@ def cmd_inhouse_score(args) -> None:
                 unscored[p.stem] = reason
                 continue
             s = inhouse.score_bundle(d, projection, canonical)
+            fields.append(field_scores.count(d.gold, projection))
         elif "error" in pred:
             continue
         else:
@@ -1373,6 +1379,7 @@ def cmd_inhouse_score(args) -> None:
         if from_bundle:
             per_document[d.doc_id]["unsupported_patterns"] = s["unsupported_patterns"]
             per_document[d.doc_id]["validation"] = pred["validation"]
+            per_document[d.doc_id]["fields"] = field_scores.total(fields[-1:])
         for layer in ("iocs",):
             if layer in s:
                 totals[layer] = totals.get(layer, metrics.Counts()) + s[layer]
@@ -1426,6 +1433,7 @@ def cmd_inhouse_score(args) -> None:
                     "documents_failed": failed, "documents_missing": missing}
     if from_bundle:
         report["documents_unscored"] = dict(sorted(unscored.items()))
+        report["fields"] = field_scores.total(fields)
     if relations_scored:
         report["relations"] = {k: {"macro": metrics.macro(rel_counts[k]),
                                   "by_type": {t: c.as_dict() for t, c in sorted(rel_by_type[k].items())}}

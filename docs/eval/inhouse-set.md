@@ -132,7 +132,7 @@ annotator's gold lives in `data/eval/inhouse-second/<doc_id>/gold.json` (same
 format, checked by `inhouse-check` too). `python -m evaluation agreement A B`
 publishes, alongside the per-layer F1, the **`pair`** deduced from the two
 golds' `annotator`: `human/human`, `human/ai`, `ai/ai` (an `annotator`
-starting with `ai:` is an AI). The three levels are distinct and reported as
+starting with `ai:` is an AI; a gold with `"prepared_by": "ai"` is `ai-assisted`). The levels are distinct and reported as
 such.
 
 `inhouse-compare` refuses (exit 2) two reports whose gold hashes differ;
