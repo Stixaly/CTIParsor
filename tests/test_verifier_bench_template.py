@@ -26,6 +26,7 @@ def test_secondary_template_formats_without_keyerror() -> None:
     prompt, rule = fit_report(vb._SECONDARY_TEMPLATE, TEXTE, 4000)
     assert TEXTE in prompt                                   # the report text is in the prompt
     assert '[{"source": "APT29", "type": "uses", "target": "SUNBURST"}, ...]' in prompt  # literal, single braces
+    assert "variant-of" in prompt                            # the vocabulary of the types
     assert "{text}" not in prompt and "{{" not in prompt     # no placeholder/escape left over
     assert rule                                             # the spotlight rule sentence
 

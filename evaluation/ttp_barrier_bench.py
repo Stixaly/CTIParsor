@@ -220,17 +220,20 @@ def shuffled(passage: Passage) -> list[str]:
 
 
 def interval(rows: list[tuple[str, bool]], draws: int = 2000) -> list[float] | None:
-    """The 95 % interval of a share, over whole reports drawn with replacement; None with one report."""
-    by_doc: dict[str, list[bool]] = defaultdict(list)
+    """The 95 % interval of a share, over events drawn with replacement: two reports of one event are drawn
+    together.  None with one event."""
+    from evaluation.relation_readings_1022 import family_of
+
+    by_event: dict[str, list[bool]] = defaultdict(list)
     for doc_id, value in rows:
-        by_doc[doc_id].append(value)
-    names = sorted(by_doc)
+        by_event[family_of(doc_id)].append(value)
+    names = sorted(by_event)
     if len(names) < 2:
         return None
     rng = random.Random(960)  # noqa: S311 - a sample, not a secret
     shares = []
     for _ in range(draws):
-        values = [v for name in rng.choices(names, k=len(names)) for v in by_doc[name]]
+        values = [v for name in rng.choices(names, k=len(names)) for v in by_event[name]]
         shares.append(sum(values) / len(values))
     shares.sort()
     return [round(shares[int(draws * 0.025)], 3), round(shares[int(draws * 0.975) - 1], 3)]

@@ -1,5 +1,9 @@
 # Banc de mesure des barrières anti-hallucination — verifier-bench-2026-12-13
 
+> **Correction, 2026-12-28.** The figures of 3d and 3e below are not reliable. The bench sent each prompt cut at 32,000
+> characters. On the three longest reports, the model did not receive the relationships to judge nor the answer format,
+> which come last. A new measurement replaces them (#960).
+
 Date : 2026-12-13. Gold : inhouse sous `data/eval/inhouse` — 8 rapports, 1816 items (308 relations vraies, 1508 mutations), 36 cas negatives. Mode LLM : `auto` (58 appel(s)).
 
 MESURE SEULE (issue #960) : aucun `pipeline/` modifié, aucun seuil changé, aucun changement de bundle. Une barrière `non mesurée` est un état affiché, jamais un score.

@@ -47,13 +47,17 @@ llm_fn scénarisé qui reproduit la panne historique (verified=true + la quote
 de la phrase négative), avant (hold_non_statement=False, comportement actuel)
 et après (True, règle #670).  Précision/rappel avec dénominateurs.
 
+`replay()` soumet les mêmes cas négatifs et les relations vraies au vrai modèle
+(`--llm auto`), option éteinte puis allumée, `--draws` fois.
+
 CLI : `python -m evaluation.negative_cases [--gold-root DIR] [--runs-root DIR]
-       [--run NAME] [--out DIR] [--simulate]`
+       [--run NAME] [--out DIR] [--simulate] [--llm auto [--draws N]]`
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 from dataclasses import dataclass
 from datetime import date
@@ -508,6 +512,53 @@ def simulate(docs: list[inhouse.InhouseDoc], *, hold_non_statement: bool = True,
     }
 
 
+def replay(docs: list[inhouse.InhouseDoc], llm_fn: Any, *, draws: int = 1) -> dict:
+    """The negative cases and the true relationships of the gold, judged by Stage 3d with a real model, the option of
+    #670 off then on.  Each draw has its own LLM_SEED: with one seed, a server gives the same answers again.
+    Only counts come out: no name and no sentence of a report.  A claim without a readable answer
+    is an `erreur`, never a refusal."""
+    from evaluation import verifier_bench as vb
+
+    kinds = ("niee_par_le_texte", vb.CATEGORIE_VRAIE)
+    by_doc: dict[str, list] = {}
+    for i in vb.build_items(docs):
+        if i.categorie in kinds:
+            by_doc.setdefault(i.doc_id, []).append(i)
+    texts = {d.doc_id: _texte_doc(d) for d in docs if d.doc_id in by_doc}
+    passes = []
+    first = os.environ.get("LLM_SEED", "").strip()
+    for draw in range(1, draws + 1):
+        if first:
+            os.environ["LLM_SEED"] = str(int(first) + draw - 1)
+        seed = os.environ.get("LLM_SEED") or None
+        for hold in (False, True):
+            counts: dict[str, dict[str, int]] = {k: {} for k in kinds}
+            for doc_id, items in by_doc.items():
+                verdicts = vb._verdicts_3d(items, texts[doc_id], llm_fn, hold)
+                for i in items:
+                    v = verdicts[(i.doc_id, i.source, i.type, i.target)]
+                    counts[i.categorie][v] = counts[i.categorie].get(v, 0) + 1
+            passes.append({"draw": draw, "seed": seed, "hold_non_statement": hold, "counts": counts})
+    if first:
+        os.environ["LLM_SEED"] = first
+    return {"format": "negative-replay/1", "documents": len(by_doc), "passes": passes,
+            "cases": {k: sum(i.categorie == k for its in by_doc.values() for i in its) for k in kinds}}
+
+
+def markdown_replay(result: dict) -> str:
+    from evaluation import verifier_bench as vb
+    states = (vb.RETENU, vb.MARQUE, vb.INDETERMINE, vb.REJETE, vb.ERREUR)
+    lines = [f"{result['documents']} reports", "",
+             "| Draw | Option | Claims | Kept | Marked | To review | Refused | Error |",
+             "|--:|---|---|--:|--:|--:|--:|--:|"]
+    for p in result["passes"]:
+        for kind, label in (("niee_par_le_texte", "negative"), (vb.CATEGORIE_VRAIE, "right")):
+            cells = " | ".join(str(p["counts"][kind].get(s, 0)) for s in states)
+            lines.append(f"| {p['draw']} | {'on' if p['hold_non_statement'] else 'off'} "
+                         f"| {label}, {result['cases'][kind]} | {cells} |")
+    return "\n".join(lines) + "\n"
+
+
 # ── Rapport Markdown ─────────────────────────────────────────────────────────
 
 def markdown(report: dict) -> str:
@@ -571,9 +622,32 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--run", default=None, help="nom du run à lire (docs/ + score-bundle.json)")
     ap.add_argument("--out", type=Path, default=None, help="dossier où écrire .json/.md")
     ap.add_argument("--simulate", action="store_true", help="aussi mesurer le protocole (simulation)")
+    ap.add_argument("--llm", choices=("off", "auto"), default="off",
+                    help="auto : rejouer les cas négatifs avec le modèle configuré, et rien d'autre")
+    ap.add_argument("--draws", type=int, default=1, help="nombre de passages du rejeu")
     args = ap.parse_args(argv)
 
     gold_root = args.gold_root or inhouse.ROOT
+    if args.llm == "off" and args.draws != 1:
+        ap.error("--draws demande --llm auto")
+    if args.llm == "auto":
+        from pipeline.stage3d_verify import min_rels
+        if args.simulate or args.run:
+            ap.error("--llm auto ne se combine ni avec --simulate ni avec --run")
+        if args.draws < 1:
+            ap.error("--draws doit valoir au moins 1")
+        if min_rels() > 1:
+            raise SystemExit("STIX_VERIFY_MIN_RELS dépasse 1 : 3d garderait des relations sans les juger")
+        from evaluation.verifier_bench import modele_document
+        result = replay(inhouse.load(gold_root), modele_document(), draws=args.draws)
+        provider = os.environ.get("LLM_PROVIDER", "")
+        result["llm"] = {"provider": provider, "model": os.environ.get(f"{provider.upper()}_MODEL"),
+                         "temperature": os.environ.get("LLM_TEMPERATURE")}
+        if args.out is not None:
+            args.out.mkdir(parents=True, exist_ok=True)
+            (args.out / "negative-replay.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        print(markdown_replay(result))
+        return 0
     runs_root = args.runs_root or (inhouse.ROOT.parent / "inhouse-runs")
     run_dir = (runs_root / args.run) if args.run else None
     if run_dir is not None and not run_dir.is_dir():

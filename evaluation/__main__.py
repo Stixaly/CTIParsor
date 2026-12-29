@@ -1762,8 +1762,7 @@ def cmd_verifier_bench(args) -> None:
     root = inhouse.ROOT if args.gold == "inhouse" else None
     llm_fn = None
     if args.llm == "auto":
-        from pipeline.stage3_llm import _call_llm
-        llm_fn = _call_llm
+        llm_fn = vb.modele_document()
     out = Path(args.out) if args.out else Path("docs/eval") / f"verifier-bench-{date.today().isoformat()}.md"
     try:
         report = vb.run_bench(gold_root=root, llm_mode=args.llm, limit=args.limit, out_path=out,
