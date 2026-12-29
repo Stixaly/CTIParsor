@@ -45,6 +45,18 @@ AI too ([annotation-agreement-2026-12.md](annotation-agreement-2026-12.md)).
 `inhouse-compare --allow-gold-change` says how much of each. The set of 2026-11-07 is kept in
 `data/eval/inhouse-2026-11-07/`, for the measures that used it.
 
+**The same runs under both versions.** Micro precision / recall on the bundle, the 8 files of 2026-11-07. The two runs of
+Mistral 5 Nano are those of #944 (2026-12-29).
+
+| | Run 1, set of 11-07 | Run 1, version 3 | Run 2, set of 11-07 | Run 2, version 3 |
+|---|---:|---:|---:|---:|
+| Techniques | 0.70 / 0.76 | 0.85 / 0.68 | 0.68 / 0.73 | 0.84 / 0.67 |
+| Relationships, covered kinds | 0.45 / 0.30 | 0.45 / 0.28 | 0.46 / 0.36 | 0.46 / 0.34 |
+
+IoCs and entities do not move: version 3 left them as they were. The techniques gain precision because version 3 adds
+techniques that the reports describe and that counted as wrong. They lose recall for the same reason. **No run has read
+the 6 new files yet.**
+
 The victims (`targets`) are still not annotated: one relationship in the whole set.
 
 ## State on 2026-11-07

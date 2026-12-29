@@ -2,7 +2,7 @@
 
 Issue #934, 2026-12-27. A relationship carries the score of the step that wrote it. This study asks whether an estimator
 fitted on annotated reports would sort the relationships better, so that more of them could leave without a review.
-No bundle, no score and no default changes.
+No bundle, no score and no default changes. Read again on 2026-12-29 [with Mistral 5 Nano](#with-mistral-5-nano).
 
 ## Verdict
 
@@ -134,6 +134,41 @@ A fit made on one version and applied to the other, on events it never saw (mean
 
 The transfer loses in one direction and, with every feature, gains in the other. This is not stable enough for a table
 that would live longer than the version it was fitted on.
+
+## With Mistral 5 Nano
+
+2026-12-29. The two in-house runs of the model that is a candidate for the qualified configuration (#944,
+`candidate-mistral-5-nano-inhouse-1` and `-2`), at a temperature of 0.6 and with two seeds. Annotation version 3 with
+its last additions. **The target is the annotation alone**: nobody read these relationships, so the figures compare
+with the second table above and not with the first.
+
+The verdict does not change: no estimator is shown to sort better than the shipped score.
+
+| | Run 1 | Run 2 |
+|---|---:|---:|
+| Relationships, all with a score | 306 | 341 |
+| Right by the annotation | 97 (0.32) | 116 (0.34) |
+| Right at 90 and above | 60 of 179 (0.34) | 83 of 212 (0.39) |
+| Right from 80 to 89 | 37 of 116 (0.32) | 32 of 99 (0.32) |
+| Right below 80 | 0 of 11 | 1 of 30 |
+| First 10 % kept: share of right ones | 0.43 | 0.38 |
+| First 50 % kept: share of right ones | 0.36 | 0.39 |
+
+| Estimator | Run 1: Brier | Run 1: mean risk against the shipped score | Run 2: Brier | Run 2: mean risk against the shipped score |
+|---|---:|---|---:|---|
+| Shipped score | 0.569 | | 0.538 | |
+| Constant | 0.227 | +0.045 [−0.157, +0.130] | 0.235 | +0.017 [−0.094, +0.066] |
+| Platt | 0.249 | +0.121 [−0.015, +0.243] | 0.241 | −0.008 [−0.012, 0.000] |
+| Isotonic | 0.236 | −0.002 [−0.081, +0.026] | 0.249 | +0.036 [+0.011, +0.056] |
+| Score + producer | 0.231 | +0.064 [−0.036, +0.143] | 0.221 | −0.023 [−0.093, +0.085] |
+| Score + evidence | 0.257 | +0.147 [−0.026, +0.238] | 0.217 | −0.029 [−0.126, +0.071] |
+| Score + verb and ends | 0.260 | +0.014 [−0.252, +0.146] | 0.279 | −0.005 [−0.193, +0.143] |
+| All | 0.203 | −0.009 [−0.336, +0.141] | 0.204 | −0.086 [−0.272, +0.019] |
+
+- **A score below 80 still sorts well**: 1 right of 41 over the two runs. Above 80 it says little, as before.
+- **The two runs disagree** on the sign of most estimators, with the same model, code and reports. A table fitted on
+  one run would follow its chance.
+- At 90, 95, 98 and 99 %, no estimator exports a single relationship.
 
 ## By family and by verb, target: the readers
 
