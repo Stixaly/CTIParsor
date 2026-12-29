@@ -75,7 +75,10 @@ def test_no_position_is_guessed(monkeypatch):
     monkeypatch.setattr(passages, "chunk_offsets", lambda *a: [o[1:] + o[:1] for o in offsets(*a)])
     assert passage_spans(text, chunks, 300) == unknown                        # a character differs
     monkeypatch.setattr(passages, "chunk_offsets", lambda *a: 1 / 0)
+    said = []
+    monkeypatch.setattr(passages.logger, "warning", lambda *a: said.append(a))
     assert passage_spans(text, chunks, 300) == unknown
+    assert [a[1:] for a in said] == [("ZeroDivisionError",)]
 
 
 # ── The record of a run ──────────────────────────────────────────────────────

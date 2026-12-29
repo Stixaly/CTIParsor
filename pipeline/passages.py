@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import hashlib
 
+from api.logging_config import get_logger
 from pipeline.stage1_ingestion import chunk_offsets, chunk_text
+
+logger = get_logger(__name__)
 
 READ = "read"                        # the answer was read and something was extracted
 READ_EMPTY = "read_empty"            # the answer was read, nothing kept from it
@@ -40,7 +43,9 @@ def passage_spans(text: str, chunks: list[str], max_chars: int, overlap: int = 4
                 return unknown
             spans.append((solid[0][1], solid[-1][1] + 1) if solid else (None, None))
         return spans
-    except Exception:      # a record of the run must never stop it
+    except Exception as e:      # a record of the run must never stop it
+        # The type only: a message could quote the report.
+        logger.warning("[Stage 3] positions of the passages not recorded: %s", type(e).__name__)
         return unknown
 
 
