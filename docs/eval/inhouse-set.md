@@ -222,7 +222,8 @@ were studied to decide what to fix.
   `negatives` that remain sit inside the other reports.
 - **A real scan: none.** `certfr-2026-cti-009-scan` is clean, made from the PDF: a page printed, handled and scanned is
   harder to read.
-- **A second person.** The second annotation is an AI's.
+- **A second person.** The second annotation is an AI's. Nobody is available, so the double annotation by a person is
+  postponed ([#1827](https://github.com/Stixaly/CTIParsor/issues/1827)).
 - The Locked Shields exercise documents on this workstation are TLP:GREEN
   and were left out on purpose.
 
