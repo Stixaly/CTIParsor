@@ -89,7 +89,7 @@ Five view modes toggled at the top of the document pane:
 | The model did not answer | the provider request failed |
 | The model's answer could not be used | an empty or unreadable answer |
 | Reading it stopped on an error | the passage raised an error |
-| Read, nothing found | the answer was read and held nothing |
+| Read, nothing found | the answer was read and nothing was kept from it: it held nothing, or the checks of Stage 3b removed all of it |
 
 When no passage was read in full, the bar says so once and marks nothing. A passage whose position was not recorded is counted, with no jump to it. A report analysed before this record says that it was not recorded, never that everything was read. A separate line gives the result of the whole-document pass (3doc): it can fail when every passage was read, and the reverse.
 

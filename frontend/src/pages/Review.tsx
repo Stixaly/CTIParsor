@@ -1397,7 +1397,12 @@ export default function Review() {
       else if (e.key === 'Escape')                    { setKbdOpen(false); setFocusedId(null); setDrawer(null) }
       else if (e.key === 'j' || e.key === 'ArrowDown') { goNextPending(1); e.preventDefault() }
       else if (e.key === 'k' || e.key === 'ArrowUp')  { goNextPending(-1); e.preventDefault() }
-      else if (e.key === 'n' || e.key === 'N')        { stepPassage(e.shiftKey ? -1 : 1); e.preventDefault() }
+      else if (e.key === 'n' || e.key === 'N') {
+        // The jump scrolls the text: not behind an open window (#1381).
+        if (document.querySelector('[role="dialog"], dialog[open], .kbd-overlay, .rc-backdrop')) return
+        stepPassage(e.shiftKey ? -1 : 1)
+        e.preventDefault()
+      }
       // The keys that write are not taken by a reader (#707); the others read.
       // #1248: a write key repeated on the same entity before the re-render is
       // ignored (takeKeyDecision) — one PATCH per press, not two.

@@ -104,6 +104,16 @@ describe('passages to check on the review page', () => {
     input.remove()
   })
 
+  it('does not move behind an open window', async () => {
+    await open()
+    await press('?')
+    await press('n')
+    expect(announced()).toBe('')
+    await press('Escape')
+    await press('n')
+    expect(announced()).toContain('1 of 2')
+  })
+
   it('shows the Text view first, and works for a reader', async () => {
     vi.mocked(useCanWrite).mockReturnValue(false)
     await open()

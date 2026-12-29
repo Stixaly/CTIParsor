@@ -485,6 +485,7 @@ describe('DocumentReader — passage marks (#1381)', () => {
   it('renders as before without marks', () => {
     const without = reader().container.innerHTML
     expect(reader({ passageMarks: undefined, currentPassage: null }).container.innerHTML).toBe(without)
-    expect(without).not.toContain('passage')
+    // Written by the reader as it was before the marks existed.
+    expect(without).toMatchInlineSnapshot(`"<article class="doc"><p class="doc-para"><span data-start="0">Été 😀 </span><mark data-eid="e1" data-start="7" class="tok  tok-pending" style="border-bottom: 2px solid oklch(0.62 0.18 18); background: oklch(0.97 0.025 18); color: oklch(0.22 0.1 18);">Orion</mark><span data-start="12"> was seen.</span></p><p class="doc-para"><span data-start="24">Then </span><span data-start="29" class="rel-ev-hl">nothing more. The end.</span></p></article>"`)
   })
 })

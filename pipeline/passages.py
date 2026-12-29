@@ -10,7 +10,7 @@ import hashlib
 from pipeline.stage1_ingestion import chunk_offsets, chunk_text
 
 READ = "read"                        # the answer was read and something was extracted
-READ_EMPTY = "read_empty"            # the answer was read, nothing extracted
+READ_EMPTY = "read_empty"            # the answer was read, nothing kept from it
 NOT_SENT = "not_sent"
 TECHNIQUES_ONLY = "techniques_only"  # not sent to extraction, but the technique selection ran (ADR-0072)
 FAILED = "failed"
