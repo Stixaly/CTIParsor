@@ -445,6 +445,7 @@ Measurement pages that the sections above do not link:
 - [assertion-accuracy-2026-12.md](assertion-accuracy-2026-12.md) — are the shipped statuses right, on five archived runs and provisional annotations: 233 of 270 claims shipped as past are not, and the reports hardly test polarity, certainty and source; with "past" defined in the prompts, the verification marks none of 124 current claims as past (#954)
 - [annotation-agreement-2026-12.md](annotation-agreement-2026-12.md) — two annotations of three in-house reports compared, a provisional `human/ai` pair: F1 0.933 on IoCs, 0.639 on relationships, and the rulings that came out of it (2026-12-27, #933).
 - [selection-cut-off-2026-10.md](selection-cut-off-2026-10.md) — Stage 3f selection answers cut off at `LLM_MAX_OUTPUT_TOKENS` on dev, and the fix that keeps their complete choices (technique F1 0.584 → 0.610).
+- [relation-checks-960.md](relation-checks-960.md) — what the checks 3b, 3d and 3e stop and lose, alone and together, on changed relationships and on judged ones (#960).
 - [ttp-barrier-bench-2026-12-27.md](ttp-barrier-bench-2026-12-27.md) — what Stage 3f keeps and refuses, on true and false techniques of the same passages, by kind of error (#960).
 - [selection-loop-2026-10.md](selection-loop-2026-10.md) — the Stage 3f selection loop (about one call in 65 on AnnoCTR dev) and three changes measured against it.
 - [selection-once-2026-10.md](selection-once-2026-10.md) — a sentence added to the selection prompt, "write that object once, then stop", as a follow-up to selection-loop-2026-10.

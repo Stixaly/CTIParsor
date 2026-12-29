@@ -87,6 +87,8 @@ reference. The ADR statuses of #1220's section 1 were settled separately on
 - **Remains:** re-run the negative-case bench with a real LLM (`--llm auto`
   path) and publish the numbers; today's 12/12 → 6/12 are a simulation, not
   a measurement.
+- **Done on 2026-12-29:** three passes with a real model do not find that gain
+  ([relation-checks-960.md](relation-checks-960.md)).
 
 ### #935 / #981 (PR #1178) — parent fallback lowers parent F1 by −0.017; #981's variants not tried
 

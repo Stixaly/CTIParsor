@@ -1,7 +1,10 @@
 # What Stage 3f keeps and refuses, by kind of error (2026-12-27, #960)
 
 Stage 3f judges the ATT&CK techniques. The bench of Stages 3b, 3d and 3e works on relationships, so 3f has its
-own pairs, its own command and its own table. This page is a first measurement. No setting changes with it.
+own pairs, its own command and its own table. No setting changes with this page.
+
+The first measure below used a model whose server no longer exists. The current figures are in
+[the second measure](#second-measure-2026-12-28).
 
 ## The pairs
 
@@ -70,14 +73,55 @@ encryption for a disk filled with random data, or RDP hijacking for the creation
 So the shares of the table are upper bounds. The pairs were left in: to take out only those that the model kept
 would lower its error by construction. A reader must judge all of them, kept or refused, before any is excluded.
 
-## Limits
+## Limits of the first measure
 
-- The model is not the qualified one (`Qwen3.8-27B-NVFP4`), whose server did not answer. The table must be run again there.
+- The model is not the qualified one (`Qwen3.8-27B-NVFP4`), whose server no longer exists. The second measure uses the
+  model that is a candidate to replace it (#944).
 - One draw, eight reports, and a prompt shorter than in a run: no retrieved passage, no ATT&CK example, about
   six candidates instead of twenty. The shares are not those of a report.
 - Passages overlap: the 468 true pairs are 169 techniques of a report. The intervals resample whole reports, so they allow for it.
 - `not_stated` has 17 pairs: too few to conclude.
 - The effect of 3f on the bundle is not measured here.
+
+## Second measure (2026-12-28)
+
+Model `mistral-5-nano`, temperature 0.6, thinking on, one draw, no error. The annotation is version 3: 13 reports, 291
+passages. 92 quotes are not used because the text does not hold them in one piece, and 75 techniques because they are not
+in ATT&CK Enterprise. The 14th file of the set, a scan, is not used. The intervals now draw events, so two reports of one
+event are drawn together.
+
+**Select mode**: 291 calls, 13.5 s for the median call.
+
+| Pairs | Number | Kept | To review | Refused | Share kept |
+|---|--:|--:|--:|--:|---|
+| **true** | 1,064 | 822 | 15 | 227 | 0.773 [0.746; 0.808] |
+| near | 297 | 9 | 1 | 287 | 0.030 [0.012; 0.047] |
+| parent_or_sub | 195 | 24 | 1 | 170 | 0.123 [0.073; 0.187] |
+| other_tactic | 301 | 3 | 0 | 298 | 0.010 [0.000; 0.017] |
+| elsewhere | 265 | 12 | 0 | 253 | 0.045 [0.021; 0.092] |
+| not_stated | 18 | 3 | 0 | 15 | 0.167 [0.000; 0.294] |
+
+**Verify mode**: 291 calls, 14.1 s for the median call.
+
+| Pairs | Number | Kept | Refused | Share kept |
+|---|--:|--:|--:|---|
+| **true** | 1,064 | 844 | 220 | 0.793 [0.756; 0.830] |
+| near | 297 | 14 | 283 | 0.047 [0.018; 0.077] |
+| parent_or_sub | 195 | 111 | 84 | 0.569 [0.494; 0.653] |
+| other_tactic | 301 | 4 | 297 | 0.013 [0.005; 0.021] |
+| elsewhere | 265 | 15 | 250 | 0.057 [0.023; 0.122] |
+| not_stated | 18 | 3 | 15 | 0.167 [0.045; 0.333] |
+
+The same model also ran on the previous annotation (8 reports, 181 passages, 508 true pairs; 80 quotes
+are not found there, and 98 in the first measure). It kept 0.829 [0.792; 0.878] of the true pairs in select mode and 0.819 [0.781; 0.874] in verify mode.
+
+- The findings of the first measure hold: false techniques are stopped, and what 3f costs is true ones, about one in
+  five on version 3. Only the verifier keeps many parents and sub-techniques.
+- The verifier keeps 0.793 of the true techniques and the selector 0.773. The interval of the difference was not computed.
+- **Do not read the two measures as a comparison of two models.** The model, the temperature, the annotation and the
+  number of passages all differ.
+- Nobody read the false pairs of this measure one by one, so their shares are upper bounds, as above. It is
+  one draw, with the same short prompt, and `not_stated` still has too few pairs to conclude.
 
 ## Command
 
@@ -87,5 +131,5 @@ python -m evaluation.ttp_barrier_bench --dry-run --out /tmp/pairs-count.json    
 ```
 
 `--pairs` writes the passages, for a reader. That file holds the text of the reports: it stays local. The counts
-are in `ttp-barrier-bench-2026-12-27.json`. The command needs the in-house gold and its reports, which are not in
+are in `ttp-barrier-bench-2026-12-27.json` and `ttp-barrier-bench-2026-12-28.json`. The command needs the in-house gold and its reports, which are not in
 the repository; `tests/test_ttp_barrier_bench_960.py` runs the same code on a made-up report with a simulated model.
