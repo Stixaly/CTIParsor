@@ -111,6 +111,28 @@ export interface StageRecord {
   partial_reads?: PartialRead[]
   /** Stage 1 only: the language of the report (#685); absent on a report analysed before. */
   language?: ReportLanguage | null
+  /** Stage 3 only: what became of each passage (#1381); absent on a report analysed before. */
+  passages?: PassageRecord
+  /** Stage 3doc only: what became of its call (#1403). */
+  outcome?: string
+  answer_cut?: boolean
+}
+
+export type PassageState = 'read' | 'read_empty' | 'not_sent' | 'techniques_only' | 'failed'
+export type PassageReason = 'short' | 'no_signal' | 'provider_failed' | 'no_usable_answer' | 'exception'
+
+/** The record of pipeline/passages.py: positions in code points of the report text, overlap included. */
+export interface PassageRecord {
+  version: number
+  text_sha256: string
+  items: Array<{
+    chunk: number
+    id: string
+    start: number | null
+    end: number | null
+    state: PassageState
+    reason?: PassageReason
+  }>
 }
 
 /** What the language detector found in a report (#685). */

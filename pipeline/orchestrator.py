@@ -554,19 +554,24 @@ def build_doc_context(gazetteer_entities: list, cyner_entities: list,
     return "\n".join(lines)
 
 
-def chunk_has_signals(chunk: str, chunk_ents: list, known_values: set[str]) -> bool:
-    """True if this chunk is worth sending to the LLM.
+def chunk_skip_reason(chunk: str, chunk_ents: list, known_values: set[str]) -> str | None:
+    """Why this chunk is not worth sending to the LLM, None when it is.
 
-    Skipped: chunks under 200 characters (headings, page numbers, footers), and
-    chunks with no regex IoC where none of the document's known entity names
-    appears — cover pages, tables of contents, bibliographies.
+    "short": chunks under 200 characters (headings, page numbers, footers).
+    "no_signal": chunks with no regex IoC where none of the document's known entity
+    names appears — cover pages, tables of contents, bibliographies.
     """
     if len(chunk.strip()) < 200:
-        return False
+        return "short"
     if chunk_ents:
-        return True
+        return None
     lower = chunk.lower()
-    return any(v in lower for v in known_values)
+    return None if any(v in lower for v in known_values) else "no_signal"
+
+
+def chunk_has_signals(chunk: str, chunk_ents: list, known_values: set[str]) -> bool:
+    """True if this chunk is worth sending to the LLM."""
+    return chunk_skip_reason(chunk, chunk_ents, known_values) is None
 
 
 def load_file_bytes(path: str | Path | None) -> tuple[str | None, bytes | None]:
@@ -1658,6 +1663,7 @@ class _Run:
 
     def _chunks_to_llm(self) -> list[LLMEnrichmentResult]:
         from pipeline import llm_stats, stage3b_validate
+        from pipeline.passages import passage_record, passage_spans
         from pipeline.stage3_llm import (
             LLMEnrichmentResult,
             enrich_chunk,
@@ -1983,6 +1989,11 @@ class _Run:
         from pipeline.stage3_llm import _pair_cap
         details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
                    "dropped_by_3b": dropped_by_3b()}
+        # #1381: where each passage is in the report, and what became of it.  The size is Stage 1's.
+        details["passages"] = passage_record(
+            r.text, chunks, passage_spans(r.text, chunks, chunk_size_for(len(r.text))), chunk_results,
+            failed_chunks, [chunk_skip_reason(c, e, known_values)
+                            for c, e in zip(chunks, r.entities_per_chunk, strict=True)])
         # Issue #964: the two-pass pair statistics (zeros in free mode).
         details["two_pass"] = {"rel_mode": rel_mode,
                                **{k: d.get(k, 0) for k in (
