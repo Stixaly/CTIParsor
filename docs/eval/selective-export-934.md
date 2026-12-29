@@ -165,9 +165,14 @@ The verdict does not change: no estimator is shown to sort better than the shipp
 | Score + verb and ends | 0.260 | +0.014 [−0.252, +0.146] | 0.279 | −0.005 [−0.193, +0.143] |
 | All | 0.203 | −0.009 [−0.336, +0.141] | 0.204 | −0.086 [−0.272, +0.019] |
 
-- **A score below 80 still sorts well**: 1 right of 41 over the two runs. Above 80 it says little, as before.
-- **The two runs disagree** on the sign of most estimators, with the same model, code and reports. A table fitted on
-  one run would follow its chance.
+- **Below 80, the annotation holds 1 relationship of 41** over the two runs. Most of these are transitive links, a kind
+  that it never holds and that the readers judged right 5 times of 24 on the first run studied. From 80 up, its share
+  hardly changes with the score.
+- **The sign of the difference changes between the two runs** for most estimators, with the same model, code and
+  reports. Nearly every interval holds zero, so this is what chance would do.
+- **Fitted on one run and applied to the other**, on events it never saw, the fit with every feature has a lower mean
+  risk than the shipped score both ways: 0.605 against 0.643, and 0.543 against 0.638. No interval was computed, and
+  the target is the annotation. It is a lead for #1047, like the one above, not a result.
 - At 90, 95, 98 and 99 %, no estimator exports a single relationship.
 
 ## By family and by verb, target: the readers

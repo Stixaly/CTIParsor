@@ -81,7 +81,8 @@ def test_an_annotated_status_that_the_bundle_lacks_is_not_an_error(edges):
     ([("start", "2022-05")], [("start", "2022-04-08")], 0),
     ([("start", "2022-04-08")], [("start", "2022-04")], 0),
     ([("start", "2022")], [], 0), ([("end", "2022")], [("start", "2022")], 0),
-    ([("during", "2022")], [("within", "2022")], 1),
+    ([("during", "2022")], [("within", "2022")], 1), ([("during", "2022")], [("within", "2022-01/2022-04")], 1),
+    ([("during", "2022-01")], [("within", "2022-01/2022-04")], 0),
     ([("observed", "2022")], [("observed", "2022"), ("end", "2023")], 0)])
 def test_dates_agree_to_the_precision_annotated(dates, shipped, right):
     gold = _gold({"dates": [{"role": r, "date": d} for r, d in dates]})
@@ -108,6 +109,12 @@ def test_a_name_beside_an_indicated_hash_is_not_indicated():
     counted = _role([("file", "helper.exe", "legitimate_abused"), ("sha256", SHA, "malicious")],
                     [file, indicator, based_on])
     assert (counted["compared"], counted["right"]) == (2, 2)
+
+
+def test_a_cve_is_left_out_because_no_indicator_holds_one():
+    cve = {"type": "vulnerability", "id": f"vulnerability--{U.format(50)}", "name": "CVE-2022-0001",
+           "external_references": [{"source_name": "cve", "external_id": "CVE-2022-0001"}]}
+    assert _role([("cve", "CVE-2022-0001", "malicious")], [cve])["compared"] == 0
 
 
 def test_a_registry_key_is_found_whatever_its_hive_is_called():

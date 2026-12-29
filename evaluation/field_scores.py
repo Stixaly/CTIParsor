@@ -12,10 +12,11 @@ the bundle has no such value, or whether no annotated entry is in the bundle.
   holds the annotated triple.
 - relations.dates: right when the bundle gives the annotated dates and no other, to the precision annotated.  They are
   read in `x_temporal_assertions`: `start_time` and `stop_time` hold only an exact instant by default (ADR-0063).  An
-  empty annotation says that the report gives no date: a date in the bundle is then wrong.
+  empty annotation says that the report gives no date: a date in the bundle is then wrong.  When the bundle holds the
+  relationship twice, one of the two is enough.
 - iocs.role: does the bundle make an Indicator of it?  Right when that says the same as the role: an Indicator for
-  `malicious`, none for the others.  `undetermined` is left out.  The value must be in the pattern: a file name beside
-  the hash that the pattern holds is not indicated.
+  `malicious`, none for the others.  `undetermined` is left out, and so is a CVE: no Indicator holds one.  The value
+  must be in the pattern: a file name beside the hash that the pattern holds is not indicated.
 """
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from collections.abc import Iterable
 from evaluation import assertion_accuracy, gold_fields, inhouse
 from evaluation import bundle as bundle_eval
 
-NOT_ANNOTATED = "nobody annotated it"
+NOT_ANNOTATED = "nobody annotated it in the reports scored"
 NOT_SHIPPED = "the bundle has no such value"
 NOT_FOUND = "no annotated entry is in the bundle with a value"
 STATUS_FIELDS = tuple(f"relations.status.{d}" for d in assertion_accuracy.DIMENSIONS)
@@ -46,7 +47,8 @@ def _dates_agree(annotated: list[dict], times: list[dict]) -> bool:
     wanted = [(d["role"], d["date"]) for d in annotated]
 
     def same(want: tuple, got: tuple) -> bool:
-        return want[0] == got[0] and got[1].startswith(want[1])
+        # An interval ("2022-01/2022-04") agrees when both its bounds do.
+        return want[0] == got[0] and all(bound.startswith(want[1]) for bound in got[1].split("/"))
     return (all(any(same(w, s) for s in shipped) for w in wanted)
             and all(any(same(w, s) for w in wanted) for s in shipped))
 
@@ -76,7 +78,7 @@ def count(gold: dict, bundle: dict) -> Counts:
     indicated = {inhouse._obs_key(kind, value) for o in bundle["objects"] if o.get("type") == "indicator"
                  for kind, value in bundle_eval._pattern_values(o.get("pattern"), o.get("pattern_type"))[1]}
     for ioc in gold.get("iocs", []):
-        if ioc.get("role", "undetermined") != "undetermined" and key(ioc) in held:
+        if ioc["type"] != "cve" and ioc.get("role", "undetermined") != "undetermined" and key(ioc) in held:
             shipped, malicious = key(ioc) in indicated, ioc["role"] == "malicious"
             out["iocs.role"].update(compared=1, right=int(shipped == malicious), default=int(malicious))
     return out
