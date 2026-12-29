@@ -312,13 +312,20 @@ Rules:
     polarity      "affirmed" | "denied"
     modality      "certain" | "probable" | "hypothetical", with modality_word
                   = the exact word of the QUOTED sentence that carries it
-                  (e.g. "may", "likely")
+                  (e.g. "may", "likely").
+                  "hypothetical": the text leaves it open ("may", "might",
+                  "could", "possibly").  "probable": it leans towards yes
+                  ("likely", "probably")
     epoch         "current" | "past".  "past" ONLY when the text says the
                   relationship was over before the activity it reports: an
                   earlier campaign, a former member, a tool since replaced
                   ("previously used X", "in 2019, ...").  A verb in the past
                   tense ("the group used X"), or the date of the activity
-                  itself, is "current"
+                  itself, is "current".
+                  A relationship that was true and then ENDED ("stopped
+                  using X", "has since replaced X") is "affirmed" and "past".
+                  "denied" is only for a text that says it was NEVER true, or
+                  that nothing shows it
     source        "report" | "named_third_party", with source_name when named
   Omit "assertion" when the text qualifies nothing; the pipeline then records
   the explicit default (affirmed/certain/current/report).
@@ -366,12 +373,19 @@ Rules:
 - Also return the claim's assertion status in "assertion" (ADR-0119, #954):
     polarity      "affirmed" | "denied"
     modality      "certain" | "probable" | "hypothetical", with modality_word
-                  = the exact word of the QUOTED sentence that carries it
+                  = the exact word of the QUOTED sentence that carries it.
+                  "hypothetical": the text leaves it open ("may", "might",
+                  "could", "possibly").  "probable": it leans towards yes
+                  ("likely", "probably")
     epoch         "current" | "past".  "past" ONLY when the text says the
                   relationship was over before the activity it reports (an
                   earlier campaign, a former member, a tool since replaced).
                   A verb in the past tense, or the date of the activity
-                  itself, is "current"
+                  itself, is "current".
+                  A relationship that was true and then ENDED ("stopped
+                  using X", "has since replaced X") is "affirmed" and "past".
+                  "denied" is only for a text that says it was NEVER true, or
+                  that nothing shows it
     source        "report" | "named_third_party", with source_name when named
   Omit "assertion" when the text qualifies nothing.
 - Also return what the quoted text IS in "context" (issue #670 — negative

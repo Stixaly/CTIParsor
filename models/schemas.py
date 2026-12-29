@@ -214,9 +214,12 @@ def coerce_assertion(value: object) -> AssertionStatus:
 
 
 #: What places a claim in time.  The past tense alone does not: reports are written in it.  The year of a CVE id is
-#: no date.  The words are English; a year is read in any language.
+#: no date.  The words are English and French; a year is read in any language.
 _TIME_CUE = re.compile(r"(?<![0-9A-Za-z_])(?:(?:19|20)\d\ds?|previously|formerly|historically|in the past|no longer"
-                       r"|used to be|until|earlier|former|years ago|once used)(?![0-9A-Za-z_])", re.IGNORECASE)
+                       r"|used to be|until|earlier|former|years ago|once used|stopped using|abandoned|since replaced"
+                       r"|auparavant|autrefois|jadis|naguère|précédemment|antérieurement|anciennement|historiquement"
+                       r"|par le passé|dans le passé|jusqu['’](?:en|à|aux?)|antérieure?s?|ancien(?:ne)?s?|abandonnée?s?"
+                       r"|n(?:e |['’])\w+ plus)(?![0-9A-Za-zÀ-ÿ_])", re.IGNORECASE)
 _CVE_ID = re.compile(r"CVE\W{1,3}\d{4}\W\d{4,}", re.IGNORECASE)
 
 
