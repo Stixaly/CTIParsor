@@ -2,7 +2,8 @@
 
 Issue #934, 2026-12-27. A relationship carries the score of the step that wrote it. This study asks whether an estimator
 fitted on annotated reports would sort the relationships better, so that more of them could leave without a review.
-No bundle, no score and no default changes.
+No bundle, no score and no default changes. Read again on 2026-12-29 [with Mistral 5 Nano](#with-mistral-5-nano).
+What does sort them is [the agreement of two different models](#found-by-two-runs).
 
 ## Verdict
 
@@ -50,26 +51,26 @@ Target: the readers (243 right).
 | Estimator | ECE | Brier | Log-loss | Mean risk | Against the shipped score |
 |---|---:|---:|---:|---:|---|
 | Shipped score | 0.186 | 0.226 | 0.692 | 0.223 | |
-| Constant | 0.247 | 0.244 | 0.699 | 0.298 | +0.075 [+0.042, +0.117] |
+| Constant | 0.247 | 0.244 | 0.699 | 0.298 | +0.075 [+0.042, +0.121] |
 | Platt | 0.140 | 0.224 | 0.644 | 0.223 | 0 (same order) |
 | Isotonic | 0.151 | 0.227 | 0.663 | 0.241 | +0.018 [−0.007, +0.042] |
-| Score + producer | 0.150 | 0.223 | 0.645 | 0.221 | −0.002 [−0.008, +0.002] |
-| Score + evidence | 0.138 | 0.234 | 0.669 | 0.227 | +0.004 [−0.007, +0.025] |
-| Score + verb and ends | 0.130 | 0.178 | 0.553 | 0.216 | −0.006 [−0.057, +0.034] |
-| All | 0.110 | 0.182 | 0.561 | 0.219 | −0.004 [−0.042, +0.026] |
+| Score + producer | 0.150 | 0.223 | 0.645 | 0.221 | −0.002 [−0.007, +0.002] |
+| Score + evidence | 0.138 | 0.234 | 0.669 | 0.227 | +0.004 [−0.006, +0.026] |
+| Score + verb and ends | 0.130 | 0.178 | 0.553 | 0.216 | −0.006 [−0.057, +0.035] |
+| All | 0.110 | 0.182 | 0.561 | 0.219 | −0.004 [−0.042, +0.025] |
 
 Target: the annotation (124 right).
 
 | Estimator | ECE | Brier | Log-loss | Mean risk | Against the shipped score |
 |---|---:|---:|---:|---:|---|
 | Shipped score | 0.530 | 0.511 | 1.535 | 0.616 | |
-| Constant | 0.142 | 0.247 | 0.691 | 0.642 | +0.026 [−0.144, +0.142] |
-| Platt | 0.287 | 0.277 | 0.767 | 0.814 | +0.198 [0.000, +0.359] |
-| Isotonic | 0.197 | 0.271 | 0.749 | 0.677 | +0.061 [−0.017, +0.143] |
-| Score + producer | 0.291 | 0.267 | 0.729 | 0.634 | +0.018 [−0.016, +0.075] |
-| Score + evidence | 0.142 | 0.256 | 0.725 | 0.556 | −0.059 [−0.280, +0.069] |
-| Score + verb and ends | 0.351 | 0.366 | 0.999 | 0.735 | +0.119 [−0.154, +0.316] |
-| All | 0.204 | 0.239 | 0.687 | 0.563 | −0.053 [−0.402, +0.202] |
+| Constant | 0.142 | 0.247 | 0.691 | 0.642 | +0.026 [−0.150, +0.142] |
+| Platt | 0.287 | 0.277 | 0.767 | 0.814 | +0.198 [0.000, +0.369] |
+| Isotonic | 0.197 | 0.271 | 0.749 | 0.677 | +0.061 [−0.017, +0.145] |
+| Score + producer | 0.291 | 0.267 | 0.729 | 0.634 | +0.018 [−0.016, +0.079] |
+| Score + evidence | 0.142 | 0.256 | 0.725 | 0.556 | −0.059 [−0.280, +0.072] |
+| Score + verb and ends | 0.351 | 0.366 | 0.999 | 0.735 | +0.119 [−0.158, +0.317] |
+| All | 0.204 | 0.239 | 0.687 | 0.563 | −0.053 [−0.402, +0.213] |
 
 For the readers, the verb and the end types bring the numbers closer to a rate (Brier 0.178 against 0.226), but not the
 order: every interval but the constant's holds zero. On the annotation the intervals are too wide to conclude, and Platt
@@ -121,7 +122,7 @@ score, at a higher precision, on one run. It is a lead for #1047, not a result.
 ## Another version of the pipeline
 
 On the bundles of 1.1.0 (647 relationships, 148 right by the annotation; no readings), the verb and the end types do
-sort better than the score: −0.101 [−0.123, −0.057], and −0.115 [−0.137, −0.073] with every feature. That version still
+sort better than the score: −0.101 [−0.123, −0.057], and −0.115 [−0.136, −0.073] with every feature. That version still
 shipped the generic `related-to` and the unsupported indicators. On the current code, against the same annotation, the
 gain is not there: +0.119 and −0.053, with wide intervals.
 
@@ -134,6 +135,67 @@ A fit made on one version and applied to the other, on events it never saw (mean
 
 The transfer loses in one direction and, with every feature, gains in the other. This is not stable enough for a table
 that would live longer than the version it was fitted on.
+
+## With Mistral 5 Nano
+
+2026-12-29. The two in-house runs of the model that is a candidate for the qualified configuration (#944,
+`candidate-mistral-5-nano-inhouse-1` and `-2`), at a temperature of 0.6 and with two seeds. Annotation version 3 with
+its last additions. **The target is the annotation alone**: nobody read these relationships, so the figures compare
+with the second table above and not with the first.
+
+The verdict does not change: no estimator is shown to sort better than the shipped score.
+
+| | Run 1 | Run 2 |
+|---|---:|---:|
+| Relationships, all with a score | 306 | 341 |
+| Right by the annotation | 97 (0.32) | 116 (0.34) |
+| Right at 90 and above | 60 of 179 (0.34) | 83 of 212 (0.39) |
+| Right from 80 to 89 | 37 of 116 (0.32) | 32 of 99 (0.32) |
+| Right below 80 | 0 of 11 | 1 of 30 |
+| First 10 % kept: share of right ones | 0.43 | 0.38 |
+| First 50 % kept: share of right ones | 0.36 | 0.39 |
+
+| Estimator | Run 1: Brier | Run 1: mean risk against the shipped score | Run 2: Brier | Run 2: mean risk against the shipped score |
+|---|---:|---|---:|---|
+| Shipped score | 0.569 | | 0.538 | |
+| Constant | 0.227 | +0.045 [−0.157, +0.132] | 0.235 | +0.017 [−0.094, +0.066] |
+| Platt | 0.249 | +0.121 [−0.015, +0.245] | 0.241 | −0.008 [−0.011, 0.000] |
+| Isotonic | 0.236 | −0.002 [−0.082, +0.026] | 0.249 | +0.036 [+0.013, +0.056] |
+| Score + producer | 0.231 | +0.064 [−0.036, +0.143] | 0.221 | −0.023 [−0.093, +0.085] |
+| Score + evidence | 0.257 | +0.147 [−0.026, +0.242] | 0.217 | −0.029 [−0.126, +0.070] |
+| Score + verb and ends | 0.260 | +0.014 [−0.257, +0.149] | 0.279 | −0.005 [−0.191, +0.154] |
+| All | 0.203 | −0.009 [−0.338, +0.148] | 0.204 | −0.086 [−0.272, +0.021] |
+
+- **Below 80, the annotation holds 1 relationship of 41** over the two runs. Most of these are transitive links, a kind
+  that it never holds and that the readers judged right 5 times of 24 on the first run studied. From 80 up, its share
+  hardly changes with the score.
+- **The sign of the difference changes between the two runs** for most estimators, with the same model, code and
+  reports. Nearly every interval holds zero, so this is what chance would do.
+- **Fitted on one run and applied to the other**, on events it never saw, the fit with every feature has a lower mean
+  risk than the shipped score both ways: 0.605 against 0.643, and 0.543 against 0.638. No interval was computed, and
+  the target is the annotation. It is a lead for #1047, like the one above, not a result.
+- At 90, 95, 98 and 99 %, no estimator exports a single relationship.
+
+## Found by two runs
+
+2026-12-29. Is a relationship that two runs both hold right more often than one that a single run holds? Stated
+relationships only, target: the annotation. The transitive links and the titles of rules come from fixed rules, not
+from the model.
+
+| Two runs | Found by both: right | Found by one: right | Difference |
+|---|---:|---:|---|
+| Mistral 5 Nano, two seeds | 79 of 168 (0.47) | 55 of 186 (0.30) | +0.17 [−0.02, +0.55] |
+| Mistral run 1 and Qwen4 35B | 77 of 129 (0.60) | 67 of 277 (0.24) | +0.36 [+0.16, +0.70] |
+| Mistral run 2 and Qwen4 35B | 104 of 166 (0.63) | 32 of 227 (0.14) | +0.49 [+0.23, +0.68] |
+
+- **Two different models that agree are right more often**, in both pairs. For two runs of one model it is not shown.
+- The price is recall: keeping only what both hold loses 67 of the 144 right ones in one pair, 32 of 136 in the other.
+- Two models are not two sources: they read the same report, and can share a mistake.
+- The Qwen4 run (`p1435-c3000`) also has the code of 2026-12-27, a little older. The set is small, and the readers did
+  not judge the Mistral runs.
+
+This is the strongest signal of the study, and it costs a second model on every report. Whether the product should use
+it belongs to #1047.
 
 ## By family and by verb, target: the readers
 
@@ -176,6 +238,7 @@ number of relationships, so half of each report still takes about as many report
 ## Not measured
 
 - **Independent sources.** Each run reads one report alone, so no relationship has a second source to weigh (#1426).
+  The agreement of two runs, above, is not one.
 - **The verdict of the verification** (#960) enters only through what the bundle keeps of it: the label and the quote.
 - **Another period or publisher** is covered only as far as each family is another publisher.
 - The reading time is not known. The load is given as a number of relationships to read.
