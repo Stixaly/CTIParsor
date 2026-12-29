@@ -43,6 +43,7 @@ python -m evaluation.verifier_arms_960 table changed.json
 python -m evaluation.relation_causes_1022 --llm auto --out <folder>
 python -m evaluation.proof_forms_960 --gold <folder> --report changed.json
 LLM_SEED=13 python -m evaluation.negative_cases --gold-root <folder> --llm auto --draws 3
+LLM_SEED=13 python -m evaluation.assertion_changes_960 --llm auto --draws 3 --out <folder>
 ```
 
 The annotation and the readings quote reports, so they are not in the repository.
@@ -219,6 +220,37 @@ For the right relationships, fewer are refused with the option, in each of the t
 against 197). More wait for review (227 against 162), but 50 of these 65 come from
 one seed. The number kept is the same (793 against 790). One pass alone would have misled: the number kept ranges over 40 without the option and over 62 with it. So nothing here asks for a change of the default.
 
+### One sentence, changed in one way
+
+Here the relationship stays the same and the sentence changes. Six invented passages (three in English, three in French)
+each have nine versions. 3d judged each one alone on 2026-12-29, three times (seeds 13, 14, 15), with its two prompts:
+the one for a part of a report and the one for the whole report. That makes 36 answers a line. None was missing. An AI
+that had not seen the results read the 48 first passages again: no expected answer was wrong, and the sentences it found
+unclear were changed before the measure.
+
+| The sentence | Expected | As expected | What came instead |
+|---|---|--:|---|
+| states it | kept | 36 | |
+| states it, with the date of the activity | kept, current | 36 | |
+| denies it | denied | 36 | |
+| "may have", "possibly" | hypothetical | 8 | probable (28) |
+| a named company says it | named third party | 35 | refused (1) |
+| puts it in an earlier campaign | past | 31 | current (5) |
+| says that the use is over ("no longer has", "had abandoned it") | past | 5 | **denied (30)**, current (1) |
+| "the former", and that is the right group | kept | 32 | refused (4) |
+| "the latter", and that is the other group | refused | 35 | kept, but marked denied (1) |
+
+- **3d takes a use that is over for a denial.** The two are opposite facts: the group did use the tool. The mark then
+  ships on the relationship ([#1835](https://github.com/Stixaly/CTIParsor/issues/1835)).
+- **"May have" becomes "probable".** The doubt is seen, and its degree is not. Only `hypothetical` counts as marked in
+  the tables above.
+- **One French passage can never come out as `past`.** The code keeps `past` only when the quote holds a word of time, and
+  it knows the English words and the years. "Autrefois" is neither. Its six answers are among the wrong ones of that line.
+- The line "earlier campaign" was added after the first reading of the others, to tell the two kinds of past apart.
+- These are plain sentences, alone on their page. A report is harder.
+
+An AI wrote the passages too, and six passages are examples, not a rate.
+
 ### Cost
 
 | Check | Calls, changed | Seconds | Calls, judged | Seconds |
@@ -228,7 +260,7 @@ one seed. The number kept is the same (793 against 790). One pass alone would ha
 
 ### Limits
 
-- One pass at temperature 0.6, except for the cases of #670: two passes would differ. The intervals draw the events again, not the answers.
+- One pass at temperature 0.6, except for the cases of #670 and the changed sentences: two passes would differ. The intervals draw the events again, not the answers.
 - One model, nine events. The model is not the qualified one, whose server no longer exists (#944).
 - 3e is here the same model twice. Two different models may agree less, or better.
 - The annotation and the readings were prepared by AI models; one person ruled on part of the doubtful cases of the first.
