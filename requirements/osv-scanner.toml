@@ -8,16 +8,6 @@
 # SECURITY.md.  pip-audit, npm audit and Dependabot do not read this file:
 # the audit of the locks reads audit-exceptions.toml, kept at the same dates.
 
-# diskcache: unsafe pickle deserialisation, no fixed release (CVE-2025-69872,
-# GHSA-w8v5-vhqr-4h9v).  No lock lists it and no install pulls it back
-# (SECURITY.md, "Not shipped").  The scanner reports it anyway: it resolves
-# requirements.txt, a list of ranges, through pySigma's declared
-# dependencies.  If a lock ever listed diskcache again, pip-audit would fail.
-[[IgnoredVulns]]
-id = "PYSEC-2026-2447"
-ignoreUntil = 2027-01-04
-reason = "Not shipped: left out of every lock, and every install is --no-deps (SECURITY.md, Not shipped, reviewed 2026-10-04)"
-
 # Pillow 13.0.0: a crash in ImageMath's integer divide and modulo, no fixed
 # release yet.  Remove with Pillow 13.1.0 (SECURITY.md, Accepted vulnerabilities).
 [[IgnoredVulns]]
