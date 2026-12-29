@@ -265,12 +265,56 @@ organisations they gave 205 and 162 entries, 105 of them the same (F1 0.57). Mos
 ("country A and country B"), a longer form of a name, or a vendor that only one of them saw. For the advice, 28 of Mistral's
 44 sentences were also in Haiku's list, 23 of them with the same kind.
 
+### An indicator cited several times (added on 2026-12-29)
+
+70 indicators of the 12 distinct reports are written at two places or more. Each place has its own role and dates
+([guide, section 8](annotation-guide.md), `places`): 206 places, 32 of them with a date. At most the first eight places of one
+indicator are kept; one indicator reaches that number.
+
+- **No indicator is contradicted.** Two have two different dates, both true: one file on two days, one address used in two
+  months. One address is "controlled by the attacker" at one place and "a compromised server" at others.
+- So the set has no case of contradiction to measure.
+
+Two AI models read each place alone (`mistral-5-nano`, Claude Haiku). They gave the same role at 164 places and the same date at 197.
+Claude Opus ruled on the rest. 28 of the 42 differences on the role are in one report, a cyber exercise whose text does not say on
+which side the machines are: their role stays `undetermined`. No person read them again.
+
+### Relationships the annotation missed (measured on 2026-12-29)
+
+An annotator who reads a whole report can forget a link that it states. To count how many, 66 passages of 900 characters were
+drawn at random, up to six for each of the 12 distinct reports, among those that write at least two annotated names. The draw did not look at
+the relationships of the gold or at any output of the pipeline. Two AI models listed the links that each passage states; the victims
+(`targets`) were left out.
+
+| Pairs that at least one reader gave | 106 |
+|---|--:|
+| already in the gold | 68 |
+| **missing from the gold, and stated** | **16** |
+| the same fact, annotated on another name (the tool and not its file) | 4 |
+| wrong, or not a relationship for the guide | 18 |
+
+**So in these passages the gold misses 16 pairs out of 84 (68 + 16), about one in five.** Some relationships that a score counts
+as wrong are therefore right, and the precision published on relationships is probably too low.
+
+- Half of the 16 are in the same exercise report, a script and the commands that it runs. Without that report, 8 pairs are
+  missing.
+- Claude Opus ruled on the 38 pairs outside the gold. A link that neither model saw is not counted, so more may be missing.
+- Six passages for each report, whatever its length: this is not a rate for the whole set.
+- The 16 were **not added**. Correcting only the passages drawn would make the set uneven.
+
+### Detection rules
+
+Two reports print YARA rules: 54 in `apt44-mandiant-2024` and one in `cert-polska-energy-2025`. For 52 of the 55, the name of the
+rule gives its malware. The other three have a general name; a column of the table gives the malware. **The gold holds no
+relationship for a rule**, so `relations.covered` leaves out those that the pipeline makes, and no score says whether they are right.
+
 ## What is missing
 
 - **French reports: two, short, from one publisher.** They show whether French is read, not how well in general.
 - **A dedicated negative case: none since 2026-11-07.** The Caturegli paper
   (a text full of example domains that are not IoCs) was removed. The 39
   `negatives` that remain sit inside the other reports.
+- **Independent cases for named campaigns: few.** 8 names, in two events. A score on campaigns says little.
 - **A real scan: none.** `certfr-2026-cti-009-scan` is clean, made from the PDF: a page printed, handled and scanned is
   harder to read.
 - **A second person.** The second annotation is an AI's. Nobody is available, so the double annotation by a person is

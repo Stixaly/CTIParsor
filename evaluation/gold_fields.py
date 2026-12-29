@@ -80,6 +80,12 @@ def _level(v: Any) -> bool:
     return set(v) == {"fit", "other"} and isinstance(v["other"], str) and bool(_TECHNIQUE.fullmatch(v["other"]))
 
 
+def _places(v: Any) -> bool:
+    return (isinstance(v, list) and len(v) > 1
+            and all(isinstance(p, dict) and set(p) == {"quote", "role", "dates"} and _text(p["quote"])
+                    and _one_of(IOC_ROLES)(p["role"]) and _dates(p["dates"]) for p in v))
+
+
 @dataclass(frozen=True)
 class Field:
     layer: str
@@ -109,6 +115,8 @@ FIELDS = (
     Field("entities", "role", _one_of(ENTITY_ROLES), f"one of {ENTITY_ROLES}"),
     Field("entities", "type_quote", lambda v: v is False or _text(v), "the sentence, or false without one", None),
     Field("iocs", "role", _one_of(IOC_ROLES), f"one of {IOC_ROLES}"),
+    Field("iocs", "places", _places, "two or more {quote, role, dates}, one for each place, in order",
+          lambda v: tuple((p["role"], _date_set(p["dates"])) for p in v)),
     Field("techniques", "level", _level, f"{{fit, other}}, fit in {LEVEL_FITS}, other (an ATT&CK id) with ambiguous",
           lambda v: (v["fit"], v.get("other"))),
 )

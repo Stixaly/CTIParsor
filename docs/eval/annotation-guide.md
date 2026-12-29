@@ -82,6 +82,20 @@ Give the name as written most often in the report in `value`, every other
 name used for the same thing in `aliases` (Solorigate for SUNBURST). One
 entry per real-world thing, not per mention.
 
+**Which type, when two seem right:**
+
+| The report shows | Annotate |
+|---|---|
+| a program written to attack, even one that anybody can download | `malware` |
+| a legitimate program that the attacker brings or runs (a remote access agent, an archiver) | `tool` |
+| a command of the system that the attacker runs | `tool` |
+| a service on the internet that the attacker abuses (a file sharing site, a messaging API) | `tool`; an address of it that the report gives is an IoC with the role `legitimate_abused` |
+| the same program, used by the victim or the defenders only | nothing |
+
+**One entry or two:** another spelling, a version or a short form of the name is an alias ("Nacre 2.0", « Nacre, aussi appelé
+Perle »). Another program made from the first, which the report names and describes apart, is a second entry, linked by
+`variant-of` when the report says so. "Similar to Nacre" is neither an alias nor a variant.
+
 ## 4. Techniques (`techniques`)
 
 * `kind: explicit` — the report names the technique or its ATT&CK id.
@@ -139,6 +153,9 @@ On a relation marked `negated`, a second field, `kind_detail`, says what the sen
 
 * `explicit_denial` — the report says that the link does not exist: "Orion did not use Nacre".
 * `inconclusive` — the report looks at the link and leaves it open: "the evidence is not enough to attribute it to Orion".
+* In French too, read what the negation bears on. « Orion n'a utilisé Nacre que sur les serveurs » and « Orion n'utilise pas
+  seulement Nacre » **state** the use: no negative case. « Orion n'a pas utilisé Nacre sur les serveurs » denies the servers,
+  not the use: no negative case for the relation. « Orion n'a pas utilisé Nacre » denies it.
 * no field — the relation has not been ruled on, or the report does not speak of the link.
 
 A person sets it after reading the sentence. `why: negated` never becomes a denial by itself, and the field changes no
@@ -176,6 +193,7 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 | On | Key | Value | Example |
 |---|---|---|---|
 | `iocs` | `role` | what the address or file is in this report: `malicious`, `victim`, `legitimate_abused`, `neutralized`, `reference`, `undetermined` | `"role": "neutralized"` for a sinkholed domain |
+| `iocs` | `places` | for a value written several times, one `{quote, role, dates}` for each place, in the order of the text | see below |
 | `entities` | `role` | `subject` (the report is about it), `secondary` (it takes part), `mention` (only cited) | `"role": "mention"` for a group named in a comparison |
 | `entities` | `type_quote` | the sentence that says what the thing is, or `false` when no sentence says it | `"type_quote": "X is a backdoor written in Go."` |
 | `entities`, `relations` | `dates` | a list of `{role, date}`; role is `start`, `end`, `during` or `observed` | `[{"role": "observed", "date": "2022-04"}]` |
@@ -185,6 +203,9 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 
 * **Dates.** Write only what the text gives: `2022`, `2022-04` or `2022-04-08`. "In April" with no year is no date. An
   empty list says that you looked and that the report gives none.
+* **`places`**: judge each place with its own sentence. Two places may differ, and even contradict each other: write both, and
+  do not choose. The dates keep the precision of the text, and an empty list says that this place gives none. `role`, beside
+  `places`, stays the answer for the whole report.
 * **`status`** has four keys, all needed: `polarity` (`affirmed`, `denied`), `modality` (`certain`, `probable`,
   `hypothetical`), `epoch` (`current`, `past`) and `source` (`report`, `named_third_party`). For a third party, add
   `source_name`. It is not the `assertion` of section 5, which only says whether the report states the relation.
