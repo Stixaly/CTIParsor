@@ -49,12 +49,28 @@ def test_two_annotators_agree_on_a_level_only_with_the_same_other_technique():
     assert gf.problems(one, "d") == ["d: techniques[0].level.other is the id of the entry itself"]
 
 
+PLACE = {"quote": "a.example, seen in May", "role": "malicious", "dates": [{"role": "observed", "date": "2026-05"}]}
+SEIZED = {"quote": "a.example was seized", "role": "neutralized", "dates": []}
+
+
+def test_the_places_of_one_indicator_keep_their_own_role_and_date():
+    one, other = copy.deepcopy(GOLD), copy.deepcopy(GOLD)
+    one["iocs"][0]["places"] = [PLACE, SEIZED]
+    other["iocs"][0]["places"] = [PLACE | {"quote": "another cut"}, SEIZED]
+    assert gf.problems(one, "d") == [] and gf.compare(one, other)["iocs.places"]["agreement"] == 1.0
+    other["iocs"][0]["places"] = [PLACE | {"dates": []}, SEIZED]
+    assert gf.compare(one, other)["iocs.places"]["agreement"] == 0.0
+
+
 def test_the_coverage_says_what_is_left_to_annotate():
     assert gf.coverage(GOLD)["iocs.role"] == {"entries": 2, "annotated": 1}
 
 
 @pytest.mark.parametrize("layer, key, value", [
     ("iocs", "role", "bad"), ("iocs", "role", None), ("iocs", "role", ["malicious"]),
+    ("iocs", "places", [PLACE]), ("iocs", "places", [PLACE, "a.example"]), ("iocs", "places", {"1": PLACE}),
+    ("iocs", "places", [PLACE, SEIZED | {"role": "bad"}]), ("iocs", "places", [PLACE, SEIZED | {"dates": None}]),
+    ("iocs", "places", [PLACE, SEIZED | {"quote": ""}]), ("iocs", "places", [PLACE, {"role": "victim", "dates": []}]),
     ("entities", "role", "malicious"), ("entities", "type_quote", ""), ("entities", "type_quote", True),
     ("entities", "dates", [{"role": "start", "date": "2022-13"}]), ("entities", "dates", [{"role": "start"}]),
     ("entities", "dates", [{"role": "start", "date": "April 2022"}]), ("entities", "dates", {}),
