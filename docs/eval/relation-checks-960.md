@@ -225,8 +225,8 @@ one seed. The number kept is the same (793 against 790). One pass alone would ha
 Here the relationship stays the same and the sentence changes. Six invented passages (three in English, three in French)
 each have nine versions. 3d judged each one alone on 2026-12-29, three times (seeds 13, 14, 15), with its two prompts:
 the one for a part of a report and the one for the whole report. That makes 36 answers a line. None was missing. An AI
-that had not seen the results read the 48 first passages again: no expected answer was wrong, and six passages were made
-clearer before the measure.
+that had not seen the results read the 48 first passages again: no expected answer was wrong, and the sentences it found
+unclear were changed before the measure.
 
 | The sentence | Expected | As expected | What came instead |
 |---|---|--:|---|
