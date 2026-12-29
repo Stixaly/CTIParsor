@@ -98,7 +98,7 @@ Implemented with the Python standard library only in
    that `scripts/download_attack.py` contains no AnnoCTR download logic or
    upstream AnnoCTR repository markers.
 
-## Current qualified summary (generated 2026-12-29)
+## Current qualified summary (generated 2026-12-30)
 
 The tables below are rendered directly by `scripts/publish_eval_summary.py` from
 checked-in reports:
@@ -106,13 +106,13 @@ checked-in reports:
 [baseline-2026-10.md](baseline-2026-10.md),
 [inhouse-bundle-2026-12-13.md](inhouse-bundle-2026-12-13.md),
 [presentation-stability.md](presentation-stability.md), and
-[review-effort.md](review-effort.md).
+[review-pilot-results-946.md](review-pilot-results-946.md).
 
 ## Badge: `fresh` (Fresh)
 
 - **Schema version:** `qualified-eval-summary/1`
-- **Generated at:** `2026-12-29`
-- **Reference date:** `2026-12-29` (max age: `90` days)
+- **Generated at:** `2026-12-30`
+- **Reference date:** `2026-12-30` (max age: `90` days)
 - **Missing tiers:** none
 - **Stale entries:** none
 - **Reason:** All required tiers have executed entries within 90d
@@ -140,6 +140,7 @@ checked-in reports:
 |---|---|---|---|---|---|---|---|---|
 | `annoctr-dev-mistral-5-nano` | `1cae1991` | `2026-12-29` | AnnoCTR (cyber layer) (`dev`) | mistral-5-nano | `llm_provider`=vllm; `vllm_enable_thinking`=True; `llm_temperature`=0.6; `llm_seed`=13; `llm_max_output_tokens`=16384; `llm_parallelism`=4; `attack_release`=19.2; `cyner`=enabled; `prompt_fingerprint`=f92e8a1e502adf90 | `reports`=16; `gold_parent_techniques`=129; `ttp_precision`=0.585; `ttp_recall`=0.612; `ttp_f1_parent_micro`=0.599; `ttp_f1_per_document`=0.5; `ttp_exact_id_f1`=0.252; `seconds_per_report`=330.5 | `on_change` | [mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md) |
 | `annoctr-dev-sel-dcd685e` | `dcd685e` | `2026-10-11` | AnnoCTR (cyber layer) (`dev`) | vLLM Inferact/Qwen3.8-27B-NVFP4 | `ttp_mode`=select; `llm_temperature`=0; `llm_seed`=13; `llm_parallelism`=1; `thinking`=off; `ttp_retrieval_exclude_cited`=True | `reports`=16; `gold_parent_techniques`=129; `ttp_precision`=0.571; `ttp_recall`=0.651; `ttp_f1_parent_micro`=0.609; `ttp_f1_per_document`=0.513; `ttp_exact_id_f1`=0.229; `candidate_ceiling`=0.954; `quotes_found_ratio`=1.0 | `on_change` | [baseline-2026-10.md](baseline-2026-10.md) |
+| `review-effort-human-pilot-946` | `a4b98d96` | `2026-12-29` | Three in-house reports, one reviewer (`pilot`) | mistral-5-nano | `llm_temperature`=0.6; `llm_seed`=13; `pause_threshold_seconds`=300 | `active_minutes_sekoia`=18.4; `active_minutes_wiz`=7.2; `active_minutes_danfoss`=4.8; `entities_added`=0 | `manual` | [review-pilot-results-946.md](review-pilot-results-946.md) |
 
 ## Deterministic Checks
 
@@ -169,12 +170,10 @@ checked-in reports:
 - **`presentation-stability-1393`:** Synthetic texts only; does not measure real-document extraction or LLM variability.
 - **`presentation-stability-1393`:** One known defect remains marked (#1392: defanged domain beside asp.net).
 - **`presentation-stability-1393`:** Quote text formatting across line breaks is not compared.
-
-### Non-executed entries
-
-- **`review-effort-human-pilot-946`** (`dev`, `docs/eval/review-effort.md`): No human review session has been recorded yet (392/392 logged decisions are auto_policy); the before/after human review pilot (#946 tranche 1.3) is pending.
-  - Limit: All 392 decisions logged on the local measurement database were auto_policy; no human session recorded yet.
-  - Limit: Manual additions and edits require audit_events for timestamps.
+- **`review-effort-human-pilot-946`:** One reviewer, who had settled the doubtful cases of the annotation.
+- **`review-effort-human-pilot-946`:** No session without the review aids, so their effect is unknown.
+- **`review-effort-human-pilot-946`:** The journal starts at the first decision: the times are a minimum.
+- No non-executed entries recorded.
 
 ## Reproducible CLI commands
 
