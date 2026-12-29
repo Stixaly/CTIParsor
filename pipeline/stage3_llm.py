@@ -85,7 +85,7 @@ from pipeline.temporal import (
     merge_times,
     status_counts,
 )
-from pipeline.vllm_options import vllm_extra_body
+from pipeline.vllm_options import vllm_extra_body, vllm_text_extra_body, vllm_text_options
 
 if TYPE_CHECKING:
     from pipeline.object_mentions import MentionIndex
@@ -1577,7 +1577,8 @@ def _dispatch_llm(prov: str, system: str, sanitized_user: str, sampling: dict,
     elif prov == "vllm":
         client = _get_vllm_client()
         return _call_openai_compatible(client, provider_model(prov), system, sanitized_user, "vLLM",
-                                       extra_body=vllm_extra_body(), sampling=sampling,
+                                       extra_body=vllm_text_extra_body(max_output_tokens or _MAX_OUTPUT_TOKENS),
+                                       sampling=sampling,
                                        max_tokens=max_output_tokens)
     return ""
 
@@ -1704,9 +1705,16 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         selection_max_output_tokens,
     )
     from pipeline.ttp_retrieval import retrieval_settings
-    from pipeline.vllm_options import vllm_extra_body
 
     second = consensus_provider() if consensus else ""
+    # #1436: what is sent with the vLLM text calls.  No call has a higher ceiling than LLM_MAX_OUTPUT_TOKENS,
+    # so an option absent here is sent by none.
+    vllm_fields: dict = {}
+    if text_provider() == "vllm":
+        vllm_fields = vllm_text_extra_body(_MAX_OUTPUT_TOKENS)
+    elif second == "vllm":
+        vllm_fields = {field: o["value"] for field, o in vllm_text_options(_MAX_OUTPUT_TOKENS).items()
+                       if o["state"] == "sent"}
     return {
         "ttp_mode": ttp_mode,
         "ttp_select": ({**retrieval_settings(),
@@ -1725,7 +1733,7 @@ def stage3_settings(*, consensus: bool, verify_rels: bool, verify_ttps: bool,
         "consensus_model": provider_label(second) if second else "",
         "prompts": all_prompts_fingerprint(),
         "sampling": sampling_options(),
-        "vllm": vllm_extra_body() if text_provider() == "vllm" else {},
+        "vllm": vllm_fields,
         # Issue #955: whether the per-call JSON schemas are sent, and through
         # which request field each provider takes them — the path the run
         # actually used, recorded here so a checkpoint never resumes across

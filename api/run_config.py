@@ -32,6 +32,7 @@ _CAPTURED_ENV = (
     "VLLM_ENABLE_THINKING", "REVIEW_CONTROL_SAMPLE_RATE", "PIPELINE_DISABLED_STAGES",
     "ENABLE_DOCUMENT_LEVEL_RELATIONS", "CVE_ENRICHMENT", "OCR_LANG",
     "LLM_TEMPERATURE", "LLM_SEED",
+    "VLLM_TOP_P", "VLLM_TOP_K", "VLLM_THINKING_BUDGET_TOKENS",
     "TTP_MODE", "TTP_RETRIEVAL_CORPUS", "TTP_RETRIEVAL_METHOD", "TTP_CANDIDATES_PER_PASSAGE",
     "TTP_CANDIDATES_PER_CHUNK", "TTP_SELECT_MIN_QUOTE_WORDS", "TTP_SELECT_MAX_OUTPUT_TOKENS",
     "TTP_RETRIEVAL_EXCLUDE_CITED",
@@ -129,8 +130,10 @@ def build_manifest() -> dict:
     llm: dict = {"model": None, "prompt_fingerprint": None, "sampling": None}
     try:
         from pipeline.stage3_llm import prompt_fingerprint, provider_label, sampling_options
+        # #1436: an evaluation run keeps the manifest alone, so the vLLM options sent are named here too.
+        sent = {field: o["value"] for field, o in _vllm_options().items() if o["state"] == "sent"}
         llm = {"model": provider_label(), "prompt_fingerprint": prompt_fingerprint(),
-               "sampling": sampling_options() or "provider default"}
+               "sampling": {**sampling_options(), **sent} or "provider default"}
     except Exception as exc:
         # The manifest says why it cannot pin the prompt, instead of a bare None.
         llm["error"] = f"{type(exc).__name__}: {exc}"
@@ -381,6 +384,21 @@ def data_versions() -> dict:
     return {"status": "recorded", **{k: "unknown" if v is None else v for k, v in found.items()}}
 
 
+def _vllm_options() -> dict:
+    """The state of each vLLM text option that is set (#1436): `sent`, or `not_sent` with why.  `sent` is
+    about the calls the run makes: a run that calls no model still says `sent`.  Read against LLM_MAX_OUTPUT_TOKENS:
+    a call with a lower ceiling may not send the thinking budget."""
+    from pipeline.stage3_llm import _MAX_OUTPUT_TOKENS, text_provider
+    from pipeline.stage3e_consensus import consensus_enabled, consensus_provider
+    from pipeline.vllm_options import vllm_text_options
+
+    options = vllm_text_options(_MAX_OUTPUT_TOKENS)
+    if options and text_provider() != "vllm" and not (consensus_enabled() and consensus_provider() == "vllm"):
+        return {field: {"value": o["value"], "state": "not_sent", "reason": "no text call goes to vllm"}
+                for field, o in options.items()}
+    return options
+
+
 def build_run_config(policy: dict | None = None) -> dict:
     """Build a JSON-serializable dict capturing the run configuration.
 
@@ -390,7 +408,8 @@ def build_run_config(policy: dict | None = None) -> dict:
     Returns:
         A dict with keys: recorded_at, git_rev, policy, embedding_model,
         ttp_thresholds, ner_thresholds, entity_overrides, stages, env,
-        manifest, data_versions.  The worker adds stage_report once the run is over.
+        manifest, data_versions, and vllm_options when one is set.  The worker adds
+        stage_report once the run is over.
     """
     # recorded_at
     recorded_at = utc_stamp()
@@ -498,6 +517,10 @@ def build_run_config(policy: dict | None = None) -> dict:
         "manifest": build_manifest(),
         "data_versions": data_versions(),
     }
+    # #1436: absent when no option is set.
+    vllm_options = _vllm_options()
+    if vllm_options:
+        run_config["vllm_options"] = vllm_options
     # #1447: the revision of the administrable settings this run applied; the key is absent without one.
     from api.admin_settings import applied_revision
     if applied_revision() is not None:

@@ -1479,6 +1479,24 @@
         "vllm-model"
       ]
     },
+    "env VLLM_THINKING_BUDGET_TOKENS": {
+      "set": false,
+      "values": [
+        "2048"
+      ]
+    },
+    "env VLLM_TOP_K": {
+      "set": false,
+      "values": [
+        "40"
+      ]
+    },
+    "env VLLM_TOP_P": {
+      "set": false,
+      "values": [
+        "0.95"
+      ]
+    },
     "env WEBHOOK_KEYS_FILE": {
       "set": false,
       "values": [
