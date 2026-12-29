@@ -6610,6 +6610,8 @@
       
         
       
+        
+      
     
     
     
@@ -8877,6 +8879,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../relation-checks-960/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The checks of a relationship, alone and together (#960)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../relation-false-positives-2026-11/" class="md-nav__link">
         
   
@@ -10501,6 +10531,11 @@
 
 
 <h1 id="banc-de-mesure-des-barrières-anti-hallucination--verifier-bench-2026-12-13">Banc de mesure des barrières anti-hallucination — verifier-bench-2026-12-13<a class="headerlink" href="#banc-de-mesure-des-barrières-anti-hallucination--verifier-bench-2026-12-13" title="Permanent link">&para;</a></h1>
+<blockquote>
+<p><strong>Correction, 2026-12-28.</strong> The figures of 3d and 3e below are not reliable. The bench sent each prompt cut at 32,000
+characters. On the three longest reports, the model did not receive the relationships to judge nor the answer format,
+which come last. A new measurement replaces them (#960).</p>
+</blockquote>
 <p>Date : 2026-12-13. Gold : inhouse sous <code>data/eval/inhouse</code> — 8 rapports, 1816 items (308 relations vraies, 1508 mutations), 36 cas negatives. Mode LLM : <code>auto</code> (58 appel(s)).</p>
 <p>MESURE SEULE (issue #960) : aucun <code>pipeline/</code> modifié, aucun seuil changé, aucun changement de bundle. Une barrière <code>non mesurée</code> est un état affiché, jamais un score.</p>
 <h2 id="prf1-par-barrière">P/R/F1 par barrière<a class="headerlink" href="#prf1-par-barrière" title="Permanent link">&para;</a></h2>

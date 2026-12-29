@@ -6610,6 +6610,8 @@
       
         
       
+        
+      
     
     
     
@@ -8877,6 +8879,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../relation-checks-960/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The checks of a relationship, alone and together (#960)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../relation-false-positives-2026-11/" class="md-nav__link">
         
   
@@ -9541,10 +9571,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#limits" class="md-nav__link">
+  <a href="#limits-of-the-first-measure" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Limits
+        Limits of the first measure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#second-measure-2026-12-28" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Second measure (2026-12-28)
       
     </span>
   </a>
@@ -10481,10 +10522,21 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#limits" class="md-nav__link">
+  <a href="#limits-of-the-first-measure" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Limits
+        Limits of the first measure
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#second-measure-2026-12-28" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Second measure (2026-12-28)
       
     </span>
   </a>
@@ -10524,7 +10576,9 @@
 
 <h1 id="what-stage-3f-keeps-and-refuses-by-kind-of-error-2026-12-27-960">What Stage 3f keeps and refuses, by kind of error (2026-12-27, #960)<a class="headerlink" href="#what-stage-3f-keeps-and-refuses-by-kind-of-error-2026-12-27-960" title="Permanent link">&para;</a></h1>
 <p>Stage 3f judges the ATT&amp;CK techniques. The bench of Stages 3b, 3d and 3e works on relationships, so 3f has its
-own pairs, its own command and its own table. This page is a first measurement. No setting changes with it.</p>
+own pairs, its own command and its own table. No setting changes with this page.</p>
+<p>The first measure below used a model whose server no longer exists. The current figures are in
+<a href="#second-measure-2026-12-28">the second measure</a>.</p>
 <h2 id="the-pairs">The pairs<a class="headerlink" href="#the-pairs" title="Permanent link">&para;</a></h2>
 <p>Each quote of the in-house gold gives a passage: the quote and 600 characters on each side, cut at a word. A
 passage is judged in one call, with its true techniques and with false ones made by fixed rules, in an order
@@ -10687,21 +10741,157 @@ the passage does show and that the gold does not give there. The other 9 are err
 encryption for a disk filled with random data, or RDP hijacking for the creation of an account.</p>
 <p>So the shares of the table are upper bounds. The pairs were left in: to take out only those that the model kept
 would lower its error by construction. A reader must judge all of them, kept or refused, before any is excluded.</p>
-<h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
+<h2 id="limits-of-the-first-measure">Limits of the first measure<a class="headerlink" href="#limits-of-the-first-measure" title="Permanent link">&para;</a></h2>
 <ul>
-<li>The model is not the qualified one (<code>Qwen3.8-27B-NVFP4</code>), whose server did not answer. The table must be run again there.</li>
+<li>The model is not the qualified one (<code>Qwen3.8-27B-NVFP4</code>), whose server no longer exists. The second measure uses the
+  model that is a candidate to replace it (#944).</li>
 <li>One draw, eight reports, and a prompt shorter than in a run: no retrieved passage, no ATT&amp;CK example, about
   six candidates instead of twenty. The shares are not those of a report.</li>
 <li>Passages overlap: the 468 true pairs are 169 techniques of a report. The intervals resample whole reports, so they allow for it.</li>
 <li><code>not_stated</code> has 17 pairs: too few to conclude.</li>
 <li>The effect of 3f on the bundle is not measured here.</li>
 </ul>
+<h2 id="second-measure-2026-12-28">Second measure (2026-12-28)<a class="headerlink" href="#second-measure-2026-12-28" title="Permanent link">&para;</a></h2>
+<p>Model <code>mistral-5-nano</code>, temperature 0.6, thinking on, one draw, no error. The annotation is version 3: 13 reports, 291
+passages. 92 quotes are not used because the text does not hold them in one piece, and 75 techniques because they are not
+in ATT&amp;CK Enterprise. The 14th file of the set, a scan, is not used. The intervals now draw events, so two reports of one
+event are drawn together.</p>
+<p><strong>Select mode</strong>: 291 calls, 13.5 s for the median call.</p>
+<table>
+<thead>
+<tr>
+<th>Pairs</th>
+<th style="text-align: right;">Number</th>
+<th style="text-align: right;">Kept</th>
+<th style="text-align: right;">To review</th>
+<th style="text-align: right;">Refused</th>
+<th>Share kept</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>true</strong></td>
+<td style="text-align: right;">1,064</td>
+<td style="text-align: right;">822</td>
+<td style="text-align: right;">15</td>
+<td style="text-align: right;">227</td>
+<td>0.773 [0.746; 0.808]</td>
+</tr>
+<tr>
+<td>near</td>
+<td style="text-align: right;">297</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">287</td>
+<td>0.030 [0.012; 0.047]</td>
+</tr>
+<tr>
+<td>parent_or_sub</td>
+<td style="text-align: right;">195</td>
+<td style="text-align: right;">24</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">170</td>
+<td>0.123 [0.073; 0.187]</td>
+</tr>
+<tr>
+<td>other_tactic</td>
+<td style="text-align: right;">301</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">298</td>
+<td>0.010 [0.000; 0.017]</td>
+</tr>
+<tr>
+<td>elsewhere</td>
+<td style="text-align: right;">265</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">253</td>
+<td>0.045 [0.021; 0.092]</td>
+</tr>
+<tr>
+<td>not_stated</td>
+<td style="text-align: right;">18</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">15</td>
+<td>0.167 [0.000; 0.294]</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Verify mode</strong>: 291 calls, 14.1 s for the median call.</p>
+<table>
+<thead>
+<tr>
+<th>Pairs</th>
+<th style="text-align: right;">Number</th>
+<th style="text-align: right;">Kept</th>
+<th style="text-align: right;">Refused</th>
+<th>Share kept</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>true</strong></td>
+<td style="text-align: right;">1,064</td>
+<td style="text-align: right;">844</td>
+<td style="text-align: right;">220</td>
+<td>0.793 [0.756; 0.830]</td>
+</tr>
+<tr>
+<td>near</td>
+<td style="text-align: right;">297</td>
+<td style="text-align: right;">14</td>
+<td style="text-align: right;">283</td>
+<td>0.047 [0.018; 0.077]</td>
+</tr>
+<tr>
+<td>parent_or_sub</td>
+<td style="text-align: right;">195</td>
+<td style="text-align: right;">111</td>
+<td style="text-align: right;">84</td>
+<td>0.569 [0.494; 0.653]</td>
+</tr>
+<tr>
+<td>other_tactic</td>
+<td style="text-align: right;">301</td>
+<td style="text-align: right;">4</td>
+<td style="text-align: right;">297</td>
+<td>0.013 [0.005; 0.021]</td>
+</tr>
+<tr>
+<td>elsewhere</td>
+<td style="text-align: right;">265</td>
+<td style="text-align: right;">15</td>
+<td style="text-align: right;">250</td>
+<td>0.057 [0.023; 0.122]</td>
+</tr>
+<tr>
+<td>not_stated</td>
+<td style="text-align: right;">18</td>
+<td style="text-align: right;">3</td>
+<td style="text-align: right;">15</td>
+<td>0.167 [0.045; 0.333]</td>
+</tr>
+</tbody>
+</table>
+<p>The same model also ran on the previous annotation (8 reports, 181 passages, 508 true pairs; 80 quotes
+are not found there, and 98 in the first measure). It kept 0.829 [0.792; 0.878] of the true pairs in select mode and 0.819 [0.781; 0.874] in verify mode.</p>
+<ul>
+<li>The findings of the first measure hold: false techniques are stopped, and what 3f costs is true ones, about one in
+  five on version 3. Only the verifier keeps many parents and sub-techniques.</li>
+<li>The verifier keeps 0.793 of the true techniques and the selector 0.773. The interval of the difference was not computed.</li>
+<li><strong>Do not read the two measures as a comparison of two models.</strong> The model, the temperature, the annotation and the
+  number of passages all differ.</li>
+<li>Nobody read the false pairs of this measure one by one, so their shares are upper bounds, as above. It is
+  one draw, with the same short prompt, and <code>not_stated</code> still has too few pairs to conclude.</li>
+</ul>
 <h2 id="command">Command<a class="headerlink" href="#command" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation.ttp_barrier_bench<span class="w"> </span>--out<span class="w"> </span>docs/eval/ttp-barrier-bench-2026-12-27.json<span class="w"> </span>--pairs<span class="w"> </span>/tmp/pairs.jsonl
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>-m<span class="w"> </span>evaluation.ttp_barrier_bench<span class="w"> </span>--dry-run<span class="w"> </span>--out<span class="w"> </span>/tmp/pairs-count.json<span class="w">     </span><span class="c1"># builds the pairs, calls no model</span>
 </code></pre></div>
 <p><code>--pairs</code> writes the passages, for a reader. That file holds the text of the reports: it stays local. The counts
-are in <code>ttp-barrier-bench-2026-12-27.json</code>. The command needs the in-house gold and its reports, which are not in
+are in <code>ttp-barrier-bench-2026-12-27.json</code> and <code>ttp-barrier-bench-2026-12-28.json</code>. The command needs the in-house gold and its reports, which are not in
 the repository; <code>tests/test_ttp_barrier_bench_960.py</code> runs the same code on a made-up report with a simulated model.</p>
 
 
