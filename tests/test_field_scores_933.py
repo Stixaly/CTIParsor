@@ -38,8 +38,8 @@ def test_a_field_nobody_annotated_is_not_scored_and_not_zero():
 def test_each_word_of_the_status_has_its_own_score():
     scores = fs.total([fs.count(_gold({"status": STATUS}), _projection({}))])
     assert scores["relations.status.polarity"]["score"] == scores["relations.status.polarity"]["default"] == 1
-    assert scores["relations.status.modality"] == {"annotated": 1, "compared": 1, "right": 0, "default": 0, "score": 0.0,
-                                                  "why": None}
+    modality = scores["relations.status.modality"]
+    assert modality == {"annotated": 1, "compared": 1, "right": 0, "default": 0, "score": 0.0, "why": None}
 
 
 def test_an_annotated_entry_that_the_bundle_lacks_is_not_an_error():
