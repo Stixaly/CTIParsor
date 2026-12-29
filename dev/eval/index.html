@@ -10890,7 +10890,8 @@ the billed option instead, which is supported and not qualified.</p>
   resume mode: the run directories already written keep their files, so finish
   the remaining commands of the dry run by hand, then read the scores as above.</li>
 <li><strong><code>--candidate MODEL</code> measures a model that is not qualified</strong>: two runs on the in-house set, never AnnoCTR test, named
-  <code>candidate-&lt;model&gt;-inhouse-1</code> and <code>-2</code>. It keeps the seed and the timeout. The candidate's own <code>VLLM_ENABLE_THINKING</code>,
+  <code>candidate-&lt;model&gt;-inhouse-1</code> and <code>-2</code>. It keeps the timeout and the seed; above temperature 0 the second
+  run takes the next seed, or a server could give the same answers twice. The candidate's own <code>VLLM_ENABLE_THINKING</code>,
   <code>LLM_TEMPERATURE</code>, <code>LLM_MAX_OUTPUT_TOKENS</code> and <code>LLM_MAX_RESPONSE_LENGTH</code> must be set, within the range the pipeline
   accepts, and are recorded with the other settings that change the result. The script stops if the server does not list
   the model. Its summary, <code>data/eval/candidate-&lt;model&gt;-&lt;timestamp&gt;.json</code>, says that nothing is
