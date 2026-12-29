@@ -10836,7 +10836,7 @@
 
 
 <h1 id="adr-0145-qualifying-the-taxii-21-push-client-against-real-servers-medallion-opencti">ADR-0145: qualifying the TAXII 2.1 push client against real servers (medallion, OpenCTI)<a class="headerlink" href="#adr-0145-qualifying-the-taxii-21-push-client-against-real-servers-medallion-opencti" title="Permanent link">&para;</a></h1>
-<p><strong>Status:</strong> Accepted (2026-12-27, the maintainer's choice, #1044, after the run was repeated the same day; the push stays experimental until a run on a release candidate)
+<p><strong>Status:</strong> Accepted (2026-12-27, the maintainer's choice, #1044, after the run was repeated the same day; the push stays experimental until a run on a release candidate, done on 2026-12-29: point 8)
 <strong>Date:</strong> 2026-12-22
 <strong>Deciders:</strong> maintainer
 <strong>Relates to:</strong> <a href="../0137-taxii-21-push-client/">ADR-0137</a> (the TAXII 2.1 push client this
@@ -10968,12 +10968,82 @@ a real TAXII 2.1 server:</li>
 <p><code>tests/test_issue_1044.py</code> then passed twice in a row, 11 tests out of 11, against the medallion image of the table
    and OpenCTI 7.261215.0 (platform and worker). <code>docker/opencti-test/compose.yaml</code> now sets that limit for the worker.
    It names worker 7.261223.0 since then: this run did not test that version.</p>
+<ol>
+<li><strong>Run on a release candidate (2026-12-29).</strong> A release promotes an image that <code>main</code> published (ADR-0085). The
+   candidate is the image of <code>a4b98d96</code>: the API <code>ghcr.io/stixaly/ctiparsor@sha256:50edf5c5…f3622</code>, whose attestation
+   was checked, and the worker <code>ghcr.io/stixaly/ctiparsor-worker@sha256:b163cbb1…ef116</code>. The worker read an invented
+   report with the qualified model. The API image sent the validated bundle through <code>POST /api/jobs/{id}/push/taxii</code>, in
+   batches of 10. The bundle held 52 objects: identities, SDOs, SCOs, indicators, 16 relationships, a Report, a TLP marking.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>medallion (image of point 6)</th>
+<th>OpenCTI 7.261215.0, platform and worker</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>First push</td>
+<td>52 submitted, 52 accepted, 0 refused, 0 pending</td>
+<td>51 submitted, all pending at first, then 51 accepted, 0 refused</td>
+</tr>
+<tr>
+<td>Read-back</td>
+<td>52 objects equal to those sent, one version each</td>
+<td>51 found by their STIX id; relationship types right; the Report holds its 48 objects</td>
+</tr>
+<tr>
+<td>Marking and author</td>
+<td>equal to those sent, as is the rest of each object</td>
+<td>TLP:GREEN on the 49 objects that carry it, author on the 41 that have one</td>
+</tr>
+<tr>
+<td>Same bundle again</td>
+<td>52 submitted, 52 counted as refused, nothing added (the limit of point 6)</td>
+<td>51 accepted, no relationship added</td>
+</tr>
+<tr>
+<td>Bundle rebuilt after one more refusal in the review</td>
+<td>51 submitted, 42 accepted, 9 unchanged ones counted as refused; new versions read back</td>
+<td>49 accepted, 0 refused, all found; no relationship added; <strong>a second Report</strong></td>
+</tr>
+<tr>
+<td>Bundle older than the review</td>
+<td>HTTP 409, nothing sent</td>
+<td>not run</td>
+</tr>
+<tr>
+<td><code>TAXII_MAX_TLP</code> below the bundle, wrong password</td>
+<td>HTTP 409 and 502, nothing added</td>
+<td>not run</td>
+</tr>
+<tr>
+<td>Answer lost after the first batch was stored (#1556)</td>
+<td>the client read the collection, did not send that batch again, and ended with 51 of 51 objects</td>
+<td>not run: the collection cannot be read, so the client stops with an error</td>
+</tr>
+</tbody>
+</table>
+<p>The bundles differ in size because the review refused a tool between two cases. On OpenCTI, relationships were counted
+   on the actor, the malware and the tools.</p>
+<p><strong>A rebuilt bundle is not the same bundle.</strong> Rebuilding gives every relationship and the Report a new id, even when
+   the review changed nothing (ADR-0066, point 3), and gives every other object that carries dates, except the TLP marking, a new
+   <code>created</code> as well as a new <code>modified</code>. A server that knows objects only by their id then keeps both: after the second push,
+   medallion held 33 relationships for the 17 of the bundle, and two Reports. OpenCTI recognises a relationship by its
+   ends and type, and added none. It recognises a Report by its name and date: without a date of publication in the
+   source, the date is the build time, so it also kept two Reports.</p>
+<p>OpenCTI 7.261224.0, the version the support policy qualifies for the import, was not tried here.</p>
+<p><code>tests/test_issue_1044.py</code> never deleted the collection it created in OpenCTI: the request had a syntax error that
+   the clean-up ignored. 358 were left on the test server, which explains the queues of point 7. The request is fixed.</p>
 <h2 id="consequences">Consequences<a class="headerlink" href="#consequences" title="Permanent link">&para;</a></h2>
 <ul>
 <li>The TAXII push row of <code>docs/support-policy.md</code> now carries a dated live-qualification
-  result with the versions and digests above; the capability stays <strong>experimental</strong>
-  until a run is repeated on a release candidate.</li>
-<li>Re-running the qualification is one pytest file: <code>tests/test_issue_1044.py</code> (the two
+  result with the versions and digests above. The run on a release candidate is done (point 8).
+  The capability stays <strong>experimental</strong> until the maintainer lifts it: a rebuilt bundle leaves
+  duplicates on a server that knows objects only by their id.</li>
+<li>Re-running points 6 and 7 is one pytest file: <code>tests/test_issue_1044.py</code> (the two
   integration tests run wherever docker and the compose stack are available, skip
   cleanly elsewhere — "non vérifié localement" then applies).</li>
 <li>The route <code>POST /api/jobs/{job_id}/push/taxii</code> (<code>api/routes/export.py</code>, claim of
