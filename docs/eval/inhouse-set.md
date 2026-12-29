@@ -226,6 +226,30 @@ So a micro score on relationships is mostly a score on two events: read the macr
 threshold, a prompt or an example. AnnoCTR train and dev are for that. The 8 older files are not blind, though: their errors
 were studied to decide what to fix.
 
+### Who is targeted, and what the report advises (added on 2026-12-29)
+
+Two lists stand beside the layers ([guide, section 8.1](annotation-guide.md)). No layer and no score moved. They
+cover 13 of the 14 files: the 12 distinct reports and the scan, which takes the lists of its PDF. `greyvibe-withsecure-web`
+was not annotated.
+
+| Organisations, by part | Entries in the 12 reports |
+|---|--:|
+| targeted organisation, with a name | 26 |
+| targeted sector or kind of organisation | 63 |
+| targeted country or region | 39 |
+| author of the report | 13 |
+| vendor of a product | 34 |
+| other source | 27 |
+
+There are 26 pieces of advice, in 6 reports: 13 name what they are against and 13 are general. The other 6 reports give none.
+No report cites a GHSA identifier, so the set cannot measure the pair GHSA–CVE.
+
+**No person read these lists again.** Two AI models read each report without seeing the other's answer
+(`mistral-5-nano` by passages, Claude Haiku in whole), and a third one, Claude Opus, ruled on the differences. For the
+organisations they gave 205 and 162 entries, 105 of them the same (F1 0.57). Most differences are one name for several
+("country A and country B"), a longer form of a name, or a vendor that only one of them saw. For the advice, 28 of Mistral's
+44 sentences were also in Haiku's list, 23 of them with the same kind.
+
 ## What is missing
 
 - **French reports: two, short, from one publisher.** They show whether French is read, not how well in general.

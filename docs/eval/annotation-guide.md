@@ -200,6 +200,36 @@ python -m evaluation.gold_fields compare A.json B.json  # two annotators of one 
 `compare` gives an `agreement` per field, on the entries that both annotated, and `null` when there are none.
 `type_quote` is free text: it is counted, not compared.
 
+### 8.1 Two lists beside the layers (added on 2026-12-29)
+
+They are keys of `gold.json` itself. **An absent list was not annotated. An empty one says that the report has none.**
+
+**`organisations`**: `{name, role, quote}`, one entry for each organisation and role. A longer or shorter
+form of the same name ("Lab Y", "Lab Y Research") is the same organisation.
+
+| `role` | Who |
+|---|---|
+| `targeted_organisation` | a named organisation that the text says was attacked or targeted |
+| `targeted_sector` | a kind of organisation or an industry that was attacked or targeted |
+| `targeted_country` | a country or a region that was attacked or targeted |
+| `report_author` | who wrote or published this report |
+| `vendor` | the maker of a product named in the text, not attacked itself |
+| `source` | another organisation whose findings the text uses |
+
+Only the first three can be the target of `targets`. "An energy provider" with no name is a sector. A country named only as
+the origin of an actor, or as the place of a server, has no entry.
+
+**`recommendations`**: `{action, kind, target, quote}`, one entry for each sentence that tells a defender what to do.
+
+- `explicit_target`: the sentence, or the title it stands under, names the malware, the technique, the vulnerability or the
+  address it is against. `target` is that name as the report writes it.
+- `general`: it names none ("keep backups"). `target` is `null`. A link from this advice to a threat of the report is an
+  error.
+
+A detection rule, the description of an attack and a title are not advice.
+
+**A GHSA identifier is not a CVE.** Write the pair only when the report itself states it.
+
 ## 9. Rulings
 
 Decisions of the maintainer. Where one differs from a section above, the ruling holds.
