@@ -35,6 +35,17 @@ class Resolution:
     mitre_id: str           # the id to use: the successor for a revoked one, else `written`
 
 
+#: How ATT&CK writes a technique or tactic id, and CAPEC an attack pattern id.
+_REFERENCE_ID = re.compile(r"t\d{4}(\.\d{3})?|ta\d{4}|capec-\d{1,5}", re.ASCII | re.IGNORECASE)
+
+
+def reference_id(value: str | None) -> str | None:
+    """`value` without the spaces around it when it is written as an ATT&CK or CAPEC id, else None:
+    the id goes into a link and an external reference."""
+    text = (value or "").strip()
+    return text if _REFERENCE_ID.fullmatch(text) else None
+
+
 def resolve(attack_id: str) -> Resolution:
     """Classify one ATT&CK id (any case) against the bundled release."""
     aid = (attack_id or "").strip().upper()

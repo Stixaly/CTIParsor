@@ -160,15 +160,15 @@ def _verified_ids(raw: str) -> list[str]:
 
     result = LLMEnrichmentResult(ttps=[TTPExtracted(technique_name="Phishing", mitre_id="T1566")])
     checked = verify_ttps("The group sent emails.", result, llm_fn=lambda s, u: raw, enabled=True)
-    return [t.mitre_id for t in checked.ttps]
+    return [t.mitre_id for t in checked.ttps] + [f"review {t.attack_id}" for t in checked.ttp_review]
 
 
-def test_contradictory_answers_keep_the_technique_in_3f():
+def test_contradictory_answers_hold_the_technique_in_3f():
     real = '[{"n": 1, "verified": false}]'
     example = '[{"n": 1, "verified": true, "quote": "exact sentence"}]'
     assert _verified_ids(real) == []
-    assert _verified_ids(f"{real} Format was: {example}") == ["T1566"]
-    assert _verified_ids(f"Format: {example} {real}") == ["T1566"]
+    assert _verified_ids(f"{real} Format was: {example}") == ["review T1566"]
+    assert _verified_ids(f"Format: {example} {real}") == ["review T1566"]
 
 
 # ── Stage 4c ─────────────────────────────────────────────────────────────────

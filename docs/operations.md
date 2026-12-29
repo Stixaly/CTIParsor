@@ -665,6 +665,14 @@ loopback, so it needs no `METRICS_TOKEN` and publishes no port; it loads
 `docs/monitoring/ctiparsor.rules.yml` and evaluates the alerts. Grafana is
 provisioned with the Prometheus datasource and the dashboard. Compose builds
 both services from [digest-pinned bases](../docker/patched/Dockerfile).
+
+Prometheus asks for no password, and Grafana must reach it, so it listens on
+every interface of the `app` container: any container on the same networks
+(`frontend`, `backend`, `llm`: `worker`, `capture-proxy`, `ollama`,
+`bootstrap`, `dev`) can read all its series, targets and configuration at
+`http://app:9090`, without the `METRICS_TOKEN` that `/metrics` asks of them.
+The series describe the queue, the jobs, the disk and the backups, not report
+content. The admin API is not enabled, and nothing is published on the host.
 The first build needs [network access](docker.md#refreshing-service-images)
 and time to compile Prometheus. **Experimental** (ADR-0122): the profile is
 off by default, outside the supported perimeter, and its ports, provisioning

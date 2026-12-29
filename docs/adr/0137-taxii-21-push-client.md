@@ -202,3 +202,9 @@ relies on the deduplication of item 4.
 
 An `Idempotency-Key` header was not chosen: TAXII 2.1 does not define one, so a server
 may ignore it without a word.
+
+## Amendment (2026-12-28): verification is not turned off alone
+
+`TAXII_TLS_VERIFY=false` is now refused as a configuration error unless `TAXII_CERT_SHA256`
+pins the certificate or `TAXII_ALLOW_INSECURE_TLS=1` is set. This replaces "disabling logs a
+warning" in the decision above.

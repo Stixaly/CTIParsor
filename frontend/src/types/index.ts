@@ -343,7 +343,7 @@ export interface BaselineIntake {
   /** Imported objects by STIX type, plus "out_of_scope" and "dangling_refs". */
   counts: Record<string, number>
   /** Reason codes: baseline_invalid, baseline_older_version, baseline_rule_refused,
-   *  baseline_id_collision, baseline_refs_closure. */
+   *  rule_too_large, baseline_id_collision, baseline_refs_closure. */
   excluded: BaselineExclusion[]
   warnings: string[]
   reports: BaselineReport[]
@@ -376,6 +376,7 @@ export const BASELINE_REASON_LABEL: Record<string, string> = {
   baseline_invalid: 'invalid STIX object',
   baseline_older_version: 'older version of an id given twice',
   baseline_rule_refused: 'detection rule that does not parse',
+  rule_too_large: 'detection rule too large to check',
   baseline_id_collision: 'id used by two objects of different types',
   baseline_refs_closure: 'references an excluded object',
 }

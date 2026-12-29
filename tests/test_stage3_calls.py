@@ -230,7 +230,7 @@ def test_anthropic_timeouts_on_every_attempt_are_one_recorded_failure(monkeypatc
 
 @pytest.mark.parametrize("error,logged", [
     (_auth_error(), "Invalid Anthropic API key"),
-    (ValueError("404 model not found"), "Anthropic (1.5s): 404 model not found"),
+    (ValueError("404 model not found"), "Anthropic (1.5s): ValueError: 404 model not found"),
 ])
 def test_a_permanent_anthropic_error_is_not_retried(monkeypatch, no_sleep, caplog, error, logged):
     messages = _anthropic(monkeypatch, error)

@@ -37,8 +37,8 @@ Configuration:
                                     the prompt shows (0: the full definition,
                                     index-bounded; positive values ceiled at 4000)
   TTP_HINT_CHARS=160              — same, for the retrieved/llm passage and example,
-                                    ceiled at 2000: a passage is report text outside
-                                    the spotlight markers, never quoted in full
+                                    ceiled at 2000: a passage is report text, never
+                                    quoted in full
   TTP_PARENT_FALLBACK=0            — a selected sub-technique whose parent was
                                     offered but not selected falls back to the
                                     parent (#935: the excerpt did not distinguish
@@ -83,9 +83,8 @@ _PARENT_FALLBACK = False
 _MIN_RETRIEVED = 5      # retrieved candidates always offered, prompt limit or not
 # Hard ceilings on the clip lengths (secrev-935): the flags are rerun-overridable
 # and accept values up to 256 characters, so an unceiled TTP_HINT_CHARS=9…9 would
-# copy each quoted passage whole into the prompt — and a passage is report text
-# sitting OUTSIDE the spotlight markers ({candidates} is a separate field of the
-# template), where the spotlighting rule does not apply.
+# copy each quoted passage whole into the prompt, once per candidate.  A passage is
+# report text: {candidates} is enclosed as data (llm_parse._mark_report).
 _MAX_DEFINITION_CHARS = 4000   # the index stores ~300 chars per definition anyway
 _MAX_HINT_CHARS = 2000         # passage/example quote: never the full text
 
@@ -102,7 +101,7 @@ def definition_chars() -> int:
 def hint_chars() -> int:
     """Same for the retrieved passage and the ATT&CK example: TTP_HINT_CHARS, 160 by
     default, ceiled at _MAX_HINT_CHARS — 0/negative mean the ceiling, never the full
-    text, because the passage is report text outside the spotlight markers."""
+    text, which the prompt already holds."""
     v = env_bounded_int("TTP_HINT_CHARS", default=_HINT_CHARS)
     return _MAX_HINT_CHARS if v <= 0 else min(v, _MAX_HINT_CHARS)
 
@@ -339,9 +338,9 @@ def format_candidates(cands: Sequence[TtpCandidate]) -> str:
                      f"{_clip(defs.get(c.attack_id.upper(), ''), d_chars)}")
         if "llm" in c.sources:
             lines.append("    proposed by the extraction pass"
-                         + (f' for: "{_clip(c.passage, h_chars)}"' if c.passage else ""))
+                         + (f' for: "{_clip(c.passage, h_chars).replace(chr(34), chr(39))}"' if c.passage else ""))
         elif c.passage:
-            lines.append(f'    retrieved for: "{_clip(c.passage, h_chars)}"')
+            lines.append(f'    retrieved for: "{_clip(c.passage, h_chars).replace(chr(34), chr(39))}"')
         if c.example and c.example_kind == "procedure":
             lines.append(f"    ATT&CK example (other report, not evidence): {_clip(c.example, h_chars)}")
     return "\n".join(lines)

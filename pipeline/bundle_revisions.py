@@ -492,6 +492,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "With COREF_RESOLUTION on, the relationship check reads what \"the group\" refers to, and a relationship whose "
      "quote can mean two entities goes to review; off by default, bundles unchanged (#951)",
      "extraction"),
+    ("b476a497", "2026-12-28",
+     "With COREF_RESOLUTION on, French references are resolved too, \"the group\" left out by the model between two "
+     "names is kept as ambiguous, and an empty \"it\" holds no relationship; off by default, bundles unchanged (#951)",
+     "extraction"),
     ("fd292c48", "2026-12-27",
      "An exact quote of a word that a PDF cuts at the end of a line is found: the relationship or the technique it "
      "supports is no longer held back or dropped for it (#1759)",
@@ -516,6 +520,15 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "The model marks a relationship as past only when the report says it was over before the activity described; a "
      "verb in the past tense is current (#954)",
      "extraction"),
+    ("9ff39ca8", "2026-12-28",
+     "The lists and names quoted in the prompts are enclosed like the report text; with TTP_MODE=verify a technique "
+     "without a clear verdict is held for review; only well-formed ATT&CK and CAPEC ids become references",
+     "extraction"),
+    ("6d9bb13a", "2026-12-28",
+     "The source file's name is escaped as Markdown in the Report's original_document reference, and at most "
+     "500 quoted detection rules of a report are checked and exported; a YARA rule over 65,536 characters "
+     "is left out, also from a baseline bundle",
+     "mapping"),
 )
 
 

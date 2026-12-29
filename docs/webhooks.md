@@ -73,6 +73,8 @@ Each request has four headers: `X-CTIParsor-Event-Id`, `X-CTIParsor-Timestamp` (
 4. **Do not count on the order.** `occurred_at` gives it.
 5. **Answer 2xx** within ten seconds, and do the work after.
 
+An event id holds no `.`: refuse a request whose id has one.
+
 `scripts/verify_webhook_signature.py` checks one request from a command line.
 
 ## When the receiver does not answer

@@ -189,7 +189,7 @@ def judge_select(passage: Passage, catalogue: Catalogue, llm_fn: Callable[[str, 
 
 
 def judge_verify(passage: Passage, catalogue: Catalogue, llm_fn: Callable[[str, str], str]) -> dict[str, str]:
-    """The decision of `verify_ttps` on each pair.  It keeps every claim when its call fails: that is an error."""
+    """The decision of `verify_ttps` on each pair.  It holds every claim when its call fails: that is an error."""
     from pipeline.llm_parse import parse_numbered_claims
     from pipeline.stage3_llm import LLMEnrichmentResult, TTPExtracted
     from pipeline.stage3f_ttp_verify import verify_ttps
@@ -208,7 +208,8 @@ def judge_verify(passage: Passage, catalogue: Catalogue, llm_fn: Callable[[str, 
     if not answers or not answers[0] or parse_numbered_claims(answers[0], len(order)) is None:
         return {tid: ERROR for tid in order}
     kept = {(t.mitre_id or "").upper() for t in result.ttps}          # type: ignore[attr-defined]
-    return {tid: KEPT if tid in kept else REFUSED for tid in order}
+    review = {r.attack_id.upper() for r in result.ttp_review}         # type: ignore[attr-defined]
+    return {tid: KEPT if tid in kept else REVIEW if tid in review else REFUSED for tid in order}
 
 
 def shuffled(passage: Passage) -> list[str]:

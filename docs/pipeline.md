@@ -439,6 +439,8 @@ produces no entry.
 
 | Stage | Bound | Unit | Default | Variable | Signaled on |
 |---|---|---|---|---|---|
+| 1 (ingestion) | the report's text is cut at the end of a line; every later stage reads that part | characters | 10 000 000 | `MAX_REPORT_CHARS` | stage `1` |
+| 1f (figure rendering) | a page above 40 million pixels at 72 DPI, or a figure image above 10 MiB, is not read | figures | fixed | — | stage `1f` |
 | 2 (spaCy NER, per `extract_entities()` call, i.e. per chunk: it cuts only if set below the chunk size) | chunk text cut to its first N characters | characters | 100 000 | `SPACY_MAX_TEXT_CHARS` | stage `2` |
 | 3doc (document-level relations prompt; the document-mode 3d verify shares it) | prompt ceiling, the report is cut inside it | characters | 300 000 | `LLM_DOC_MAX_PROMPT_LENGTH` | stage `3doc` |
 | 3t (entity type verification, document-level pass #949) shares the same ceiling; the candidate list after the text is never cut | prompt ceiling, the report is cut inside it | characters | 300 000 | `LLM_DOC_MAX_PROMPT_LENGTH` | stage `3doc` (the cut is reported there when 3doc runs) |

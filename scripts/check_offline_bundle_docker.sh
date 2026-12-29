@@ -26,6 +26,10 @@ set -u
 #                    --job, which requires 2c 2d 2e instead (unless SMOKE_REQUIRED_STAGES
 #                    is already set)
 #
+# The bundle's origin is checked first, as by setup.sh --offline: set
+# OFFLINE_BUNDLE_DIGEST (printed by the packaging script),
+# OFFLINE_ALLOWED_SIGNERS or OFFLINE_ALLOW_UNVERIFIED=1.
+#
 # Run this on the machine you actually intend to test isolation on — copy the
 # bundle there and cut network access (firewall rule, or a NIC-less VM)
 # before running it, exactly as before.
@@ -119,7 +123,7 @@ To check this bundle without an LLM anyway, run again with --allow-no-llm."
 
 echo "=== [1/6] Validating bundle: $DIR ==="
 offline_validate_bundle "$DIR"
-# bundle.env is sourced now, so BUNDLE_OLLAMA_MODEL is known. `false`: this run did not
+# bundle.env is read now, so BUNDLE_OLLAMA_MODEL is known. `false`: this run did not
 # create .env, so the LLM lines are only printed; an existing .env keeps its own settings.
 offline_write_env_hints false
 check_llm_config

@@ -88,7 +88,7 @@ finding:
   the prompt as well as the configuration: the ADR-0072 runs are compared on
   `d580e8c`, and the configuration they select needs one dev run with this
   prompt before the single test run.
-- Names inside claims (3d, 3f, 4c) and entity lists stay outside the markers.
+- (Changed by the amendment of 2026-12-28.) Names inside claims (3d, 3f, 4c) and entity lists stay outside the markers.
   They are short strings already checked against the text (Stage 3b); the
   invisible-character and markup rules still apply to them.
 - A chunk whose prompt exceeds `LLM_MAX_PROMPT_LENGTH` now loses the end of
@@ -96,3 +96,23 @@ finding:
   finished prompt).
 - Tests: `tests/test_stage3.py` (`TestSanitizeKeepsIntelligence`,
   `TestSpotlighting`, `TestPromptVocabulary`), `tests/test_stage3_calls.py`.
+
+## Amendment (2026-12-28): the other fields are data too
+
+1. **The nonce is one the prompt does not contain.** It is still a hash of the
+   text, so the same report gives the same prompt. When the report or another
+   field holds that value, the hash is taken again until neither does.
+2. **Every field made from the report is enclosed.** A template field alone on
+   its line (context, detected entities, claims, questions, pairs, candidates,
+   coreference notes) goes between `<<<DATA n>>>` and `<<<END DATA n>>>`, and
+   `DATA_RULE` names those markers in the system prompt. A name inside a
+   sentence (4c) is written on one line, without quotation marks, in 300
+   characters at most.
+3. **The context of a figure** goes through the sanitiser and between the same
+   markers; `PROMPT_VERSION` is 3, so cached reads are not reused.
+4. **Stage 3f in `verify` mode holds what nobody decided.** A technique whose
+   check failed, could not be read, or gave no single verdict goes to review, as
+   a relationship does in Stage 3d (ADR-0082). It used to ship.
+
+These changes alter the prompts and the prompt fingerprint. Scores measured
+before them describe the earlier prompts.

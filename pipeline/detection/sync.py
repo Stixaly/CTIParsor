@@ -32,6 +32,7 @@ from urllib.parse import urlsplit, urlunsplit
 from api.logging_config import get_logger
 from pipeline import web_capture
 from pipeline.env_flags import env_int
+from pipeline.redact import redact, safe_url
 from pipeline.regex_safety import compile_pattern
 from pipeline.security import is_contained
 from pipeline.web_capture import CaptureError, validate_url
@@ -58,7 +59,7 @@ def _failed(what: str, exc: BaseException) -> tuple[bool, str]:
     """A failed sync as the API returns it to the browser: what failed, not the
     exception's text — server paths, resolver and OS internals go to the log
     (CodeQL py/stack-trace-exposure)."""
-    text = str(exc).replace("\r", "\\r").replace("\n", "\\n")   # one log line: the URL is the caller's
+    text = redact(str(exc)).replace("\r", "\\r").replace("\n", "\\n")   # one log line: the URL is the caller's
     logger.warning(f"[corpora] {what}: {text}")
     return False, f"{what} (details in the server log)"
 
@@ -260,7 +261,7 @@ def git_remote_refusal(remote: str) -> str | None:
     to goes to the log, and the remote is not echoed back, since it may carry a
     token."""
     if not remote.lower().startswith("https://"):
-        return f"git remote refused: only https:// remotes are fetched ({remote[:80]!r})"
+        return "git remote refused: only https:// remotes are fetched"
     try:
         validate_url(remote)
     except CaptureError as e:
@@ -337,7 +338,7 @@ def clone_mismatch(corpus: dict) -> str | None:
         return reason
     if origin.returncode != 0:
         return (f"{path} is a git clone with no origin remote "
-                f"— remove the folder to clone {_without_credentials(remote)}")
+                f"— remove the folder to clone {safe_url(remote)}")
     current = origin.stdout.strip()
     try:
         same = _remote_key(current) == _remote_key(remote)
@@ -345,8 +346,8 @@ def clone_mismatch(corpus: dict) -> str | None:
         return (f"{path} has an origin remote that cannot be parsed "
                 "— remove the folder to clone the configured remote")
     if not same:
-        return (f"{path} is a clone of {_without_credentials(current)} but the corpus is "
-                f"configured for {_without_credentials(remote)} "
+        return (f"{path} is a clone of {safe_url(current)} but the corpus is "
+                f"configured for {safe_url(remote)} "
                 "— remove the folder to clone the new remote")
     return None
 
@@ -502,6 +503,12 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
         expected = _parse_md5(_fetch_text(f"{url}.md5", timeout=timeout))
         if expected is not None and expected != md5:
             return False, f"checksum mismatch: sidecar {expected}, downloaded {md5}"
+        # `sha256` of the registry entry: the one check that does not come from the same server.
+        pinned = str(corpus.get("sha256") or "").strip().lower()
+        if not pinned:
+            logger.warning(f"[corpora] {corpus.get('name')}: no sha256 in the registry, the tarball is not verified")
+        elif pinned != sha256:
+            return False, f"checksum mismatch: the registry has sha256 {pinned[:80]}, downloaded {sha256}"
 
         staging.mkdir(parents=True)
         try:
@@ -570,7 +577,9 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
         detail = f"fetched {size:,} bytes, {len(members)} files"
         if skipped > 0:
             detail += f", {skipped} unsafe members skipped"
-        if expected is not None:
+        if pinned:
+            detail += ", verified against the registry sha256"
+        elif expected is not None:
             detail += ", verified against sidecar md5"
         else:
             detail += ", no checksum published"
@@ -615,5 +624,5 @@ def sync_corpus(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
     except subprocess.TimeoutExpired as e:
         return _failed(f"git did not finish within {timeout} s", e)
     if proc.returncode != 0:
-        return False, (proc.stderr or proc.stdout or "git failed").strip()[:1000]
-    return True, (proc.stdout or proc.stderr or "ok").strip()[:1000]
+        return False, redact((proc.stderr or proc.stdout or "git failed").strip())[:1000]
+    return True, redact((proc.stdout or proc.stderr or "ok").strip())[:1000]

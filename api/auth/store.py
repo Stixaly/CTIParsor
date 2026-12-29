@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
@@ -17,7 +17,7 @@ from uuid import uuid4
 import psycopg
 
 from api.auth import passwords
-from api.auth.config import DEFAULT_TOKEN_DAYS, ROLE_RANK, ROLES, session_ttl_hours
+from api.auth.config import DEFAULT_TOKEN_DAYS, ROLE_RANK, ROLES, oidc_role_max_age_hours, session_ttl_hours
 from api.db import get_conn, transaction
 from pipeline.regex_safety import compile_pattern
 
@@ -53,6 +53,8 @@ class User:
     auth_source: str
     role: str
     disabled: bool
+    #: The password hash `check_credentials` verified, for `create_session`; None elsewhere.
+    verified_hash: str | None = field(default=None, compare=False, repr=False)
 
     def has_role(self, minimum: str) -> bool:
         """True when the account's role is at least `minimum`, in the order reader, analyst, admin."""
@@ -188,9 +190,24 @@ def _refuse_if_last_admin(conn, user: User, new_role: str, new_disabled: bool) -
             raise LastAdminError("this is the last enabled admin; make another admin first")
 
 
+def _revoke_access(conn, user_id: str) -> None:
+    """End every session of the account and revoke its API tokens, in the caller's transaction."""
+    conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+    conn.execute("UPDATE api_tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL",
+                 (_ts(_now()), user_id))
+
+
+def revoke_access(user_id: str) -> None:
+    """End every session of the account and revoke its API tokens."""
+    conn = get_conn()
+    with transaction(conn):
+        _revoke_access(conn, user_id)
+
+
 def update_user(user_id: str, *, role: str | None = None, disabled: bool | None = None,
                 display_name: str | None = None) -> User:
     """Change an account's role, disabled flag and display name (what is None stays).
+    A change of role ends the account's sessions and revokes its tokens.
     Disabling ends the account's sessions; its tokens stay in the table but are refused
     while it is disabled, and work again when it is enabled.  Raises AuthError for an
     unknown user or role, and LastAdminError when the change would leave no enabled admin.
@@ -213,7 +230,9 @@ def update_user(user_id: str, *, role: str | None = None, disabled: bool | None 
         _refuse_if_last_admin(conn, user, new_role, new_disabled)
         conn.execute("UPDATE users SET role=?, disabled=?, display_name=? WHERE id=?",
                      (new_role, 1 if new_disabled else 0, name, user_id))
-        if new_disabled:
+        if new_role != user.role:
+            _revoke_access(conn, user_id)
+        elif new_disabled:
             conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
     return User(user.id, user.username, name, user.auth_source, new_role, new_disabled)
 
@@ -225,7 +244,8 @@ def admin_exists() -> bool:
 
 
 def set_password(username: str, password: str) -> None:
-    """Replace a local account's password and end its sessions.  Raises AuthError."""
+    """Replace a local account's password, end its sessions and revoke its API tokens.
+    Raises AuthError."""
     user = find_user(username)
     if user is None or user.auth_source != "local":
         raise AuthError("no local account with that username")
@@ -234,8 +254,9 @@ def set_password(username: str, password: str) -> None:
     except ValueError as exc:
         raise AuthError(str(exc)) from None
     conn = get_conn()
-    conn.execute("UPDATE users SET password_hash=? WHERE id=?", (hashed, user.id))
-    conn.execute("DELETE FROM sessions WHERE user_id=?", (user.id,))
+    with transaction(conn):
+        conn.execute("UPDATE users SET password_hash=? WHERE id=?", (hashed, user.id))
+        _revoke_access(conn, user.id)
     clear_failures(user.username)
 
 
@@ -270,10 +291,19 @@ def check_credentials(username: str, password: str) -> User | None:
     ok = passwords.verify(password, row["password_hash"] if row else None)
     if not (ok and row and not row["disabled"]):
         return None
-    if passwords.needs_rehash(row["password_hash"]):
-        get_conn().execute("UPDATE users SET password_hash=? WHERE id=?",
-                           (passwords.rehash(password), row["id"]))
-    return _user(row)
+    verified = row["password_hash"]
+    if passwords.needs_rehash(verified):
+        # Only over the hash just verified: a password set meanwhile is never overwritten.
+        new = passwords.rehash(password)
+        if get_conn().execute("UPDATE users SET password_hash=? WHERE id=? AND password_hash=?",
+                              (new, row["id"], verified)).rowcount:
+            verified = new
+        else:                               # changed meanwhile: another sign-in's rehash, or a new password
+            current = get_conn().execute("SELECT password_hash FROM users WHERE id=?", (row["id"],)).fetchone()
+            verified = current["password_hash"] if current else None
+            if not passwords.verify(password, verified):
+                return None
+    return replace(_user(row), verified_hash=verified)
 
 
 def mark_login(user_id: str) -> None:
@@ -385,9 +415,11 @@ class Session:
     refreshed: bool = False       # find_session slid the expiry: the browser's cookie needs the new Max-Age
 
 
-def create_session(user_id: str) -> tuple[str, Session]:
+def create_session(user_id: str, *, verified_hash: str | None = None) -> tuple[str, Session]:
     """A new session for `user_id`: (the session id for the cookie, the session).
-    The id is returned once; the database keeps its hash."""
+    The id is returned once; the database keeps its hash.  `verified_hash` is the password
+    hash a local sign-in was checked against (`check_credentials`): AuthError when the
+    account no longer has it."""
     user = get_user(user_id)
     if user is None:
         raise AuthError("no such user")
@@ -397,23 +429,40 @@ def create_session(user_id: str) -> tuple[str, Session]:
     expires = now + timedelta(hours=session_ttl_hours())
     conn = get_conn()
     conn.execute("DELETE FROM sessions WHERE expires_at < ?", (_ts(now),))
-    conn.execute("INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, expires_at, last_seen_at) "
-                 "VALUES (?,?,?,?,?,?)", (hash_secret(session_id), user_id, csrf, _ts(now), _ts(expires), _ts(now)))
+    with transaction(conn):
+        if verified_hash is not None:
+            # The row lock orders this against set_password: it then deletes this session, or is seen here.
+            row = conn.execute("SELECT password_hash FROM users WHERE id=? FOR UPDATE", (user_id,)).fetchone()
+            if row is None or row["password_hash"] != verified_hash:
+                raise AuthError("the password changed during the sign-in")
+        conn.execute("INSERT INTO sessions (id_hash, user_id, csrf_token, created_at, expires_at, last_seen_at) "
+                     "VALUES (?,?,?,?,?,?)",
+                     (hash_secret(session_id), user_id, csrf, _ts(now), _ts(expires), _ts(now)))
     return session_id, Session(user, csrf, expires)
 
 
+def _oidc_stale(row, now: datetime) -> bool:
+    """True for an OIDC account whose last sign-in at the identity provider is older than
+    OIDC_ROLE_MAX_AGE_HOURS: its role is read only there, so it must sign in again."""
+    if row["auth_source"] != "oidc":
+        return False
+    last = row["last_login_at"]
+    return last is None or now - _parse(last) >= timedelta(hours=oidc_role_max_age_hours())
+
+
 def find_session(session_id: str) -> Session | None:
-    """The live session for a cookie value, or None (unknown, expired, user disabled).
+    """The live session for a cookie value, or None (unknown, expired, user disabled,
+    or an OIDC account that must sign in again).
     A hit slides the expiry by the session lifetime."""
     row = get_conn().execute(
         "SELECT s.id_hash, s.csrf_token, s.expires_at, s.last_seen_at, u.id, u.username, u.display_name, "
-        "u.auth_source, u.role, u.disabled FROM sessions s JOIN users u ON u.id = s.user_id "
+        "u.auth_source, u.role, u.disabled, u.last_login_at FROM sessions s JOIN users u ON u.id = s.user_id "
         "WHERE s.id_hash=?", (hash_secret(session_id),)).fetchone()
     if row is None:
         return None
     now = _now()
     expires = _parse(row["expires_at"])
-    if expires <= now or row["disabled"]:
+    if expires <= now or row["disabled"] or _oidc_stale(row, now):
         return None
     refreshed = now - _parse(row["last_seen_at"]) >= _TOUCH_EVERY
     if refreshed:
@@ -457,17 +506,18 @@ def create_token(user_id: str, name: str, *, days: int = DEFAULT_TOKEN_DAYS) -> 
 
 
 def find_token_user(token: str) -> User | None:
-    """The user a bearer token belongs to, or None (unknown, revoked, expired, user disabled)."""
+    """The user a bearer token belongs to, or None (unknown, revoked, expired, user disabled,
+    or an OIDC account that must sign in again)."""
     if not token.startswith(TOKEN_PREFIX):
         return None
     row = get_conn().execute(
         "SELECT t.id AS token_id, t.expires_at, t.revoked_at, t.last_used_at, u.id, u.username, u.display_name, "
-        "u.auth_source, u.role, u.disabled FROM api_tokens t JOIN users u ON u.id = t.user_id "
+        "u.auth_source, u.role, u.disabled, u.last_login_at FROM api_tokens t JOIN users u ON u.id = t.user_id "
         "WHERE t.token_hash=?", (hash_secret(token),)).fetchone()
     if row is None or row["revoked_at"] is not None or row["disabled"]:
         return None
     now = _now()
-    if _parse(row["expires_at"]) <= now:
+    if _parse(row["expires_at"]) <= now or _oidc_stale(row, now):
         return None
     if row["last_used_at"] is None or now - _parse(row["last_used_at"]) >= _TOUCH_EVERY:
         get_conn().execute("UPDATE api_tokens SET last_used_at=? WHERE id=?", (_ts(now), row["token_id"]))
@@ -556,6 +606,7 @@ def find_oidc_user(subject: str) -> User | None:
 
 def set_role(user_id: str, role: str) -> None:
     """Set the role of an account, the role the OIDC sign-in syncs from the groups claim (api/auth/oidc.py).
+    A change of role ends the account's sessions and revokes its tokens.
     Raise AuthError when the role is not one of ROLES, and LastAdminError when the change takes the
     admin role from the last enabled admin: the role is then left as it is.
 
@@ -571,8 +622,7 @@ def set_role(user_id: str, role: str) -> None:
         user = _user(row)
         _refuse_if_last_admin(conn, user, role, user.disabled)
         conn.execute("UPDATE users SET role=? WHERE id=?", (role, user_id))
+        if role != user.role:
+            _revoke_access(conn, user_id)
 
 
-def end_sessions(user_id: str) -> None:
-    """End every session of the account."""
-    get_conn().execute("DELETE FROM sessions WHERE user_id=?", (user_id,))

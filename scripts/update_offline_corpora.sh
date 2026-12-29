@@ -23,6 +23,10 @@ set -euo pipefail
 # It never needs the network: the rebuild reads the clones on disk, and the swap
 # runs in an alpine container started with --network none.
 #
+# The bundle's origin is checked before anything else: set
+# OFFLINE_ALLOWED_SIGNERS, OFFLINE_BUNDLE_DIGEST or OFFLINE_ALLOW_UNVERIFIED=1
+# (scripts/offline_lib_docker.sh, docs/deployment.md).
+#
 # DIR is relative to the repo root, like setup.sh --offline=DIR. A full bundle
 # (package_offline_docker.sh) is refused: it goes to setup.sh --offline instead.
 # =============================================================================
@@ -51,11 +55,6 @@ esac
 DIR_ARG="${1:-offline-corpora}"
 
 echo "=== [1/4] Verifying the bundle ==="
-# offline_validate_bundle reads BUNDLE_ARCH under `set -u` once bundle.env is
-# sourced. A corpora bundle has no arch line (the clones are architecture-
-# independent), so define it empty first. The arch check runs only when a bundle
-# actually carries one.
-BUNDLE_ARCH=""
 offline_validate_bundle "$DIR_ARG"
 [ "${BUNDLE_KIND:-}" = corpora ] \
     || offline_die "$DIR_ARG is not a corpora bundle (BUNDLE_KIND=${BUNDLE_KIND:-unset}). A full bundle goes to: bash setup.sh --offline=$DIR_ARG"

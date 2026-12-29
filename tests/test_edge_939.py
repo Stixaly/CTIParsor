@@ -207,6 +207,7 @@ def test_a_rotated_api_key_value_never_reaches_the_response(temp_db_client, monk
 def test_llm_local_hosts_makes_an_arbitrary_name_probeable(temp_db_client, monkeypatch):
     _provider(monkeypatch, "vllm", VLLM_BASE_URL="http://gpu-box:8000", VLLM_MODEL="m",
               LLM_LOCAL_HOSTS="gpu-box, other-box")
+    monkeypatch.setattr("pipeline.egress._resolves_locally", lambda name: True)     # no DNS has a gpu-box
     calls = []
     monkeypatch.setattr("pipeline.llm_diagnostic._served_models",
                         lambda b, a, t: calls.append(b) or ["m"])

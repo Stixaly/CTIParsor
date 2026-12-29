@@ -39,6 +39,8 @@ package-offline:
 	bash scripts/package_offline_docker.sh
 
 ## Install from an extracted air-gap bundle, no network needed (ADR-0054)
+## The bundle's origin must be proven: make setup-offline OFFLINE_BUNDLE_DIGEST=<sha256>
+## (or OFFLINE_ALLOWED_SIGNERS=<file>, or OFFLINE_ALLOW_UNVERIFIED=1).
 setup-offline:
 	bash setup.sh --offline=offline
 

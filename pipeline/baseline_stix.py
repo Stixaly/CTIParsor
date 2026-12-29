@@ -887,6 +887,7 @@ def _most_restrictive(objects: Iterable[object], markings: Mapping[str, object],
 INVALID = "baseline_invalid"
 OLDER_VERSION = "baseline_older_version"
 RULE_REFUSED = "baseline_rule_refused"
+RULE_TOO_LARGE = yara_check.TOO_LARGE     # a YARA rule over the size the compiler is given
 ID_COLLISION = "baseline_id_collision"
 REFS_CLOSURE = "baseline_refs_closure"
 
@@ -1139,6 +1140,8 @@ def _rule_verdict(pattern_type: str, pattern: str) -> tuple[str, str | None]:
     if pattern_type != "yara":
         return pattern_check.check_pattern(pattern_type, pattern)
     status, error = yara_check.compile_status(pattern)       # as it is: a baseline object is not repaired
+    if status == yara_check.TOO_LARGE:
+        return status, error
     verdict = {yara_check.COMPILES: pattern_check.ACCEPTED, yara_check.DOES_NOT_COMPILE: pattern_check.REFUSED}
     return verdict.get(status, pattern_check.UNVERIFIED), error
 
@@ -1186,9 +1189,10 @@ def _check(in_scope: list[dict], warnings: list[str],
         pattern_type = _str(stix_obj, "pattern_type")
         if field(stix_obj, "type") == "indicator" and pattern_type in _RULE_TYPES:
             status, error = _rule_verdict(pattern_type, _str(stix_obj, "pattern"))
-            if status == pattern_check.REFUSED:
+            if status in (pattern_check.REFUSED, yara_check.TOO_LARGE):
                 del parsed[oid]
-                dropped.append((raw[oid], RULE_REFUSED, error or ""))
+                reason = RULE_TOO_LARGE if status == yara_check.TOO_LARGE else RULE_REFUSED
+                dropped.append((raw[oid], reason, error or ""))
             elif status == pattern_check.UNVERIFIED:
                 unchecked[pattern_type] += 1
     for pattern_type, n in sorted(unchecked.items()):

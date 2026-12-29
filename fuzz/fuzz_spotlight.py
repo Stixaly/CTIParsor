@@ -9,7 +9,6 @@ prompt injection.
 
     python fuzz/fuzz_spotlight.py -max_total_time=60 -timeout=10 <corpus dir>
 """
-import hashlib
 import sys
 
 import _harness  # noqa: F401  (path, quiet logs, no heavy models)
@@ -18,17 +17,19 @@ import atheris
 with atheris.instrument_imports():
     from pipeline.llm_parse import fit_report
 
-TEMPLATE = "Extract the indicators from this report.\n{text}\nAnswer with JSON only."
+TEMPLATE = "Extract the indicators from this report.\n{text}\nNames:\n{names}\nAnswer with JSON only."
 QUESTION = "Answer with JSON only."
 
 
 def TestOneInput(data: bytes) -> None:
     fdp = atheris.FuzzedDataProvider(data)
     max_chars = fdp.PickValueInList([None, 80, 400, 4000])
+    names = fdp.ConsumeUnicodeNoSurrogates(fdp.ConsumeIntInRange(0, 60))
     text = fdp.ConsumeUnicodeNoSurrogates(len(data))
-    prompt, rule = fit_report(TEMPLATE, text, max_chars)
+    prompt, rule = fit_report(TEMPLATE, text, max_chars, names=names)
 
-    nonce = hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+    nonce = rule.split("<<<REPORT ", 1)[1].split(">>>", 1)[0]
+    assert nonce not in text and nonce not in names, "the report holds the nonce of its own block"
     opening, closing = f"<<<REPORT {nonce}>>>", f"<<<END REPORT {nonce}>>>"
     assert prompt.count(opening) == 1 and prompt.count(closing) == 1, "a marker is repeated"
     start, end = prompt.index(opening), prompt.index(closing)
@@ -37,6 +38,7 @@ def TestOneInput(data: bytes) -> None:
     assert text.startswith(enclosed), "the report was altered, not only cut"
     assert prompt.endswith(QUESTION), "the instruction after the report was lost"
     assert opening in rule and closing in rule
+    assert f"<<<DATA {nonce}>>>\n{names}\n<<<END DATA {nonce}>>>" in prompt, "a list is outside its block"
 
 
 if __name__ == "__main__":

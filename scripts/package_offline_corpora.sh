@@ -15,6 +15,8 @@ set -euo pipefail
 #   bash scripts/package_offline_corpora.sh [--output DIR] [--no-sync]
 #
 # Produces dist/cti-parsor-offline-corpora-<rev>-<YYYYMMDD>.tar (+ .sha256).
+# OFFLINE_SIGNING_KEY=<SSH private key> signs the bundle's SHA256SUMS; its
+# sha256 is printed either way, to pass to the target by another channel.
 #
 # Notes:
 #  - The sync and the target's rebuild run inside the app IMAGE, not this
@@ -48,6 +50,8 @@ Usage: bash scripts/package_offline_corpora.sh [options]
                        first with sync_corpora.py, which needs network access.
   --output DIR         Where to write the packed tarball (default: dist)
   -h, --help           Show this help
+
+  OFFLINE_SIGNING_KEY  SSH private key that signs the bundle (environment)
 EOF
 }
 
@@ -65,6 +69,7 @@ command -v docker >/dev/null 2>&1 || offline_die "docker not found on PATH"
 docker compose version >/dev/null 2>&1 || offline_die "docker compose plugin not found"
 [ -f .env ] || offline_die ".env missing — run 'bash setup.sh' first"
 [ -f .secrets/db_password ] || offline_die ".secrets/db_password missing — run 'bash setup.sh' first"
+offline_check_signing_key
 
 GIT_REV=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILT_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -116,8 +121,8 @@ CORPORA=$(tar -tzf "$STAGE_DIR/corpora.tar.gz" | awk -F/ '$1 == "corpora" && $2 
 } > "$STAGE_DIR/bundle.env"
 echo "  ✔  bundle.env (corpora: $CORPORA)"
 
-( cd "$STAGE_DIR" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS )
-echo "  ✔  SHA256SUMS ($(wc -l < "$STAGE_DIR/SHA256SUMS" | tr -d ' ') files)"
+offline_seal_bundle "$STAGE_DIR"
+DIGEST=$(offline_bundle_digest "$STAGE_DIR")
 
 echo "=== [4/4] Packing ==="
 tar -cf "$TARBALL" -C "$OUTPUT_DIR" "$STAGE_NAME"
@@ -132,4 +137,11 @@ echo "  Verify in transit with:  (cd $OUTPUT_DIR && sha256sum -c $TARBALL_NAME.s
 echo ""
 echo "  Copy it to the target. In that host's checkout, at git $GIT_REV (with the app image"
 echo "  built from the same revision), unpack it and run the update:"
-echo "      tar xf $TARBALL_NAME && bash scripts/update_offline_corpora.sh offline-corpora"
+echo "      mkdir ../bundle-corpora && tar xf $TARBALL_NAME -C ../bundle-corpora"
+echo "      OFFLINE_BUNDLE_DIGEST=<digest> bash scripts/update_offline_corpora.sh ../bundle-corpora/offline-corpora"
+echo ""
+echo "  <digest> is the sha256 of SHA256SUMS. Send it by another channel than the bundle:"
+echo "      $DIGEST"
+if [ -n "${OFFLINE_SIGNING_KEY:-}" ]; then
+    echo "  The bundle is signed: OFFLINE_ALLOWED_SIGNERS=<allowed_signers file> works instead."
+fi

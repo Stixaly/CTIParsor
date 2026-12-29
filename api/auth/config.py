@@ -12,11 +12,13 @@ ROLES = ("reader", "analyst", "admin")        # each contains the ones before it
 ROLE_RANK = {role: rank for rank, role in enumerate(ROLES)}
 DEFAULT_SESSION_TTL_HOURS = 12
 DEFAULT_TOKEN_DAYS = 90
+DEFAULT_OIDC_ROLE_MAX_AGE_HOURS = 24
 
 
 class AuthConfigError(RuntimeError):
     """An authentication setting is refused (AUTH_MODE, the OIDC_* variables, the client secret file,
-    SESSION_TTL_HOURS, OIDC_ROLE_MAP).  At start-up api/main.py logs it and re-raises, so the process
+    SESSION_TTL_HOURS, OIDC_ROLE_MAP, OIDC_ROLE_MAX_AGE_HOURS).
+    At start-up api/main.py logs it and re-raises, so the process
     does not start.  In the OIDC routes (api/routes/auth.py) it answers 302 to /login?error=config."""
 
 
@@ -151,6 +153,23 @@ def session_ttl_hours() -> float:
         hours = float("nan")
     if not (1 / 3600 <= hours <= 87600):
         raise AuthConfigError("SESSION_TTL_HOURS must be a number from 1 second to 87600 hours, "
+                              f"got: {raw!r}")
+    return hours
+
+
+def oidc_role_max_age_hours() -> float:
+    """How long after its last sign-in an OIDC account is still accepted, in hours, from
+    OIDC_ROLE_MAX_AGE_HOURS (DEFAULT_OIDC_ROLE_MAX_AGE_HOURS when unset).  Raise AuthConfigError when
+    the value is not a number from one second to 8760 hours (a year)."""
+    raw = (os.getenv("OIDC_ROLE_MAX_AGE_HOURS") or "").strip()
+    if not raw:
+        return float(DEFAULT_OIDC_ROLE_MAX_AGE_HOURS)
+    try:
+        hours = float(raw)
+    except ValueError:
+        hours = float("nan")
+    if not (1 / 3600 <= hours <= 8760):
+        raise AuthConfigError("OIDC_ROLE_MAX_AGE_HOURS must be a number from 1 second to 8760 hours, "
                               f"got: {raw!r}")
     return hours
 
@@ -292,3 +311,4 @@ def check_startup(host: str | None = None) -> None:
             raise AuthConfigError("OIDC_SCOPES must include openid")
         read_client_secret(settings)
     session_ttl_hours()
+    oidc_role_max_age_hours()

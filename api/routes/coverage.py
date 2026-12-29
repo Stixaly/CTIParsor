@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from api.db import get_conn, get_rule_conn
+from api.rate_limit import limiter
 from api.response_models.coverage import (
     ArtifactCoverage,
     Coverage,
@@ -449,7 +450,9 @@ def _zip_export(
 
 
 @router.get("/jobs/{job_id}/detections/export", responses=_ZIP_RESPONSE)
+@limiter.limit("60/minute")
 def export_detections(
+    request: Request,
     job_id: str,
     format: list[str] | None = Query(None),
     corpus: list[str] | None = Query(None),
@@ -516,7 +519,8 @@ def _promoted_rules(conn, rule_ids: set[str]) -> list[dict]:
 
 
 @router.post("/jobs/{job_id}/detections/export", responses=_ZIP_RESPONSE)
-def export_detections_selection(job_id: str, selection: ExportSelection):
+@limiter.limit("60/minute")
+def export_detections_selection(request: Request, job_id: str, selection: ExportSelection):
     """Download exactly the requested rules as a ZIP (ADR-0022).
 
     The axis-filtered GET cannot express an arbitrary rule set; the granular
@@ -596,7 +600,8 @@ class RuleLookup(BaseModel):
 
 
 @router.post("/rules/lookup", response_model=RuleLookupResult, response_model_exclude_unset=True)
-def post_rule_lookup(lookup: RuleLookup):
+@limiter.limit("240/minute")      # the coverage page asks for its promoted rules in batches
+def post_rule_lookup(request: Request, lookup: RuleLookup):
     """Metadata for arbitrary canonical rule ids — and their bodies on demand.
 
     Deliberately NOT scoped to a job. It serves the Proposed-detections panel,

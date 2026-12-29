@@ -118,7 +118,7 @@ def test_rule_lookup_returns_the_bodies_asked_for(seeded, temp_db_client):
     body = {"rule_ids": ["sig:e1", "net:s1", "nope:missing"], "include_body": True}
     resp = temp_db_client.post("/api/rules/lookup", json=body)
     assert resp.status_code == 200
-    direct = coverage.post_rule_lookup(coverage.RuleLookup(**body))
+    direct = coverage.post_rule_lookup.__wrapped__(None, coverage.RuleLookup(**body))     # past the rate limit
     assert resp.json() == _json(direct)
     assert resp.json()["requested"] == 3
     assert {r["id"] for r in resp.json()["rules"]} == {"sig:e1", "net:s1"}

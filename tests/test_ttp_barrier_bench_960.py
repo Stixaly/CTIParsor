@@ -82,6 +82,9 @@ def test_verify_keeps_only_what_a_quote_supports():
 
     decisions = bench.judge_verify(passage, CATALOGUE, llm)
     assert decisions == {"T1059.001": "kept", "T1204": "refused", "T1048": "refused"}
+    silent = json.dumps([{"n": order.index("T1048") + 1, "verified": False, "quote": None}])
+    assert bench.judge_verify(passage, CATALOGUE, lambda s, u: silent) == {
+        "T1059.001": "review", "T1204": "review", "T1048": "refused"}
 
 
 @pytest.mark.parametrize("judge", [bench.judge_select, bench.judge_verify])

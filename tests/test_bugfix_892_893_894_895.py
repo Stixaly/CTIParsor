@@ -12,7 +12,6 @@ paths are temporary.
 """
 from __future__ import annotations
 
-import io
 import shutil
 import subprocess
 import sys
@@ -55,6 +54,21 @@ def test_a_batch_below_one_is_a_usage_error_before_the_store_is_touched(monkeypa
 GOOD_BUNDLE = b'{"objects": [{"type": "attack-pattern"}]}'
 
 
+def _publish(monkeypatch, out, body: bytes) -> None:
+    """The default track's release downloads `body` as its enterprise bundle, already verified."""
+    manifest = out.parent.parent / "attack_manifest.json"
+    manifest.write_text('{"release": "19.2"}', encoding="utf-8")
+
+    def download_release(version, folder):
+        folder.mkdir(parents=True)
+        (folder / "enterprise-attack.json").write_bytes(body)
+
+    monkeypatch.setattr(da, "_OUT", out)
+    monkeypatch.setattr(da, "_DEFAULT_MANIFEST", manifest)
+    monkeypatch.setattr(da, "download_release", download_release)
+    monkeypatch.setattr(sys, "argv", ["download_attack.py", "--force"])
+
+
 @pytest.mark.parametrize("bundle_already_there", [True, False])
 def test_a_download_that_does_not_parse_never_replaces_the_bundle(
         monkeypatch, tmp_path, capsys, bundle_already_there):
@@ -62,11 +76,7 @@ def test_a_download_that_does_not_parse_never_replaces_the_bundle(
     out.parent.mkdir()
     if bundle_already_there:
         out.write_bytes(GOOD_BUNDLE)
-    monkeypatch.setattr(da, "_OUT", out)
-    monkeypatch.setattr(da, "_DEFAULT_MANIFEST", tmp_path / "none.json")
-    monkeypatch.setattr(da.urllib.request, "urlopen",
-                        lambda req, timeout=None: io.BytesIO(b"<html>not a bundle</html>"))
-    monkeypatch.setattr(sys, "argv", ["download_attack.py", "--force"])
+    _publish(monkeypatch, out, b"<html>not a bundle</html>")
 
     with pytest.raises(SystemExit) as exc:
         da.main()
@@ -82,15 +92,13 @@ def test_a_download_that_does_not_parse_never_replaces_the_bundle(
 
 def test_a_download_that_parses_is_renamed_into_place(monkeypatch, tmp_path):
     out = tmp_path / "data" / "enterprise-attack.json"
-    monkeypatch.setattr(da, "_OUT", out)
-    monkeypatch.setattr(da, "_DEFAULT_MANIFEST", tmp_path / "none.json")
-    monkeypatch.setattr(da.urllib.request, "urlopen", lambda req, timeout=None: io.BytesIO(GOOD_BUNDLE))
-    monkeypatch.setattr(sys, "argv", ["download_attack.py", "--force"])
+    out.parent.mkdir()
+    _publish(monkeypatch, out, GOOD_BUNDLE)
 
     da.main()
 
     assert out.read_bytes() == GOOD_BUNDLE
-    assert sorted(p.name for p in out.parent.iterdir()) == ["enterprise-attack.json"]
+    assert sorted(p.name for p in out.parent.iterdir()) == ["attack-stix", "enterprise-attack.json"]
 
 
 # ── #894 ─────────────────────────────────────────────────────────────────────

@@ -22,6 +22,15 @@ tableau produit, un rapport (job) par ligne, vient du journal des décisions
   in-house quand le nom du fichier du rapport correspond à un document du
   gold (`--gold`, défaut data/eval/inhouse).
 
+    python -m evaluation review-effort --bundle FILE --doc <doc_id>
+        [--gold data/eval/inhouse] [--json PATH]
+
+Note un bundle exporté contre l'annotation d'un rapport, sans base : IoC, entités,
+techniques et relations, comme `inhouse-score --from bundle`.  Le fichier vient de
+l'application : validé par les schémas, en mode `all` (les fiches en attente comprises),
+sinon la commande s'arrête.  Exporté avant la première
+décision puis après la dernière, il donne la qualité avant et après la revue.
+
 Horodatage (constat de la tranche 1.2) : chaque décision écrite par
 `decisions.record()` est journalisée avec `review_decisions.created_at` (UTC
 ISO, `api.db.now_iso()`) et estampée sur la ligne (`decided_at`), donc la
@@ -43,6 +52,7 @@ Chaque rapport porte aussi (`--json` en donne le détail) :
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import sys
@@ -53,7 +63,7 @@ _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from evaluation import inhouse, metrics  # noqa: E402
+from evaluation import attack, inhouse, metrics  # noqa: E402
 from pipeline import decisions  # noqa: E402
 
 #: écart entre deux décisions compté comme une pause (secondes)
@@ -113,8 +123,9 @@ def _key(name: str) -> str:
 
 
 def load_gold_index(gold_root) -> dict[str, inhouse.InhouseDoc]:
-    """The in-house gold documents indexed by normalised doc_id and source file
-    name; empty when `gold_root` is missing — then no job is scored."""
+    """The in-house gold documents indexed by normalised doc_id; empty when `gold_root` is
+    missing — then no job is scored.  Every source of the set is named `source.*`: that
+    name says nothing about the report, so it is not a key."""
     if not gold_root:
         return {}
     root = Path(gold_root)
@@ -123,14 +134,12 @@ def load_gold_index(gold_root) -> dict[str, inhouse.InhouseDoc]:
     index: dict[str, inhouse.InhouseDoc] = {}
     for d in inhouse.load(root=root):
         index[_key(d.doc_id)] = d
-        index[_key(d.source.name)] = d
-        index[_key(d.source.stem)] = d
     return index
 
 
 def match_gold(index: dict[str, inhouse.InhouseDoc], filename: str) -> inhouse.InhouseDoc | None:
     """The gold document of a job's `original_filename`: the normalised file
-    stem equals a doc_id / source name, or is its prefix up to a separator
+    stem equals a doc_id, or is its prefix up to a separator
     ("industroyer2.txt" -> doc "industroyer2-eset-2022").  First match in
     sorted key order, so the result does not depend on the directory order."""
     stem = _key(Path(filename).stem)
@@ -424,6 +433,55 @@ def build_report(conn, *, gold_root=None, pause_threshold: float = DEFAULT_PAUSE
     }
 
 
+def score_export(bundle: dict, doc: inhouse.InhouseDoc) -> dict:
+    """The score of one exported bundle against the report's annotation, on its annotated layers.
+    ValueError when the bundle cannot be read in full, was not validated, or leaves out the pending
+    cards: such a score would pass for a result."""
+    from evaluation import __main__ as runner
+    from evaluation import bundle as bundle_eval
+    from pipeline.bundle_export import PROP_EXPORT_MODE, PROP_VALIDATION
+    projection = bundle_eval.project(bundle)
+    if projection["problems"]:
+        raise ValueError(f"bundle illisible : {projection['problems'][0]}")
+    stamps = [(o.get(PROP_VALIDATION), o.get(PROP_EXPORT_MODE)) for o in bundle["objects"]
+              if isinstance(o, dict) and o.get("type") == "report"]
+    if ("validated", "all") not in stamps:
+        raise ValueError(f"il faut un bundle validé, exporté en mode all ; verdict et mode lus : {stamps}")
+    canonical, _ = runner._canonical_fn()
+    return runner._doc_counts(inhouse.score_bundle(doc, projection, canonical))
+
+
+def _score_lines(score: dict) -> list[str]:
+    """One line per layer and entity type of `score_export`."""
+    cells = [("IoC", score.get("iocs")), ("techniques", score.get("techniques"))]
+    cells += [(f"entités {t}", c) for t, c in score.get("entities", {}).items()]
+    cells += [("relations écrites dans le rapport", score.get("relations", {}).get("stated", {}).get("strict"))]
+    return [f"{name:<34} P {c['precision']:.3f}  R {c['recall']:.3f}  (tp {c['tp']}, fp {c['fp']}, fn {c['fn']})"
+            for name, c in cells if c]
+
+
+def cmd_bundle(args, gold_root: Path) -> None:
+    """`review-effort --bundle FILE --doc ID`: the score of one exported bundle.  No store is opened."""
+    doc = next((d for d in (inhouse.load(root=gold_root) if gold_root.is_dir() else []) if d.doc_id == args.doc), None)
+    if doc is None:
+        sys.exit(f"--doc {args.doc!r} : aucun rapport annoté de ce nom dans {gold_root}")
+    try:
+        raw = Path(args.bundle).read_bytes()
+        score = score_export(json.loads(raw), doc)
+    except (OSError, ValueError) as exc:
+        sys.exit(f"--bundle {args.bundle} : {exc}")
+    print("\n".join([doc.doc_id, *_score_lines(score)]))
+    if args.json_path:
+        path = Path(args.json_path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "doc_id": doc.doc_id, "gold_sha256": inhouse.gold_sha256(gold_root / doc.doc_id / "gold.json"),
+            "guide_version": doc.gold.get("guide_version"), "attack_release": attack.default_release(),
+            "bundle_sha256": hashlib.sha256(raw).hexdigest(), "score": score}, indent=2, ensure_ascii=False),
+            encoding="utf-8")
+        print(f"json -> {path}")
+
+
 def _fmt_pct(x) -> str:
     return "-" if x is None else f"{100 * x:.1f}%"
 
@@ -533,6 +591,13 @@ def cmd(args) -> None:
     """`python -m evaluation review-effort`: print the per-report table of the
     review effort recorded in a job store, and optionally write it as JSON
     (--json) or Markdown (--markdown)."""
+    if getattr(args, "bundle", None) or getattr(args, "doc", None):
+        if not (args.bundle and args.doc):
+            sys.exit("--bundle et --doc vont ensemble")
+        if any(getattr(args, name, None) for name in ("db", "job", "markdown")):
+            sys.exit("--bundle n'ouvre pas de base et n'écrit pas de Markdown : retirer --db, --job, --markdown")
+        cmd_bundle(args, Path(args.gold or (_ROOT / "data" / "eval" / "inhouse")))
+        return
     url = args.db or (os.getenv("DATABASE_URL") or "").strip() or None
     if not url:
         sys.exit("review-effort a besoin de --db postgresql://... (ou de DATABASE_URL)")

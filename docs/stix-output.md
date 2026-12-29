@@ -308,7 +308,8 @@ string that a wrapped line cut, and it adds an `import` the report declares
 outside the rule. The compile runs with `include` disabled, so the server never
 opens a file the report names. A rule that includes a file cannot be checked on
 its own, and it is refused. A rule that still does not compile is left out
-(`rule_does_not_compile`), and the Graph page lists it with the compiler's
+(`rule_does_not_compile`, or `rule_too_large` for a rule above 65,536
+characters), and the Graph page lists it with the compiler's
 message ([ADR-0067](adr/0067-quoted-yara-rules-ship-only-if-they-compile.md)).
 Sigma, Suricata and Snort rules go through the parsers OpenCTI uses for them,
 when those parsers are installed. Without one, the rule ships unchecked, as a
@@ -400,6 +401,7 @@ has one reason:
   bundle, and the older copy is excluded.
 - `baseline_rule_refused`: a YARA, Sigma, Suricata or Snort Indicator that its
   checker refuses. A rule whose checker is not installed is kept, with a warning.
+- `rule_too_large`: a YARA Indicator above 65,536 characters, which is not compiled.
 - `baseline_id_collision`: an object takes the id of CTIParsor's author identity
   (with another name or identity class) or of its TLP or PAP marking (with
   another level).
@@ -526,7 +528,9 @@ maximum) — is at least the stored object's (ADR-0090 §6). Measured on OpenCTI
 7.261215.0: an SDO imported **without** `confidence` by an admin (maximum 100)
 renames, re-describes and re-aliases an object curated at 90; the same import
 with `confidence: 10` changes nothing. With the stamp, a less sure bundle can
-no longer rewrite a better curated object. Objects kept from a baseline in
+no longer rewrite a better curated object. That includes its markings: when
+the stored object is surer, the TLP and PAP of the bundle are not added to it
+(seen on 7.261215.0 and 7.261224.0). Objects kept from a baseline in
 enrich mode ship **as received** — their `confidence` is never touched
 (ADR-0090 I2); SROs keep Stage 4's own score and SCOs carry none.
 

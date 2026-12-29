@@ -316,7 +316,7 @@ def _account(settings: config.OidcSettings, claims: dict) -> store.User:
         raise OidcError("disabled", f"account {user.username!r} is disabled")
     if role is None:
         if user is not None:
-            store.end_sessions(user.id)              # no group any more: the open sessions go too
+            store.revoke_access(user.id)             # no group any more: sessions and API tokens go too
         raise OidcError("no_role", "no group of the token is in OIDC_ROLE_MAP")
     if user is not None:
         if user.role != role:

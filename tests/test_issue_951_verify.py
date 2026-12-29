@@ -27,7 +27,7 @@ def _prompt(text, coref, **options):
     seen = []
 
     def llm(system, user):
-        seen.append(user)
+        seen.append(f"{system}\n{user}")
         return json.dumps([{"n": 1, "verified": True, "quote": "The group deployed Flarbul against ministries."}])
     result = verify_relationships(text, _result(), llm, enabled=True, coref=coref, **options)
     return seen, result

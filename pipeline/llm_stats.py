@@ -24,6 +24,8 @@ import sys
 import threading
 from typing import Any
 
+from pipeline.redact import redact
+
 _lock = threading.Lock()
 _stats: dict[str, Any] = {"last_error": ""}
 _local = threading.local()
@@ -46,7 +48,7 @@ def record_call(error: str | None = None, *, at_ceiling: bool = False) -> None:
         _stats["provider_calls"] = _stats.get("provider_calls", 0) + 1
         if error is not None:
             _stats["provider_failures"] = _stats.get("provider_failures", 0) + 1
-            _stats["last_error"] = error[:300]
+            _stats["last_error"] = redact(error)[:300]     # served in the stage report
         if at_ceiling:
             _stats["provider_at_ceiling"] = _stats.get("provider_at_ceiling", 0) + 1
     _local.last_failed = error is not None
