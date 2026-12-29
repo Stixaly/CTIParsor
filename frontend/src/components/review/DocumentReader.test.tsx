@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { cloneElement } from 'react'
 import { render, fireEvent } from '@testing-library/react'
 import DocumentReader from './DocumentReader'
 import type { Entity } from '../../types'
@@ -433,5 +434,57 @@ describe('DocumentReader — entity lookup by id (#1412)', () => {
     const small = idReads(500)
     const large = idReads(1000)
     expect(large / small).toBeLessThan(3)
+  })
+})
+
+describe('DocumentReader — passage marks (#1381)', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn()
+  })
+
+  const TEXT = 'Été 😀 Orion was seen.\n\nThen nothing more. The end.'
+  const orion = entity({ value: 'Orion', entity_type: 'malware' })
+  const mark = (from: string, to: string) =>
+    ({ start: TEXT.indexOf(from), end: TEXT.indexOf(to) + to.length, key: 0, kind: 'unread' as const, title: 'Why' })
+
+  const reader = (extra: Partial<React.ComponentProps<typeof DocumentReader>> = {}) =>
+    render(cloneElement(readerElement(TEXT, [orion], { relEvidence: ['nothing more. The end.'] }), extra))
+
+  const offsets = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('[data-start]')].map(el => {
+      const at = Number(el.dataset.start)
+      return TEXT.slice(at, at + el.textContent!.length) === el.textContent
+    })
+
+  it('cuts the text at the bounds, every piece keeping its exact place', () => {
+    const { container } = reader({ passageMarks: [mark('rion', 'Then nothing')] })
+    expect(offsets(container).every(Boolean)).toBe(true)
+    expect([...container.querySelectorAll('[data-passage]')].map(e => e.textContent).join('|'))
+      .toBe(' was seen.|Then |nothing')
+    // The entity mark starts before the passage: it keeps the state of its start.
+    expect(container.querySelector('mark')!.hasAttribute('data-passage')).toBe(false)
+    expect(container.querySelector('span[data-passage]')!.getAttribute('title')).toBe('Why')
+    expect(container.querySelectorAll('.doc-para.has-passage')).toHaveLength(2)
+  })
+
+  it('tags an entity mark that starts inside a passage', () => {
+    const { container } = reader({ passageMarks: [mark('Été', 'Ori')] })
+    expect(container.querySelector('mark')!.classList.contains('passage-unread')).toBe(true)
+    expect(container.querySelector('mark')!.textContent).toBe('Orion')
+  })
+
+  it('scrolls to a passage held entirely inside an entity mark', () => {
+    const scrolled: string[] = []
+    Element.prototype.scrollIntoView = vi.fn(function (this: Element) { scrolled.push(this.textContent ?? '') })
+    const done = vi.fn()
+    reader({ passageMarks: [mark('rio', 'rio')], scrollToPassage: 0, onPassageShown: done })
+    expect(scrolled).toEqual(['Orion'])
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders as before without marks', () => {
+    const without = reader().container.innerHTML
+    expect(reader({ passageMarks: undefined, currentPassage: null }).container.innerHTML).toBe(without)
+    expect(without).not.toContain('passage')
   })
 })

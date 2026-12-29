@@ -17,6 +17,7 @@ const SHORTCUTS = [
   { key: 'G',      desc: 'Open STIX graph' },
   { key: 'C',      desc: 'Open detection coverage' },
   { key: 'F',      desc: 'Finalize bundle', writes: true },
+  { key: 'N / Shift+N', desc: 'Next / previous passage to check' },
   { key: '?',      desc: 'This help overlay' },
   { key: 'Esc',    desc: 'Clear focus / close' },
 ]

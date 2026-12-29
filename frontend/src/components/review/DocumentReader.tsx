@@ -5,6 +5,7 @@ import RelationshipOverlay from './RelationshipOverlay'
 import type { Relationship } from '../../types'
 import { useReadOnly } from './readOnly'
 import { selectedPassage } from './textSelection'
+import type { PassageMark } from './unreadPassages'
 
 interface HoverTarget { id: string; x: number; y: number; bottom?: number }
 
@@ -33,6 +34,13 @@ interface Props {
   focusedRelId?: string | null
   /** Called when the focused entity has no occurrence in the document text. */
   onEntityNotInText?: (entityId: string) => void
+  /** The stretches to mark as not read, or read with nothing found (#1381). */
+  passageMarks?: PassageMark[]
+  /** The `key` of the passage last jumped to: it is set apart. */
+  currentPassage?: number | null
+  /** A passage to scroll to; `onPassageShown` is called once it is done. */
+  scrollToPassage?: number | null
+  onPassageShown?: () => void
 }
 
 // A mention must not sit inside a word: "Win" is not mentioned in "Windows".
@@ -44,6 +52,7 @@ export default function DocumentReader({
   onCreate, onMarkShiftClick, onMarkDragStart, onSelectionRelate,
   relEvidence, relsForOverlay, showRelArrows, focusedRelId,
   onEntityNotInText,
+  passageMarks, currentPassage, scrollToPassage, onPassageShown,
 }: Props) {
   // A reader cannot create an entity or a relationship from the text (#707).
   const readOnly = useReadOnly()
@@ -106,6 +115,38 @@ export default function DocumentReader({
       onEntityNotInText?.(focusedId)
     }
   }, [focusedId, focusedRejected, onEntityNotInText])
+
+  // ── passages (#1381) ──────────────────────────────────────────────────────
+  const articleRef = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (scrollToPassage === null || scrollToPassage === undefined) return
+    const root = articleRef.current
+    // A passage that starts and ends inside an entity mark has no piece of its
+    // own: the piece its start is in is shown instead.
+    let node = root?.querySelector(`[data-passage="${scrollToPassage}"]`)
+    const start = passageMarks?.find(m => m.key === scrollToPassage)?.start
+    if (!node && start !== undefined) {
+      node = Array.from(root?.querySelectorAll<HTMLElement>('[data-start]') ?? [])
+        .filter(el => Number(el.dataset.start) <= start).pop()
+    }
+    node?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    onPassageShown?.()
+  }, [scrollToPassage, passageMarks, onPassageShown])
+
+  /** The first mark that ends after `index`: a binary search, the marks being sorted (#1412). */
+  const markFrom = (index: number): PassageMark | undefined => {
+    if (!passageMarks) return undefined
+    let lo = 0
+    let hi = passageMarks.length
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1
+      if (passageMarks[mid].end <= index) lo = mid + 1
+      else hi = mid
+    }
+    return passageMarks[lo]
+  }
+  const passageClass = (m: PassageMark) =>
+    `passage passage-${m.kind}${m.key === currentPassage ? ' passage-current' : ''}`
 
   // ── text selection ────────────────────────────────────────────────────────
   const handleMouseUp = (ev: React.MouseEvent<HTMLElement>) => {
@@ -172,23 +213,46 @@ export default function DocumentReader({
   const segments: React.ReactNode[] = []
   let cursor = 0
 
-  const emitPlain = (start: number, end: number) => {
+  // One piece of plain text, wholly inside a passage mark or wholly outside.
+  const piece = (start: number, end: number, m: PassageMark | undefined, evidence: boolean) => {
+    const className = [evidence && 'rel-ev-hl', m && passageClass(m)].filter(Boolean).join(' ')
+    segments.push(
+      <span key={`${evidence ? 'ev' : 't'}-${start}`} data-start={start} className={className || undefined}
+            data-passage={m?.key} title={m?.title}>
+        {text.slice(start, end)}
+      </span>,
+    )
+  }
+
+  const emitEvidence = (start: number, end: number, m: PassageMark | undefined) => {
     if (!evidenceSpans.length) {
-      segments.push(<span key={`t-${start}`} data-start={start}>{text.slice(start, end)}</span>)
+      piece(start, end, m, false)
       return
     }
     let c = start
     while (c < end) {
       const span = evidenceSpans.find(s => s.start < end && s.end > c)
       if (!span) {
-        segments.push(<span key={`t-${c}`} data-start={c}>{text.slice(c, end)}</span>)
+        piece(c, end, m, false)
         return
       }
-      if (span.start > c) segments.push(<span key={`t-${c}`} data-start={c}>{text.slice(c, span.start)}</span>)
+      if (span.start > c) piece(c, span.start, m, false)
       const segStart = Math.max(c, span.start)
       const segEnd = Math.min(end, span.end)
-      segments.push(<span key={`ev-${segStart}`} data-start={segStart} className="rel-ev-hl">{text.slice(segStart, segEnd)}</span>)
+      piece(segStart, segEnd, m, true)
       c = segEnd
+    }
+  }
+
+  // Cut at the bounds of the passage marks first.
+  const emitPlain = (start: number, end: number) => {
+    let c = start
+    while (c < end) {
+      const m = markFrom(c)
+      const inside = m !== undefined && m.start <= c
+      const stop = m === undefined ? end : Math.min(end, inside ? m.end : m.start)
+      emitEvidence(c, stop, inside ? m : undefined)
+      c = stop
     }
   }
 
@@ -218,13 +282,17 @@ export default function DocumentReader({
     }
 
     const key = `${entity.id}__${occ}`
+    // A mark across a bound takes the state of its start (#1381).
+    const m = markFrom(range.start)
+    const passage = m && m.start <= range.start ? m : undefined
     segments.push(
       <mark
         key={`m-${range.start}`}
         ref={node => { if (node) markRefs.current[key] = node; else delete markRefs.current[key] }}
         data-eid={entity.id}
         data-start={range.start}
-        className={`tok ${isAccepted ? 'tok-accepted' : ''} ${entity.accepted === null ? 'tok-pending' : ''}`}
+        data-passage={passage?.key}
+        className={`tok ${isAccepted ? 'tok-accepted' : ''} ${entity.accepted === null ? 'tok-pending' : ''}${passage ? ` ${passageClass(passage)}` : ''}`}
         style={style}
         onMouseEnter={ev => {
           const rect = (ev.currentTarget as HTMLElement).getBoundingClientRect()
@@ -273,25 +341,37 @@ export default function DocumentReader({
       const parts = child.split('\n\n')
       // Each piece carries its own place in the text (#1396).
       let at = el.props['data-start']
-      const piece = (k: string, text: string, first: boolean) => {
+      const part = (k: string, text: string, first: boolean) => {
         const props = { key: `p-${i}-${k}`, 'data-start': at }
         at += text.length + 2
         return cloneElement(el, (first ? props : { ...props, ref: null }) as React.Attributes, text)
       }
-      buf.push(piece('0', parts[0], true))
+      buf.push(part('0', parts[0], true))
       paragraphs.push(buf)
       for (let k = 1; k < parts.length - 1; k++) {
-        paragraphs.push([piece(String(k), parts[k], false)])
+        paragraphs.push([part(String(k), parts[k], false)])
       }
-      buf = parts.length > 1 ? [piece('last', parts[parts.length - 1], false)] : []
+      buf = parts.length > 1 ? [part('last', parts[parts.length - 1], false)] : []
     } else {
       buf.push(seg)
     }
   })
   if (buf.length) paragraphs.push(buf)
 
+  // The sign in the margin of a paragraph that holds marked text (#1381).
+  const paragraphClass = (p: React.ReactNode[]): string => {
+    for (const seg of p) {
+      const props = (seg as React.ReactElement<{ children?: React.ReactNode; 'data-passage'?: number; className?: string }>).props
+      if (props['data-passage'] !== undefined && props.children !== '') {
+        return `doc-para has-passage${props.className?.includes('passage-empty') ? ' has-passage-empty' : ''}`
+      }
+    }
+    return 'doc-para'
+  }
+
   return (
     <article
+      ref={articleRef}
       className="doc"
       onMouseUp={handleMouseUp}
       onClick={() => setFocusedId(null)}
@@ -300,7 +380,7 @@ export default function DocumentReader({
       {title && <h1 className="doc-title">{title}</h1>}
       {byline && <p className="doc-byline">{byline}</p>}
       {paragraphs.map((p, i) => (
-        <p key={`para-${i}`} className="doc-para">{p}</p>
+        <p key={`para-${i}`} className={passageMarks ? paragraphClass(p) : 'doc-para'}>{p}</p>
       ))}
     </article>
   )
