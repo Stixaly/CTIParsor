@@ -11,7 +11,7 @@
         <link rel="canonical" href="https://stixaly.github.io/CTIParsor/dev/project/contributing/">
       
       
-        <link rel="prev" href="../testing/">
+        <link rel="prev" href="../../validation/">
       
       
         <link rel="next" href="../../releasing/">
@@ -10128,6 +10128,8 @@
       
         
       
+        
+      
     
     
     
@@ -10219,6 +10221,34 @@
     
   
     Testing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Validating a change
   
 
     
@@ -10905,6 +10935,9 @@ CI remains the reference.</p>
   a clear message if <code>CTIPARSOR_TEST_DATABASE_URL</code> is unset, rather than
   silently falling back to anything.</li>
 <li>See <a href="../testing/"><code>TESTING.md</code></a> for the full strategy and the open coverage gaps.</li>
+<li><a href="../../validation/"><code>docs/validation.md</code></a> is the one procedure for validating a
+  change before a pull request, for people and AI assistants alike: CI's parallel
+  test shards and what makes them fail, and the local GATE.</li>
 </ul>
 <h3 id="one-store--apidbget_conn-and-get_rule_conn">One store — <code>api.db.get_conn()</code> and <code>get_rule_conn()</code><a class="headerlink" href="#one-store--apidbget_conn-and-get_rule_conn" title="Permanent link">&para;</a></h3>
 <p>Since ADR-0045/ADR-0053, <code>api.db.get_conn()</code> is the <strong>job store</strong> and
