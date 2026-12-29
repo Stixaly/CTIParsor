@@ -27,8 +27,8 @@ from evaluation import verifier_arms_960 as arms
 from evaluation import verifier_bench as vb
 
 DISTANCES = ("in the sentence of the quote", "1 sentence before", "2 or 3 sentences before", "4 to 10 sentences before",
-             "11 to 50 sentences before", "more than 50 sentences before", "only after the quote", "not written so in the text",
-             "quote not found")
+             "11 to 50 sentences before", "more than 50 sentences before", "only after the quote",
+             "not written so in the text", "quote not found")
 _LIMITS = (0, 1, 3, 10, 50)
 FORMS = ("both names, one sentence", "both names, several sentences", "target only", "source only", "neither name")
 
