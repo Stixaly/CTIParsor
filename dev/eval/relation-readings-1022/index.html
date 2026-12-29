@@ -9139,6 +9139,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-same-readings-on-four-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The same readings on four runs
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The same readings on four runs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#causes-in-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Causes, in order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-produces-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who produces them
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#by-score-for-a-reader" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        By score, for a reader
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10599,6 +10649,56 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#the-same-readings-on-four-runs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The same readings on four runs
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="The same readings on four runs">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#causes-in-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Causes, in order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#who-produces-them" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Who produces them
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#by-score-for-a-reader" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        By score, for a reader
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#limits" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10985,9 +11085,235 @@ yet the reference one: on the reference, this run goes from 0.356 to 0.473 in pr
 <li>The annotation holds one <code>targets</code>. It leaves the covered score too, on both sides.</li>
 <li>The 12 links from a group to a technique stay in both scores.</li>
 </ul>
+<h2 id="the-same-readings-on-four-runs">The same readings on four runs<a class="headerlink" href="#the-same-readings-on-four-runs" title="Permanent link">&para;</a></h2>
+<p>2026-12-29. Only one run had been read. The verdict of a relationship holds for any run that ships it again, for the
+same report, names, verb and types. So the relationships of three other runs that <code>p1435-c3000</code> does not hold were read
+too: 262, by two models that saw neither the annotation, nor the run, nor each other. They agree on 0.950 of the
+verdicts (κ 0.901) and 0.867 of the causes; 13 disagreements were arbitrated on the text, by a third AI. No sample
+was drawn: every triple was read, but for a few that a run also ships with another type.</p>
+<table>
+<thead>
+<tr>
+<th>Run</th>
+<th style="text-align: right;">Shipped</th>
+<th style="text-align: right;">Not read</th>
+<th style="text-align: right;">Right by the annotation</th>
+<th>Right for a reader [95 % interval]</th>
+<th>Counted as wrong: right for a reader</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>main</code> of 2026-12-24 (<code>14f155d8</code>), Qwen4 35B</td>
+<td style="text-align: right;">312</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">0.39</td>
+<td>0.73 [0.45, 0.87]</td>
+<td>111 of 189 (0.59)</td>
+</tr>
+<tr>
+<td><code>p1435-c3000</code>, Qwen4 35B</td>
+<td style="text-align: right;">346</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">0.36</td>
+<td>0.70 [0.46, 0.84]</td>
+<td>131 of 222 (0.59)</td>
+</tr>
+<tr>
+<td>Mistral 5 Nano, run 1</td>
+<td style="text-align: right;">306</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.32</td>
+<td>0.66 [0.42, 0.81]</td>
+<td>114 of 208 (0.55)</td>
+</tr>
+<tr>
+<td>Mistral 5 Nano, run 2</td>
+<td style="text-align: right;">341</td>
+<td style="text-align: right;">2</td>
+<td style="text-align: right;">0.34</td>
+<td>0.70 [0.44, 0.88]</td>
+<td>130 of 224 (0.58)</td>
+</tr>
+</tbody>
+</table>
+<p>The relationships not read have the names and the verb of one that was read, with another type at one end. The intervals
+are wide and overlap: nothing here ranks the models.</p>
+<h3 id="causes-in-order">Causes, in order<a class="headerlink" href="#causes-in-order" title="Permanent link">&para;</a></h3>
+<p>What a reader finds wrong, and the precision if that cause alone were gone at no cost. <strong>It is a ceiling, not a
+forecast</strong>: no correction removes only the wrong ones.</p>
+<table>
+<thead>
+<tr>
+<th>Cause</th>
+<th><code>main</code> 12-24</th>
+<th><code>p1435-c3000</code></th>
+<th>Mistral 1</th>
+<th>Mistral 2</th>
+<th>Ticket</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Wrong type at one end</td>
+<td>34 → 0.82</td>
+<td>41 → 0.80</td>
+<td>45 → 0.77</td>
+<td>46 → 0.81</td>
+<td>#1383</td>
+</tr>
+<tr>
+<td>A name that is no entity, or the wrong one</td>
+<td>25 → 0.80</td>
+<td>22 → 0.75</td>
+<td>31 → 0.73</td>
+<td>26 → 0.75</td>
+<td>#1377, #1384</td>
+</tr>
+<tr>
+<td>The readers name two causes</td>
+<td>6 → 0.75</td>
+<td>18 → 0.74</td>
+<td>8 → 0.68</td>
+<td>12 → 0.72</td>
+<td></td>
+</tr>
+<tr>
+<td>Deduced, not stated</td>
+<td>6 → 0.75</td>
+<td>9 → 0.72</td>
+<td>3 → 0.66</td>
+<td>6 → 0.71</td>
+<td>#961</td>
+</tr>
+<tr>
+<td>Wrong verb</td>
+<td>7 → 0.75</td>
+<td>6 → 0.71</td>
+<td>3 → 0.66</td>
+<td>5 → 0.71</td>
+<td>#961</td>
+</tr>
+<tr>
+<td>Only named together</td>
+<td>0</td>
+<td>3 → 0.71</td>
+<td>5 → 0.67</td>
+<td>8 → 0.71</td>
+<td>#961</td>
+</tr>
+<tr>
+<td>All the others</td>
+<td>5</td>
+<td>4</td>
+<td>9</td>
+<td>0</td>
+<td></td>
+</tr>
+<tr>
+<td><strong>Wrong in all</strong></td>
+<td><strong>83</strong></td>
+<td><strong>103</strong></td>
+<td><strong>104</strong></td>
+<td><strong>103</strong></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>The first two causes hold 61 to 73 % of the errors, in every run and with both models.</strong> Both are about an end, not
+  about the link. Without them the ceiling is 0.86 to 0.90.</li>
+<li>So the order is: the type of the names, then the names themselves, then the links. This confirms what one run said.</li>
+<li>The share of one cause has a wide interval: for the wrong type, 0.11 to 0.61 on the first run of Mistral. One event,
+  GREYVIBE, holds many of them.</li>
+<li>"wiper" or "wiper families", common nouns taken for a name, are an end of 20 of the 56 distinct relationships of the
+  second cause.</li>
+</ul>
+<h3 id="who-produces-them">Who produces them<a class="headerlink" href="#who-produces-them" title="Permanent link">&para;</a></h3>
+<p>Right for a reader / shipped, and what the precision gains if the producer were turned off. A triple that two producers made counts once, under the sentence that states it:</p>
+<table>
+<thead>
+<tr>
+<th>Producer</th>
+<th><code>main</code> 12-24</th>
+<th><code>p1435-c3000</code></th>
+<th>Mistral 1</th>
+<th>Mistral 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stated in a sentence</td>
+<td>198 / 264</td>
+<td>210 / 288</td>
+<td>167 / 247</td>
+<td>199 / 271</td>
+</tr>
+<tr>
+<td>Title of a detection rule</td>
+<td>28 / 34</td>
+<td>28 / 34</td>
+<td>28 / 34</td>
+<td>28 / 34</td>
+</tr>
+<tr>
+<td>Transitive link</td>
+<td>2 / 13</td>
+<td>5 / 24</td>
+<td>5 / 23</td>
+<td>9 / 34</td>
+</tr>
+<tr>
+<td>Gain without the transitive links</td>
+<td>+0.025 [+0.004, +0.036]</td>
+<td>+0.037 [−0.002, +0.056]</td>
+<td>+0.036 [0.000, +0.065]</td>
+<td>+0.048 [+0.006, +0.108]</td>
+</tr>
+</tbody>
+</table>
+<p>About one transitive link in five is right. Without them the precision rises by 3 to 5 points, and 2 to 9 right
+relationships are lost in eight reports. The interval excludes 0 on two runs of four. <code>transitive</code> in the <code>completion</code>
+block of the policy turns them off already; whether that becomes the default is a decision for the maintainer.</p>
+<h3 id="by-score-for-a-reader">By score, for a reader<a class="headerlink" href="#by-score-for-a-reader" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Score</th>
+<th><code>main</code> 12-24</th>
+<th><code>p1435-c3000</code></th>
+<th>Mistral 1</th>
+<th>Mistral 2</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>90–100</td>
+<td>127 / 171 (0.74)</td>
+<td>166 / 207 (0.80)</td>
+<td>121 / 178 (0.68)</td>
+<td>158 / 211 (0.75)</td>
+</tr>
+<tr>
+<td>80–89</td>
+<td>100 / 134 (0.75)</td>
+<td>76 / 121 (0.63)</td>
+<td>79 / 115 (0.69)</td>
+<td>70 / 98 (0.71)</td>
+</tr>
+<tr>
+<td>Below 80</td>
+<td>1 / 6</td>
+<td>1 / 18</td>
+<td>0 / 11</td>
+<td>8 / 30</td>
+</tr>
+</tbody>
+</table>
+<p>Few of those below 80 are right, but they are few: 6 to 30 per run, and no interval was computed. From 80 up, the score separates little on three runs of four.</p>
 <h2 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h2>
 <ul>
-<li>One run, eight reports, one language model. The figures describe this set, not the product in general.</li>
+<li>Four runs of the same eight reports, two language models. The figures describe this set, not the product in general.</li>
 <li>The readers applied the annotation rules of 2026-12-27. One rule weighs a lot: a link that is true but has a wrong
   type on one end counts as wrong.</li>
 <li>One reader searched the annex of the longest report instead of reading all of it.</li>
@@ -10996,6 +11322,7 @@ yet the reference one: on the reference, this run goes from 0.356 to 0.473 in pr
 <h2 id="do-it-again">Do it again<a class="headerlink" href="#do-it-again" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>python scripts/relation_fp_taxonomy.py --run-dir &lt;run&gt; --gold-dir &lt;gold&gt; --out-dir &lt;folder&gt;
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python -m evaluation.relation_readings_1022 &lt;readings.json&gt;
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>python -m evaluation.relation_readings_1022 &lt;readings.json&gt; --run &lt;in-house run&gt; [--run &lt;another&gt;]
 </code></pre></div>
 <p>The readings name entities of the reports, so they stay out of the repository, with the reports themselves.</p>
 
