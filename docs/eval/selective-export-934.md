@@ -140,8 +140,8 @@ that would live longer than the version it was fitted on.
 
 2026-12-29. The two in-house runs of the model that is a candidate for the qualified configuration (#944,
 `candidate-mistral-5-nano-inhouse-1` and `-2`), at a temperature of 0.6 and with two seeds. Annotation version 3 with
-its last additions. **The target is the annotation alone**: nobody read these relationships, so the figures compare
-with the second table above and not with the first.
+its last additions. **The target is the annotation alone**, so the figures compare with the second table above and not
+with the first. The [readings of these two runs](relation-readings-1022.md#by-score-for-a-reader) came after.
 
 The verdict does not change: no estimator is shown to sort better than the shipped score.
 
@@ -191,10 +191,20 @@ from the model.
 - **Two different models that agree are right more often**, in both pairs. For two runs of one model it is not shown.
 - The price is recall: keeping only what both hold loses 67 of the 144 right ones in one pair, 32 of 136 in the other.
 - Two models are not two sources: they read the same report, and can share a mistake.
-- The Qwen4 run (`p1435-c3000`) also has the code of 2026-12-27, a little older. The set is small, and the readers did
-  not judge the Mistral runs.
+- The Qwen4 run (`p1435-c3000`) also has the code of 2026-12-27, a little older, and the set is small.
 
-This is the strongest signal of the study, and it costs a second model on every report. Whether the product should use
+The relationships of the two Mistral runs were then read too ([how](relation-readings-1022.md#the-same-readings-on-four-runs)).
+For the readers, the gain is smaller, and it holds for two runs of one model as well:
+
+| Two runs | Found by both: right | Found by one: right | Difference |
+|---|---:|---:|---|
+| Mistral 5 Nano, two seeds | 127 of 166 (0.77) | 112 of 186 (0.60) | +0.16 [+0.07, +0.31] |
+| Mistral run 1 and Qwen4 35B | 102 of 127 (0.80) | 171 of 279 (0.61) | +0.19 [+0.04, +0.36] |
+| Mistral run 2 and Qwen4 35B | 138 of 164 (0.84) | 131 of 229 (0.57) | +0.27 [+0.09, +0.41] |
+
+More than half of what a single run finds is right too: keeping only what both hold would lose a lot.
+
+This is the strongest signal of the study, and it costs a second extraction of every report. Whether the product should use
 it belongs to #1047.
 
 ## By family and by verb, target: the readers
