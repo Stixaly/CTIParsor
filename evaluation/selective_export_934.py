@@ -439,7 +439,8 @@ def concordance(first: list[Candidate], second: list[Candidate]) -> dict[str, An
         one = [c for c, t in zip(union, twice, strict=True) if not t]
         out[scope] = {"both": {"n": len(both), "right": sum(c.right for c in both)},
                       "one": {"n": len(one), "right": sum(c.right for c in one)},
-                      "by_family": {f: {name: [sum(c.family == f for c in side), sum(c.right for c in side if c.family == f)]
+                      "by_family": {f: {name: [sum(c.family == f for c in side),
+                                               sum(c.right for c in side if c.family == f)]
                                         for name, side in (("both", both), ("one", one))}
                                     for f in sorted({c.family for c in union})},
                       "difference": round(gain(range(len(union))), 4), "difference_ci95": interval(union, gain)}
