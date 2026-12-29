@@ -42,3 +42,32 @@ def test_the_share_kept_is_given_for_each_form():
     assert "Alder" not in page and "Kept by" not in pf.table(found)
     with pytest.raises(SystemExit, match="without --readings"):
         pf.table(found, {**report, "items": report["items"][3:]})
+
+
+FAR = "This is a line of the report that names nobody. "
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Alder Wolf came back in May. The group used Oldrat.", pf.DISTANCES[0]),
+    ("The Pack came back in May. " + FAR * 2 + "The group used Oldrat.", pf.DISTANCES[1]),
+    ("Alder Wolf came back in May. " + FAR * 9 + "The group used Oldrat.", pf.DISTANCES[2]),
+    ("Alder Wolf came back in May. " + FAR * 10 + "The group used Oldrat.", pf.DISTANCES[3]),
+    ("Alder Wolf came back in May. " + FAR * 50 + "The group used Oldrat.", pf.DISTANCES[4]),
+    ("The group used Oldrat. Alder Wolf came back in May.", pf.DISTANCES[5]),
+    ("Someone came back in May. The group used Oldrat.", pf.DISTANCES[6]),
+    ("Alder Wolf came back in May, and nothing else was seen.", pf.DISTANCES[7])])
+def test_the_last_place_of_the_missing_name(text, expected):
+    assert pf.distance_of("The group used Oldrat.", ["Alder Wolf", "The Pack"], ["Oldrat"], text) == expected
+
+
+def test_the_distances_are_counted_without_a_name(tmp_path):
+    source = tmp_path / "source.txt"
+    source.write_text("Alder Wolf came back in May. The group used Oldrat.\n", encoding="utf-8")
+    gold = {"entities": [], "relations": [
+        {"source": "Alder Wolf", "type": "uses", "target": "Oldrat", "quote": "The group used Oldrat.",
+         "anaphora": {"end": "source", "words": "The group"}},
+        {"source": "Alder Wolf", "type": "uses", "target": "Oldrat", "quote": "Alder Wolf used Oldrat."}]}
+    found = pf.distances([SimpleNamespace(doc_id="a", gold=gold, source=source)])
+    assert found[pf.DISTANCES[0]] == {"all": 1, "anaphora": 1} and sum(r["all"] for r in found.values()) == 1
+    page = pf.distance_table(found)
+    assert "| 1 sentence before | 1 | 1 |" in page and "Alder" not in page

@@ -42,6 +42,7 @@ python -m evaluation.verifier_arms_960 run --llm auto --gold <folder> --readings
 python -m evaluation.verifier_arms_960 table changed.json
 python -m evaluation.relation_causes_1022 --llm auto --out <folder>
 python -m evaluation.proof_forms_960 --gold <folder> --report changed.json
+python -m evaluation.proof_forms_960 --gold <folder> --distance
 LLM_SEED=13 python -m evaluation.negative_cases --gold-root <folder> --llm auto --draws 3
 LLM_SEED=13 python -m evaluation.assertion_changes_960 --llm auto --draws 3 --out <folder>
 ```
@@ -148,11 +149,29 @@ The quotes of the 383 right relationships, sorted by the names they hold, other 
 | source only | 37 | 0.973 [0.933; 1.000] | 0.622 [0.364; 0.889] | 0.054 [0.000; 0.148] |
 | neither name | 22 | 0.682 [0.000; 0.923] | 0.455 [0.077; 1.000] | 0.455 [0.000; 0.612] |
 
-**In 260 cases out of 383, the sentence that proves a relationship does not hold both names.** The other name may be in a
-heading, in a table header, in the sentence before, or behind "the group": this was not counted. So a
+**In 260 cases out of 383, the sentence that proves a relationship does not hold both names.** The next table says where the other name is. So a
 rule that asks for both names in one quoted sentence would refuse 266 of them, seven in ten. 3d does not ask for it. It keeps fewer of the
 relationships whose quote lacks a name (0.59 against 0.72 when only the target is there), but the intervals are too wide
 to show that this is the cause.
+
+For these 260 relationships, the place where the missing name was last written before the quote. The last column counts
+those whose sentence says "the group", "it" or the like for the annotator.
+
+| The missing name was last written | Relationships | With "the group", "it"... |
+|---|--:|--:|
+| 1 sentence before | 45 | 25 |
+| 2 or 3 sentences before | 25 | 13 |
+| 4 to 10 sentences before | 42 | 22 |
+| 11 to 50 sentences before | 60 | 7 |
+| more than 50 sentences before | 15 | 8 |
+| only after the quote | 37 | 17 |
+| not written so in the text | 9 | 5 |
+| quote not found in the text that is extracted | 27 | 11 |
+
+**Showing the three sentences before the quote would give the missing name in 70 cases out of 260.** In 75 it is more than ten
+sentences back, and mostly without "the group" or "it": the subject comes from the title, the section or the table. The
+nearest mention is not always the one that proves the link, so these are the cases that such a window could help, not
+those it would solve. In a table, one cell can count as a sentence.
 
 The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
 which relationships need two passages.
