@@ -1,9 +1,9 @@
 """One score for each optional field of the in-house gold, against the bundle that ships (issue #933).
 
 `python -m evaluation inhouse-score --from bundle` writes it under `fields`.  Each field has four numbers: `annotated`
-(the entries that carry it), `compared` (those the bundle also holds with a value), `right`, and `default`: how many the
-usual value alone would get right (affirmed, certain, current, report; no date; malicious).  `score` is right / compared,
-and means little when `default` is as high.
+(the entries that carry it), `compared` (those the bundle also holds with a value), `right`, and `default`: how many
+the usual value alone would get right (affirmed, certain, current, report; no date; malicious).  `score` is
+right / compared, and means little when `default` is as high.
 
 **A field that cannot be compared has a null score, never zero**, and `why` says whether nobody annotated it, whether
 the bundle has no such value, or whether no annotated entry is in the bundle.
