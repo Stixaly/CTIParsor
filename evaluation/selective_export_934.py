@@ -18,12 +18,14 @@ missed.
 **Families.**  Two reports of the same event are one family.  Every probability published here comes from a fit that
 never saw the family it is applied to; the thresholds are chosen on the other families too, with the same rule one
 level down.  With several `--run`, the estimators fitted on one run are applied to the held-out family of the other:
-that is the drift from one model or version to the next.
+that is the drift from one model or version to the next.  `concordance` compares the relationships that two runs both
+found with those of a single one.
 
 The settings (features, penalty, bins, targets) are constants below, chosen before the first result and never tuned."""
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
 import math
 import random
@@ -419,6 +421,31 @@ def drift(fitted_on: list[Candidate], applied_to: list[Candidate]) -> dict[str, 
     return out
 
 
+def concordance(first: list[Candidate], second: list[Candidate]) -> dict[str, Any]:
+    """Is a relationship that two runs both found right more often than one that a single run found?
+
+    Two runs of one model are not two sources: this measures how stable an answer is, as a sign that it is right."""
+    a, b = ({(c.document, c.triple): c for c in some} for some in (first, second))
+    out = {}
+    for scope in ("all", "stated"):
+        union = [c for key, c in (b | a).items() if scope == "all" or c.mode == scope]
+        twice = [(c.document, c.triple) in a and (c.document, c.triple) in b for c in union]
+
+        def gain(ids: Sequence[int], union: list[Candidate] = union, twice: list[bool] = twice) -> float:
+            """The share of right ones among those found twice, less that of the others; 0 when a side is empty."""
+            sides = [[union[i].right for i in ids if twice[i] is side] for side in (True, False)]
+            return sum(sides[0]) / len(sides[0]) - sum(sides[1]) / len(sides[1]) if all(sides) else 0.0
+        both = [c for c, t in zip(union, twice, strict=True) if t]
+        one = [c for c, t in zip(union, twice, strict=True) if not t]
+        out[scope] = {"both": {"n": len(both), "right": sum(c.right for c in both)},
+                      "one": {"n": len(one), "right": sum(c.right for c in one)},
+                      "by_family": {f: {name: [sum(c.family == f for c in side), sum(c.right for c in side if c.family == f)]
+                                        for name, side in (("both", both), ("one", one))}
+                                    for f in sorted({c.family for c in union})},
+                      "difference": round(gain(range(len(union))), 4), "difference_ci95": interval(union, gain)}
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--run", required=True, type=Path, action="append", help="an in-house run folder, repeatable")
@@ -428,7 +455,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     runs = {path.name: read(path, args.gold_dir) for path in args.run}
     result = {"runs": {name: analyse(found, gold, len(documents)) for name, (found, gold, documents) in runs.items()},
-              "drift": {f"{a} -> {b}": drift(runs[a][0], runs[b][0]) for a in runs for b in runs if a != b}}
+              "drift": {f"{a} -> {b}": drift(runs[a][0], runs[b][0]) for a in runs for b in runs if a != b},
+              "concordance": {f"{a} + {b}": concordance(runs[a][0], runs[b][0])
+                              for a, b in itertools.combinations(runs, 2)}}
     if args.readings:
         data = json.loads(args.readings.read_text(encoding="utf-8"))
         if data["run"] not in runs:

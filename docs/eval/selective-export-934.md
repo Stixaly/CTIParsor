@@ -3,6 +3,7 @@
 Issue #934, 2026-12-27. A relationship carries the score of the step that wrote it. This study asks whether an estimator
 fitted on annotated reports would sort the relationships better, so that more of them could leave without a review.
 No bundle, no score and no default changes. Read again on 2026-12-29 [with Mistral 5 Nano](#with-mistral-5-nano).
+What does sort them is [the agreement of two different models](#found-by-two-runs).
 
 ## Verdict
 
@@ -175,6 +176,27 @@ The verdict does not change: no estimator is shown to sort better than the shipp
   the target is the annotation. It is a lead for #1047, like the one above, not a result.
 - At 90, 95, 98 and 99 %, no estimator exports a single relationship.
 
+## Found by two runs
+
+2026-12-29. Is a relationship that two runs both hold right more often than one that a single run holds? Stated
+relationships only, target: the annotation. The transitive links and the titles of rules come from fixed rules, not
+from the model.
+
+| Two runs | Found by both: right | Found by one: right | Difference |
+|---|---:|---:|---|
+| Mistral 5 Nano, two seeds | 79 of 168 (0.47) | 55 of 186 (0.30) | +0.17 [−0.02, +0.55] |
+| Mistral run 1 and Qwen4 35B | 77 of 129 (0.60) | 67 of 277 (0.24) | +0.36 [+0.16, +0.70] |
+| Mistral run 2 and Qwen4 35B | 104 of 166 (0.63) | 32 of 227 (0.14) | +0.49 [+0.23, +0.68] |
+
+- **Two different models that agree are right more often**, in both pairs. For two runs of one model it is not shown.
+- The price is recall: keeping only what both hold loses 67 of the 144 right ones in one pair, 32 of 136 in the other.
+- Two models are not two sources: they read the same report, and can share a mistake.
+- The Qwen4 run (`p1435-c3000`) also has the code of 2026-12-27, a little older. The set is small, and the readers did
+  not judge the Mistral runs.
+
+This is the strongest signal of the study, and it costs a second model on every report. Whether the product should use
+it belongs to #1047.
+
 ## By family and by verb, target: the readers
 
 | Family | Relationships | Right |
@@ -216,6 +238,7 @@ number of relationships, so half of each report still takes about as many report
 ## Not measured
 
 - **Independent sources.** Each run reads one report alone, so no relationship has a second source to weigh (#1426).
+  The agreement of two runs, above, is not one.
 - **The verdict of the verification** (#960) enters only through what the bundle keeps of it: the label and the quote.
 - **Another period or publisher** is covered only as far as each family is another publisher.
 - The reading time is not known. The load is given as a number of relationships to read.

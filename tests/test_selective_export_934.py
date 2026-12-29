@@ -112,6 +112,17 @@ def test_the_drift_holds_out_the_family_in_the_other_run_too():
     assert (out["n"], out["brier"]) == (2, 0.625)
 
 
+def test_what_two_runs_both_found_is_compared_with_the_rest():
+    first = [_c("x", right=True), _c("y"), _c("t", family="b", mode="transitive")]
+    second = [_c("x", right=True, score=0.5), _c("z", right=True, family="b"), _c("t", family="b", mode="transitive")]
+    found = se.concordance(first, second)
+    assert (found["all"]["both"], found["all"]["one"]) == ({"n": 2, "right": 1}, {"n": 2, "right": 1})
+    assert (found["stated"]["both"], found["stated"]["one"]) == ({"n": 1, "right": 1}, {"n": 2, "right": 1})
+    assert found["all"]["difference"] == 0 and found["stated"]["difference"] == 0.5
+    assert found["stated"]["by_family"]["b"] == {"both": [0, 0], "one": [1, 1]}
+    assert se.concordance(first, first)["all"]["difference"] == 0                 # nothing to compare with
+
+
 def test_a_logistic_fit_finds_the_feature_that_matters():
     found = [_c(f"{f}{i}", family=f, right=i % 2 == 0, mode="stated" if i % 2 == 0 else "transitive")
              for f in "abc" for i in range(20)]
