@@ -341,7 +341,7 @@ provider and whether it is configured (with the *names* of the missing
 settings, never their values), whether the configured model answers (probed on a
 local server only), whether the image probe passed, whether the default marking
 may leave for the text and figure providers, and whether Stage 3 would run. It
-then shows the **qualified configuration of ADR-0100** as a block to copy, with
+then shows the **qualified configuration of ADR-0159** as a block to copy, with
 the link to [docs/configuration.md#qualified-for-10](configuration.md#qualified-for-10).
 The route answers no secret, so the page shows it as it is.
 

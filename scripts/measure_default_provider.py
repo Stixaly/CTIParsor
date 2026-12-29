@@ -116,7 +116,7 @@ RUN_PREFIX = {"vllm": "qualified-mistral-5-nano", "anthropic": "default-provider
 CANDIDATE_LIMITS = ("LLM_MAX_OUTPUT_TOKENS", "LLM_MAX_RESPONSE_LENGTH")
 CANDIDATE_OPTIONAL_LIMITS = ("TTP_SELECT_MAX_OUTPUT_TOKENS", "LLM_PARALLELISM")
 
-#: The other settings that change what the pipeline finds: recorded for a candidate when they are set, never refused.
+#: The other settings that change what the pipeline finds: recorded when they are set, never refused.
 #: None of them holds an address or a key.
 RECORDED_PREFIXES = ("ENABLE_", "STIX_VERIFY_", "TTP_")
 RECORDED = {*ENV_NUMBER_BOUNDS, "LLM_JSON_SCHEMA", "CONSENSUS_PROVIDER", "CYNER_ENABLED", "GLINER_ENABLED"}
@@ -258,6 +258,8 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
                             f"LLM_MAX_OUTPUT_TOKENS, {output}")
     elif provider == "vllm":
         limits = dict(QUALIFIED_VLLM_LIMITS)
+        if (get("TTP_SELECT_MAX_OUTPUT_TOKENS") or "").strip():
+            problems.append("TTP_SELECT_MAX_OUTPUT_TOKENS is set: the qualified configuration leaves it unset")
         for key, limit in limits.items():
             raw = (get(key) or "").strip()
             if raw != limit:
@@ -283,13 +285,12 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
     else:
         settings = {"provider": provider, "temperature": QUALIFIED_VLLM_TEMPERATURE, "seed": QUALIFIED_VLLM_SEED,
                     "thinking": QUALIFIED_VLLM_THINKING, "timeout": QUALIFIED_VLLM_TIMEOUT,
-                    "vision_provider": "vllm", "model": model_or_default, "limits": limits}
+                    "vision_provider": "vllm", "model": model_or_default, "limits": limits,
+                    "other_settings": {k: v for k, v in sorted({**dotenv, **environ}.items())
+                                       if (k in RECORDED or k.startswith(RECORDED_PREFIXES))
+                                       and v.strip() and k not in limits}}
         if candidate:
-            settings |= {"candidate": candidate, "temperature": f"{value:g}", "thinking": "false" if off else "true",
-                         "limits": limits,
-                         "other_settings": {k: v for k, v in sorted({**dotenv, **environ}.items())
-                                            if (k in RECORDED or k.startswith(RECORDED_PREFIXES))
-                                            and v.strip() and k not in limits}}
+            settings |= {"candidate": candidate, "temperature": f"{value:g}", "thinking": "false" if off else "true"}
     return settings, problems
 
 
@@ -428,6 +429,7 @@ def summarise(settings: dict) -> dict:
         "thinking": settings["thinking"] == "true" if qualified else None,
         "llm_seed": {name: int(seed) for name, seed in run_seeds(settings).items()} or None,
         "limits": settings.get("limits"),
+        "other_settings": settings.get("other_settings"),
         "vision_provider": settings["vision_provider"],
         "billed": not qualified,
         "inhouse": {
@@ -438,7 +440,6 @@ def summarise(settings: dict) -> dict:
     if candidate:
         sampled = float(settings["temperature"]) > 0
         summary |= {
-            "other_settings": settings.get("other_settings", {}),
             "served_model": settings.get("served_model"),
             "sampled": sampled,
             "notes": [

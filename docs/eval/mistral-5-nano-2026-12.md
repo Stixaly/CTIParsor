@@ -45,6 +45,9 @@ Two runs give a first idea of the spread, not its bounds.
 
 ## Commands
 
+The first two are those of the candidate, at `1cae1991`. The script now refuses `--candidate` for this model: it is
+the qualified one.
+
 ```bash
 python scripts/measure_default_provider.py --candidate mistral-5-nano          # the in-house set, before the ADR
 python -m evaluation run --split test --name candidate-mistral-5-nano-test     # once

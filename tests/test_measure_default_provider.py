@@ -202,8 +202,10 @@ def test_qualified_vllm_configuration_is_accepted_by_dry_run(eval_dir, capsys, m
 
 
 def test_qualified_configuration_is_the_default_provider(eval_dir):
-    settings, problems = measure.check(dict(QUALIFIED_ENV), {})
+    settings, problems = measure.check(dict(QUALIFIED_ENV), {"CYNER_ENABLED": "true"})
     assert problems == []
+    other = settings.pop("other_settings")
+    assert other["CYNER_ENABLED"] == "true" and "VLLM_BASE_URL" not in other
     assert settings == {"provider": "vllm", "temperature": "0.6", "seed": "13", "thinking": "true",
                         "timeout": "600", "vision_provider": "vllm", "model": "mistral-5-nano",
                         "limits": {"LLM_MAX_OUTPUT_TOKENS": "16384", "LLM_MAX_RESPONSE_LENGTH": "100000",
@@ -233,6 +235,7 @@ def test_missing_base_url_is_refused(eval_dir):
     ("LLM_TEMPERATURE", "0"),
     ("LLM_MAX_OUTPUT_TOKENS", "8192"),
     ("LLM_PARALLELISM", "1"),
+    ("TTP_SELECT_MAX_OUTPUT_TOKENS", "4096"),
     ("VLLM_BASE_URL", "http://192.0.2.10:8000/v1"),
 ])
 def test_other_vllm_setting_is_refused(eval_dir, key, value):

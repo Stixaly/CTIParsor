@@ -72,7 +72,8 @@ Code of `1cae1991`, ATT&CK 19.2, 2026-12-28 and 2026-12-29. No report failed in 
 | Indicators of compromise | 0.39 / 0.67 | 0.52 / 0.73 | 0.52 / 0.73 |
 
 - The two runs differ by 0.02 on the F1 of the techniques and by 0.04 on that of the relationships.
-- For two AI models that read the reports, 66 % and 70 % of the relationships of the two runs are right
+- For two AI models that read the reports, 66 % and 70 % of the relationships of the two runs are right (applied
+  later, with the third version of the annotation)
   ([readings](../eval/relation-readings-1022.md)).
 
 The counts and the commands are in the [measurement page](../eval/mistral-5-nano-2026-12.md).

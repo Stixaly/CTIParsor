@@ -158,7 +158,7 @@ class LlmDiagnostic(ApiResponse):
                                                            "earlier version and published none.")
     egress: EgressPreview = Field(description="The egress verdicts for the default marking (STIX_TLP, AMBER if unset).")
     stage3: Stage3Status
-    configuration_doc: str = Field(description="Where the qualified configuration (ADR-0100) is documented, to copy.")
+    configuration_doc: str = Field(description="Where the qualified configuration (ADR-0159) is documented, to copy.")
     evaluated_by: EvaluatedBy = Field(description="Which process evaluated these probes, and whether the answer is "
                                                   "current: the worker that runs the steps, not the API (#1442).")
 

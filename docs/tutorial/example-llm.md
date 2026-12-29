@@ -5,8 +5,9 @@ This page shows what the qualified LLM configuration
 to the bundle of the [tutorial](first-report.md). Its bundle is
 [expected-bundle.llm.json](expected-bundle.llm.json), to compare with yours.
 
-**Expect close counts, not the same ones.** It is one run, on 2026-12-29, and the
-model samples its answers. Another model gives another result. This page measures no
+**Expect close counts, not always the same ones.** It is one run, on 2026-12-29. A
+second run on the same server, with the same seed, gave the same counts; another
+server or another model can give others. This page measures no
 quality; for that, see the [measurement](../eval/mistral-5-nano-2026-12.md).
 
 ## The run
@@ -14,11 +15,11 @@ quality; for that, see the [measurement](../eval/mistral-5-nano-2026-12.md).
 | | |
 |---|---|
 | Report | [sample-report.txt](sample-report.txt), TLP:AMBER, PAP:AMBER |
-| Code | the pipeline of `main` at `f47a2af6` |
+| Code | the pipeline of `main` at `0023555e` |
 | Model | `mistral-5-nano`, on a server of the local network with an OpenAI-compatible API: the report left for no external provider |
-| Settings | those of the [qualified configuration](../configuration.md#qualified-for-10); every other setting at its default |
+| Settings | a `.env` copied from `.env.example`, with the [qualified configuration](../configuration.md#qualified-for-10) |
 | Local models | off (`SKIP_HEAVY_MODELS=1`), as in the tutorial |
-| Duration | 7 min 46 s, from the upload to `for_review`, four calls at a time |
+| Duration | 6 min 55 s, from the upload to `for_review`, four calls at a time |
 
 ![The review page of the run with an LLM: 84 entities, 63 relationships](llm-review.png)
 
@@ -53,9 +54,9 @@ The review page lists 63 relationships, all under **To Review** until a person
 decides, and the bundle only gains two. This is the intended behaviour: a link that
 is not sure waits, or is left out with a reason.
 
-- 43 relationships **wait for your decision**. 33 are generic `related-to`
-  links, which do not ship before a review
-  ([ADR-0146](../adr/0146-retain-llm-related-to.md)).
+- 43 relationships **wait for your decision**. 33 are generic
+  links: STIX does not list that verb for those two types, so they would ship as
+  `related-to`, and only after a review ([ADR-0146](../adr/0146-retain-llm-related-to.md)).
 - 20 are accepted by default (the API gives `"accepted": true` with
   `"decision_origin": "default"`). Most of them still do not ship, and the ledger
   says why. For example `cyber threat actors drops China Chopper` is
