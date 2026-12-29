@@ -1,0 +1,172 @@
+{
+  "format": "ttp-barrier-bench/1",
+  "reports": 13,
+  "passages": 291,
+  "skipped": {
+    "quote_not_found": 92,
+    "technique_not_in_attack": 75
+  },
+  "context_characters": 600,
+  "modes": {
+    "select": {
+      "mode": "select",
+      "passages": 291,
+      "calls": 291,
+      "median_call_seconds": 13.5,
+      "categories": {
+        "true": {
+          "pairs": 1064,
+          "kept": 822,
+          "refused": 227,
+          "review": 15,
+          "error": 0,
+          "kept_share": 0.773,
+          "ci95": [
+            0.746,
+            0.808
+          ]
+        },
+        "near": {
+          "pairs": 297,
+          "kept": 9,
+          "refused": 287,
+          "review": 1,
+          "error": 0,
+          "kept_share": 0.03,
+          "ci95": [
+            0.012,
+            0.047
+          ]
+        },
+        "parent_or_sub": {
+          "pairs": 195,
+          "kept": 24,
+          "refused": 170,
+          "review": 1,
+          "error": 0,
+          "kept_share": 0.123,
+          "ci95": [
+            0.073,
+            0.187
+          ]
+        },
+        "other_tactic": {
+          "pairs": 301,
+          "kept": 3,
+          "refused": 298,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.01,
+          "ci95": [
+            0.0,
+            0.017
+          ]
+        },
+        "elsewhere": {
+          "pairs": 265,
+          "kept": 12,
+          "refused": 253,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.045,
+          "ci95": [
+            0.021,
+            0.092
+          ]
+        },
+        "not_stated": {
+          "pairs": 18,
+          "kept": 3,
+          "refused": 15,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.167,
+          "ci95": [
+            0.0,
+            0.294
+          ]
+        }
+      }
+    },
+    "verify": {
+      "mode": "verify",
+      "passages": 291,
+      "calls": 291,
+      "median_call_seconds": 14.1,
+      "categories": {
+        "true": {
+          "pairs": 1064,
+          "kept": 844,
+          "refused": 220,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.793,
+          "ci95": [
+            0.756,
+            0.83
+          ]
+        },
+        "near": {
+          "pairs": 297,
+          "kept": 14,
+          "refused": 283,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.047,
+          "ci95": [
+            0.018,
+            0.077
+          ]
+        },
+        "parent_or_sub": {
+          "pairs": 195,
+          "kept": 111,
+          "refused": 84,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.569,
+          "ci95": [
+            0.494,
+            0.653
+          ]
+        },
+        "other_tactic": {
+          "pairs": 301,
+          "kept": 4,
+          "refused": 297,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.013,
+          "ci95": [
+            0.005,
+            0.021
+          ]
+        },
+        "elsewhere": {
+          "pairs": 265,
+          "kept": 15,
+          "refused": 250,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.057,
+          "ci95": [
+            0.023,
+            0.122
+          ]
+        },
+        "not_stated": {
+          "pairs": 18,
+          "kept": 3,
+          "refused": 15,
+          "review": 0,
+          "error": 0,
+          "kept_share": 0.167,
+          "ci95": [
+            0.045,
+            0.333
+          ]
+        }
+      }
+    }
+  }
+}
