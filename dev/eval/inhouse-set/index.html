@@ -8124,6 +8124,39 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#an-indicator-cited-several-times-added-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An indicator cited several times (added on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#relationships-the-annotation-missed-measured-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relationships the annotation missed (measured on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#detection-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detection rules
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -10740,6 +10773,39 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#an-indicator-cited-several-times-added-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        An indicator cited several times (added on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#relationships-the-annotation-missed-measured-on-2026-12-29" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Relationships the annotation missed (measured on 2026-12-29)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#detection-rules" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detection rules
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -11419,12 +11485,77 @@ No report cites a GHSA identifier, so the set cannot measure the pair GHSA–CVE
 organisations they gave 205 and 162 entries, 105 of them the same (F1 0.57). Most differences are one name for several
 ("country A and country B"), a longer form of a name, or a vendor that only one of them saw. For the advice, 28 of Mistral's
 44 sentences were also in Haiku's list, 23 of them with the same kind.</p>
+<h3 id="an-indicator-cited-several-times-added-on-2026-12-29">An indicator cited several times (added on 2026-12-29)<a class="headerlink" href="#an-indicator-cited-several-times-added-on-2026-12-29" title="Permanent link">&para;</a></h3>
+<p>69 indicators of the 12 distinct reports are written at two places or more. Each place has its own role and dates
+(<a href="../annotation-guide/">guide, section 8</a>, <code>places</code>): 193 places, 32 of them with a date. Only the whole value counts: a longer
+host name or path is not a place of the shorter one.</p>
+<ul>
+<li><strong>No indicator is contradicted.</strong> Two have two different dates, both true: one file on two days, one address used in two
+  months. One address is "controlled by the attacker" at one place and "a compromised server" at others.</li>
+<li>So the set has no case of contradiction to measure.</li>
+</ul>
+<p>Two AI models read 191 of the places alone (<code>mistral-5-nano</code>, Claude Haiku), and gave the same role at 162 and the same date at 182.
+Claude Opus read the last two, and ruled:</p>
+<ul>
+<li>on the 29 places where the roles differ. 19 are in one report, a cyber exercise: for 17 of them the text does not say on which
+  side the machine is, and the role is <code>undetermined</code>. For two sites, one model saw a contradiction, because the extracted text
+  had lost a name; the report has none.</li>
+<li>against both models at 19 places: 16 name a vulnerability, which is on no side (<code>undetermined</code>), and 3 name the agent of an open
+  source tool (<code>legitimate_abused</code>).</li>
+</ul>
+<p>No person read them again.</p>
+<h3 id="relationships-the-annotation-missed-measured-on-2026-12-29">Relationships the annotation missed (measured on 2026-12-29)<a class="headerlink" href="#relationships-the-annotation-missed-measured-on-2026-12-29" title="Permanent link">&para;</a></h3>
+<p>An annotator who reads a whole report can forget a link that it states. To count how many, 66 passages of 900 characters were
+drawn at random, up to six for each of the 12 distinct reports, among those that write at least two annotated names. The draw did not look at
+the relationships of the gold or at any output of the pipeline. Two AI models listed the links that each passage states; the victims
+(<code>targets</code>) were left out. A pair is counted once for each passage that gives it. Its type and direction are not compared.</p>
+<table>
+<thead>
+<tr>
+<th>Pairs that at least one reader gave</th>
+<th style="text-align: right;">106</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>already in the gold</td>
+<td style="text-align: right;">68</td>
+</tr>
+<tr>
+<td><strong>missing from the gold, and stated</strong></td>
+<td style="text-align: right;"><strong>16</strong></td>
+</tr>
+<tr>
+<td>the same fact, annotated on another name (the tool and not its file)</td>
+<td style="text-align: right;">4</td>
+</tr>
+<tr>
+<td>wrong, or not a relationship for the guide</td>
+<td style="text-align: right;">18</td>
+</tr>
+</tbody>
+</table>
+<p><strong>So in these passages the gold misses 16 pairs out of 84 (68 + 16), about one in five.</strong> Counted once in all, they are 16 out of 72. Some relationships that a score counts
+as wrong are therefore right, and the precision published on relationships is probably too low.</p>
+<ul>
+<li>Half of the 16 are in the exercise report, six of them a script and the commands that it runs. Without that report, 8 pairs
+  are missing.</li>
+<li>Claude Opus ruled on the 38 pairs outside the gold. A link that neither model saw is not counted, so more may be missing.</li>
+<li>Six passages for each report (five and one for the two that have no more), whatever its length: this is not a rate for the
+  whole set.</li>
+<li>The 16 were <strong>not added</strong>. Correcting only the passages drawn would make the set uneven.</li>
+</ul>
+<h3 id="detection-rules">Detection rules<a class="headerlink" href="#detection-rules" title="Permanent link">&para;</a></h3>
+<p>Two reports print YARA rules: 54 in <code>apt44-mandiant-2024</code> and one in <code>cert-polska-energy-2025</code>. For 52 of the 55, the name of the
+rule gives its malware. The other three have a general name; a column of the table gives the malware. <strong>The gold holds no
+relationship for a rule</strong>, so <code>relations.covered</code> leaves out those that the pipeline makes, and no score says whether they are right.</p>
 <h2 id="what-is-missing">What is missing<a class="headerlink" href="#what-is-missing" title="Permanent link">&para;</a></h2>
 <ul>
 <li><strong>French reports: two, short, from one publisher.</strong> They show whether French is read, not how well in general.</li>
 <li><strong>A dedicated negative case: none since 2026-11-07.</strong> The Caturegli paper
   (a text full of example domains that are not IoCs) was removed. The 39
   <code>negatives</code> that remain sit inside the other reports.</li>
+<li><strong>Independent cases for named campaigns: few.</strong> 8 names, in two events. A score on campaigns says little.</li>
 <li><strong>A real scan: none.</strong> <code>certfr-2026-cti-009-scan</code> is clean, made from the PDF: a page printed, handled and scanned is
   harder to read.</li>
 <li><strong>A second person.</strong> The second annotation is an AI's. Nobody is available, so the double annotation by a person is

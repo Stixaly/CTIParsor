@@ -9107,6 +9107,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What the proof of a right relationship looks like">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-shortest-proof-read-by-two-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The shortest proof, read by two models
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -9169,6 +9186,17 @@
     <span class="md-ellipsis">
       
         Cost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-second-checker-is-given-961" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a second checker is given (#961)
       
     </span>
   </a>
@@ -10792,6 +10820,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="What the proof of a right relationship looks like">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#the-shortest-proof-read-by-two-models" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        The shortest proof, read by two models
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -10854,6 +10899,17 @@
     <span class="md-ellipsis">
       
         Cost
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-a-second-checker-is-given-961" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What a second checker is given (#961)
       
     </span>
   </a>
@@ -11338,6 +11394,56 @@ the whole sentence is enough. In 64 cases the name is more than ten sentences ba
 "it". The nearest mention is not always the one that proves the link, so these are the cases that such a window could
 help, not those it would solve. A "sentence" is what <code>pipeline/evidence_span.py</code> cuts: a table or a list without a full
 stop can count as one, and "Mr. Name" as two.</p>
+<h4 id="the-shortest-proof-read-by-two-models">The shortest proof, read by two models<a class="headerlink" href="#the-shortest-proof-read-by-two-models" title="Permanent link">&para;</a></h4>
+<p>A name nearby is not a proof. So two AI models marked, for each link, the smallest set of sentences that proves it with nothing
+else: <code>mistral-5-nano</code> and Claude Haiku, without seeing each other's answer. They read 205 of the 260 relationships: the 27
+whose quote <code>locate</code> does not find are left out (8 have only one or two words), and so are the 28 of <code>greyvibe-withsecure-web</code>, a second form of a report of the
+set.</p>
+<table>
+<thead>
+<tr>
+<th>What proves the link</th>
+<th style="text-align: right;">Mistral</th>
+<th style="text-align: right;">Haiku</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>the sentence of the quote alone</td>
+<td style="text-align: right;">33</td>
+<td style="text-align: right;">33</td>
+</tr>
+<tr>
+<td>that sentence and one more</td>
+<td style="text-align: right;">117</td>
+<td style="text-align: right;">121</td>
+</tr>
+<tr>
+<td>that sentence and two more, or more than two</td>
+<td style="text-align: right;">38</td>
+<td style="text-align: right;">23</td>
+</tr>
+<tr>
+<td>the sentences shown do not prove it</td>
+<td style="text-align: right;">17</td>
+<td style="text-align: right;">28</td>
+</tr>
+</tbody>
+</table>
+<p>They fall on the same line of this table for 161 relationships out of 205. What the added sentence brings, for most: who
+"the group" or "it" is (73 and 62), or another fact (60 and 33). Less often, a title (11 and 31) or a line of a table (4 and 10).</p>
+<p><strong>All the proof is in the quoted sentence and the three before it for 70 relationships (Mistral) or 65 (Haiku) out of 205</strong>,
+about one in three. That is less than the table above suggests, because the nearest mention of a name often proves nothing.
+When something must be added, it is most often more than ten sentences back (72 and 66).</p>
+<p>One of the readers found no proof for 30 relationships, or neither did. Claude Opus went back to the reports for these:</p>
+<ul>
+<li><strong>20 are in one list of tools</strong>, in <code>apt44-mandiant-2024</code>. Each line says what a tool does, not that the group uses it. One
+  sentence at the start of the chapter says it for the whole list. No window around the quote reaches it.</li>
+<li><strong>6 name a value that the sentences do not write</strong>: it is in a figure, or in the list of indicators at the end.</li>
+<li><strong>4 are proved by the report</strong>: a table of indicators or the text around gives the link.</li>
+</ul>
+<p>None of the 30 was found wrong. <strong>No person read these answers.</strong> The two models disagree on where "the report states it" ends and "it
+follows from it" begins (58 relationships), so that count is not published as a result.</p>
 <p>The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
 which relationships need two passages.</p>
 <h3 id="frozen-passages-by-cause-of-error">Frozen passages, by cause of error<a class="headerlink" href="#frozen-passages-by-cause-of-error" title="Permanent link">&para;</a></h3>
@@ -11607,10 +11713,85 @@ unclear were changed before the measure.</p>
 </tr>
 </tbody>
 </table>
+<h3 id="what-a-second-checker-is-given-961">What a second checker is given (#961)<a class="headerlink" href="#what-a-second-checker-is-given-961" title="Permanent link">&para;</a></h3>
+<p><a href="https://github.com/Stixaly/CTIParsor/issues/961">#961</a> is to try a small independent model as a second opinion on 3d. It can start from
+the cases below, which are invented and in the repository, and from the choices they call for.</p>
+<table>
+<thead>
+<tr>
+<th>Cases</th>
+<th>File</th>
+<th>What they test</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>20 passages, 10 causes, two languages</td>
+<td><code>evaluation/relation_causes_1022.json</code></td>
+<td>one right and one wrong claim for each cause</td>
+</tr>
+<tr>
+<td>6 passages, 9 versions each</td>
+<td><code>evaluation/assertion_changes_960.json</code></td>
+<td>date, denial, doubt, third party, earlier campaign, use that is over, antecedent</td>
+</tr>
+<tr>
+<td>changes of an annotated relationship</td>
+<td><code>evaluation/verifier_bench.py</code></td>
+<td>subject, object, type, direction, only named together; needs an annotation</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>What the text does</th>
+<th>What the check must answer</th>
+<th>What 3d does today</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>states the link</td>
+<td>keep</td>
+<td>keeps 0.63 of the right ones</td>
+</tr>
+<tr>
+<td>denies it</td>
+<td>mark denied, never as true</td>
+<td>right on the passages</td>
+</tr>
+<tr>
+<td>"may have", "possibly"</td>
+<td>mark hypothetical</td>
+<td>says probable: to correct</td>
+</tr>
+<tr>
+<td>says that the use is over</td>
+<td>keep, marked past</td>
+<td>marks denied: to correct (<a href="https://github.com/Stixaly/CTIParsor/issues/1835">#1835</a>)</td>
+</tr>
+<tr>
+<td>a third party says it</td>
+<td>keep, with its source</td>
+<td>right on the passages</td>
+</tr>
+<tr>
+<td>only names the two together</td>
+<td>refuse</td>
+<td>keeps 0.26: the weakest point</td>
+</tr>
+<tr>
+<td>gives the link in several sentences</td>
+<td>keep, with all of them</td>
+<td>must be shown more than the sentences near the quote</td>
+</tr>
+</tbody>
+</table>
 <h3 id="limits">Limits<a class="headerlink" href="#limits" title="Permanent link">&para;</a></h3>
 <ul>
 <li>One pass at temperature 0.6, except for the cases of #670 and the changed sentences: two passes would differ. The intervals draw the events again, not the answers.</li>
-<li>One model, nine events. The model is not the qualified one, whose server no longer exists (#944).</li>
+<li>One model, nine events. <code>mistral-5-nano</code> is the qualified model since 2026-12-29 (<a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>); it was a candidate when this was measured.</li>
 <li>3e is here the same model twice. Two different models may agree less, or better.</li>
 <li>The annotation and the readings were prepared by AI models; one person ruled on part of the doubtful cases of the first.</li>
 </ul>

@@ -10808,9 +10808,9 @@ report mentions a behaviour without saying it happened. See
   (case is ignored when scoring).</li>
 <li>Include IoCs that sit in tables, appendices, figures and screenshots —
   those are exactly what ingestion loses.</li>
-<li>Do <strong>not</strong> annotate legitimate infrastructure the report names as abused
-  or benign (<code>update.microsoft.com</code> used for a lookalike comparison); add it
-  to <code>negatives</code> if the pipeline is likely to pick it up.</li>
+<li>An address of a legitimate service, or of a compromised site, that the attacker uses for the attack is an IoC, with
+  the role <code>legitimate_abused</code> (section 8). Do <strong>not</strong> annotate an address that the report only compares with, or calls
+  benign (<code>update.microsoft.com</code> beside its lookalike); add it to <code>negatives</code> if the pipeline is likely to pick it up.</li>
 </ul>
 <h3 id="21-observables-that-are-not-iocs-observables">2.1 Observables that are not IoCs (<code>observables</code>)<a class="headerlink" href="#21-observables-that-are-not-iocs-observables" title="Permanent link">&para;</a></h3>
 <p>A report often lists, in an IoC table or a YARA rule, values that are real
@@ -10854,6 +10854,44 @@ into an Indicator (<code>observables.as_indicator</code>).</p>
 <p>Give the name as written most often in the report in <code>value</code>, every other
 name used for the same thing in <code>aliases</code> (Solorigate for SUNBURST). One
 entry per real-world thing, not per mention.</p>
+<p><strong>Which type, when two seem right:</strong></p>
+<table>
+<thead>
+<tr>
+<th>The report shows</th>
+<th>Annotate</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>a program written for malicious purposes</td>
+<td><code>malware</code></td>
+</tr>
+<tr>
+<td>an offensive tool that security teams use too (Cobalt Strike, Mimikatz, Metasploit, Impacket)</td>
+<td><code>tool</code></td>
+</tr>
+<tr>
+<td>a legitimate program that the attacker brings or runs (a remote access agent, an archiver)</td>
+<td><code>tool</code></td>
+</tr>
+<tr>
+<td>a command of the system that the attacker runs</td>
+<td><code>tool</code></td>
+</tr>
+<tr>
+<td>a service on the internet that the attacker abuses (a file sharing site, a messaging API)</td>
+<td><code>tool</code>; an address of it that the report gives is an IoC with the role <code>legitimate_abused</code></td>
+</tr>
+<tr>
+<td>the same program, used by the victim or the defenders only</td>
+<td>nothing</td>
+</tr>
+</tbody>
+</table>
+<p><strong>One entry or two:</strong> another spelling, a version or a short form of the name is an alias ("Nacre 2.0", « Nacre, aussi appelé
+Perle »), except for Industroyer and Industroyer2 (section 9). Another program made from the first, which the report names and describes apart, is a second entry, linked by
+<code>variant-of</code> when the report says so. "Similar to Nacre" is neither an alias nor a variant.</p>
 <h2 id="4-techniques-techniques">4. Techniques (<code>techniques</code>)<a class="headerlink" href="#4-techniques-techniques" title="Permanent link">&para;</a></h2>
 <ul>
 <li><code>kind: explicit</code> — the report names the technique or its ATT&amp;CK id.
@@ -10914,6 +10952,33 @@ The score counts how many of them the pipeline wrongly outputs.</p>
 <p>A person sets it after reading the sentence. <code>why: negated</code> never becomes a denial by itself, and the field changes no
 verdict: it says how to read one (<a href="../negative-relations-1407/">negative-relations-1407.md</a>). A technique has none, because
 a STIX technique carries no polarity.</p>
+<p><strong>Partial negation, in French too:</strong> read what the negation bears on.</p>
+<table>
+<thead>
+<tr>
+<th>Sentence</th>
+<th>Negative case?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>« Orion n'a pas utilisé Nacre »</td>
+<td>yes: it denies the use</td>
+</tr>
+<tr>
+<td>« Orion n'a utilisé Nacre que sur les serveurs »</td>
+<td>no: it states the use</td>
+</tr>
+<tr>
+<td>« Orion n'utilise pas seulement Nacre »</td>
+<td>no: it states the use</td>
+</tr>
+<tr>
+<td>« Orion n'a pas utilisé Nacre sur les serveurs »</td>
+<td>no when the report states the use elsewhere; without that, the sentence leaves it open: <code>inconclusive</code></td>
+</tr>
+</tbody>
+</table>
 <h2 id="7-agreement">7. Agreement<a class="headerlink" href="#7-agreement" title="Permanent link">&para;</a></h2>
 <p>For 3 to 5 reports, a second annotator annotates <strong>independently</strong> (from the
 source file, not from your gold), stored apart in
@@ -10952,6 +11017,12 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 <td><code>role</code></td>
 <td>what the address or file is in this report: <code>malicious</code>, <code>victim</code>, <code>legitimate_abused</code>, <code>neutralized</code>, <code>reference</code>, <code>undetermined</code></td>
 <td><code>"role": "neutralized"</code> for a sinkholed domain</td>
+</tr>
+<tr>
+<td><code>iocs</code></td>
+<td><code>places</code></td>
+<td>for a value written several times, one <code>{quote, role, dates}</code> for each place, in the order of the text</td>
+<td>see below</td>
 </tr>
 <tr>
 <td><code>entities</code></td>
@@ -10994,6 +11065,9 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 <ul>
 <li><strong>Dates.</strong> Write only what the text gives: <code>2022</code>, <code>2022-04</code> or <code>2022-04-08</code>. "In April" with no year is no date. An
   empty list says that you looked and that the report gives none.</li>
+<li><strong><code>places</code></strong>: judge each place with its own sentence. Two places may differ, and even contradict each other: write both, and
+  do not choose. The dates keep the precision of the text, and an empty list says that this place gives none. <code>role</code>, beside
+  <code>places</code>, stays the answer for the whole report.</li>
 <li><strong><code>status</code></strong> has four keys, all needed: <code>polarity</code> (<code>affirmed</code>, <code>denied</code>), <code>modality</code> (<code>certain</code>, <code>probable</code>,
   <code>hypothetical</code>), <code>epoch</code> (<code>current</code>, <code>past</code>) and <code>source</code> (<code>report</code>, <code>named_third_party</code>). For a third party, add
   <code>source_name</code>. It is not the <code>assertion</code> of section 5, which only says whether the report states the relation.</li>
