@@ -59,6 +59,8 @@ LEASE_TIMEOUT_S = env_int("WORKER_LEASE_TIMEOUT_S", default=180)
 # killing it.
 STOP_CHECK_S = 5.0
 STOP_JOIN_S = 5.0
+# A run that wrote its own result may take this long to exit before the loop stops it (#1831).
+FINISH_GRACE_S = 60.0
 # A job whose lease expired is requeued while it has been claimed fewer times than this (ADR-0097 item 20).
 JOB_MAX_ATTEMPTS = env_int("JOB_MAX_ATTEMPTS", default=3)
 # A rebuild whose lease expired is requeued while it has been claimed fewer times than this (#1063).
@@ -810,6 +812,7 @@ class WorkerLoop:
         self._last_sweep = float("-inf")   # -inf for the same reason as _last_heartbeat (#1562)
         # -inf: the first stop_cancelled_if_due of a loop always reads the running jobs' statuses (#1150).
         self._last_stop_check = float("-inf")
+        self._finished_since: dict[str, float] = {}       # job_id -> first stop pass that saw it finished (#1831)
         self._spawn = spawn
         # The rebuild runner; resolved at call time so tests can replace the module's run_rebuild.
         self._rebuild_runner = None
@@ -1141,13 +1144,19 @@ class WorkerLoop:
         Such a subprocess is terminated, joined for at most STOP_JOIN_S seconds and killed if it
         survives.  Nothing is written -- the cancel route owns the terminal state, and a
         reclaimed job's status belongs to whoever holds it -- and the slot is freed here: the
-        watcher's exit report frees it too, and both are idempotent."""
+        watcher's exit report frees it too, and both are idempotent.
+
+        A run that finished by itself is left alone (#1831): it writes its status and releases its
+        lease, then it still cleans up before it exits.  It has FINISH_GRACE_S seconds for that.  A run
+        whose job another loop has ended looks the same and gets the same delay: it can write nothing."""
         now = now or time.monotonic()
         if now - self._last_stop_check < STOP_CHECK_S:
             return 0
         self._last_stop_check = now
         stopped = 0
-        for job_id in self.running_ids:
+        running = self.running_ids
+        self._finished_since = {j: t for j, t in self._finished_since.items() if j in running}
+        for job_id in running:
             try:
                 with get_conn() as conn:
                     row = conn.execute("SELECT status, worker_id FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -1158,6 +1167,10 @@ class WorkerLoop:
             # the watcher would eventually report, this run is over as far as anyone cares.
             if row is not None and row["status"] != "cancelled" and row["worker_id"] == self.worker_id:
                 continue                       # still ours and still running
+            finished = (row is not None and row["worker_id"] is None
+                        and row["status"] not in ("queued", "processing", "cancelled"))
+            if finished and now - self._finished_since.setdefault(job_id, now) < FINISH_GRACE_S:
+                continue                       # the job has its final status: let the run exit
             with self._lock:
                 # A None handle is a spawn still in flight (_kick_locked): popping it here would drop the handle
                 # the spawn is about to record, and the process would run uncounted. The next pass stops it (#1561).
@@ -1169,6 +1182,8 @@ class WorkerLoop:
                 reason = "deleted"
             elif row["status"] == "cancelled":
                 reason = "cancelled"
+            elif finished:
+                reason = f"finished ({row['status']}) but still running after {FINISH_GRACE_S:g} s"
             else:
                 reason = f"reclaimed ({row['status']})"
             logger.info(f"[cancel] stopping the subprocess of job {one_line(job_id)}: {reason}")
