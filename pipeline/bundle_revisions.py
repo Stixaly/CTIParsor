@@ -529,6 +529,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "500 quoted detection rules of a report are checked and exported; a YARA rule over 65,536 characters "
      "is left out, also from a baseline bundle",
      "mapping"),
+    ("4afad56b", "2026-12-29",
+     "A relationship the report says has ended ships as past, no longer as denied; \"may have\" is hypothetical, no "
+     "longer probable; French words of time place a relationship in the past (#1835)",
+     "extraction"),
 )
 
 
