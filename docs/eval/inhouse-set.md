@@ -15,6 +15,50 @@ pre-annotation drafts come from `python -m evaluation preannotate <file>
 --doc-id <id>`; **a draft is biased towards what the pipeline already
 finds** — read the whole report.
 
+## State on 2026-12-28: version 3
+
+`data/eval/inhouse/` holds **14 files**, all `status: gold` with the 4 layers. Two of them are the same report as another
+file, in another form: `greyvibe-withsecure-web`, and `certfr-2026-cti-009-scan`, a scan simulated from the PDF.
+`danfoss-cold-chain-2026` and `certfr-2026-cti-009` describe the same attacks, and so do `cert-ua` and
+`industroyer2-eset-2022`. That leaves **10 independent events**: a measure that splits the set keeps the files of one event
+together (`FAMILIES` in `evaluation/relation_readings_1022.py`).
+
+| | IoCs | Entities | Techniques | Relationships | Negatives | Observables |
+|---|--:|--:|--:|--:|--:|--:|
+| The 8 files of 2026-11-07, as they were | 249 | 258 | 282 | 320 | 36 | 15 |
+| The same 8 files under version 3 | 249 | 258 | 383 | 345 | 34 | 15 |
+| The 6 new files | 119 | 47 | 86 | 46 | 5 | 12 |
+| **The set, version 3** | **368** | **305** | **469** | **391** | **39** | **27** |
+
+**What version 3 changed.** Four rules of the [guide](annotation-guide.md) and the industrial techniques, accepted by the
+maintainer: the group is the source of `uses`; `drops` when the loader drops or runs the payload, else `related-to`;
+`indicates` for a hash and for a file name; one technique for each behaviour described, at the most precise level. Two
+more rules: `past` means over before the activity described, and a technique that the same report shows in use gets no
+negative case. That is why the 8 files have 34 negatives and no longer 36.
+
+**Provenance.** The new files were annotated by a Claude model that read each report whole and saw no output of the
+pipeline. The maintainer ruled on 16 points. The changes of version 3 were proposed by an AI and settled by an AI under the
+rules above. **The other items were not read one by one by a person.** The second annotation of three reports is made by an
+AI too ([annotation-agreement-2026-12.md](annotation-agreement-2026-12.md)).
+
+**A score on version 3 does not compare with a score on the set of 2026-11-07**: the same run changes score when the gold changes.
+`inhouse-compare --allow-gold-change` says how much of each. The set of 2026-11-07 is kept in
+`data/eval/inhouse-2026-11-07/`, for the measures that used it.
+
+**The same runs under both versions.** Micro precision / recall on the bundle, the 8 files of 2026-11-07. The two runs of
+Mistral 5 Nano are those of #944 (2026-12-29).
+
+| | Run 1, set of 11-07 | Run 1, version 3 | Run 2, set of 11-07 | Run 2, version 3 |
+|---|---:|---:|---:|---:|
+| Techniques | 0.70 / 0.76 | 0.85 / 0.68 | 0.68 / 0.73 | 0.84 / 0.67 |
+| Relationships, covered kinds | 0.45 / 0.30 | 0.45 / 0.28 | 0.46 / 0.36 | 0.46 / 0.34 |
+
+IoCs and entities do not move: version 3 left them as they were. The techniques gain precision because version 3 adds
+techniques that the reports describe and that counted as wrong. They lose recall for the same reason. **No run has read
+the 6 new files yet.**
+
+The victims (`targets`) are still not annotated: one relationship in the whole set.
+
 ## State on 2026-11-07
 
 `data/eval/inhouse/` holds **8 reports**, all `status: gold`, each with the 4
@@ -100,7 +144,7 @@ annotator's gold lives in `data/eval/inhouse-second/<doc_id>/gold.json` (same
 format, checked by `inhouse-check` too). `python -m evaluation agreement A B`
 publishes, alongside the per-layer F1, the **`pair`** deduced from the two
 golds' `annotator`: `human/human`, `human/ai`, `ai/ai` (an `annotator`
-starting with `ai:` is an AI). The three levels are distinct and reported as
+starting with `ai:` is an AI; a gold with `"prepared_by": "ai"` is `ai-assisted`). The levels are distinct and reported as
 such.
 
 `inhouse-compare` refuses (exit 2) two reports whose gold hashes differ;
@@ -130,16 +174,68 @@ enables.
 Three reports in double annotation (the shortest three), as the guide asks;
 `python -m evaluation agreement <gold_a.json> <gold_b.json>` scores them.
 
+### Added on 2026-12-28
+
+| doc_id | Source | Format | What it measures |
+|---|---|---|---|
+| `certfr-2026-cti-009` | C4 (France), on Iranian actors, 2026-11-09 | PDF, 5 p, French | a report in French, attribution to named units |
+| `certfr-2026-cti-009-scan` | the same report | PDF without text, made from it | reading a scan: the same facts, through OCR |
+| `certfr-2026-cti-011` | C4 (France), on offensive agentic tools, 2026-12-21 | PDF, 2 p, French | a short advisory with one IoC and no relationship to find |
+| `danfoss-cold-chain-2026` | *The cold chain on fire*, on the attacks of October 2026 | PDF printed from the web, 1 long page | industrial techniques; same event as `certfr-2026-cti-009` |
+| `sekoia-apt29-watering-holes-2026` | Sekoia, *Poisoned Source* | PDF made from the web page, 20 p | mobile targets, long IoC lists, hashes cut in the source |
+| `wiz-agentic-attacks-2026` | Wiz, *Agentic Attacks: In The Wild* | PDF made from the web page, 12 p | cloud intrusions, 74 IoCs, few relationships |
+
+### What the set covers, by event
+
+A **–** is an empty cell: nothing can be said there.
+
+| | Events | Which |
+|---|--:|---|
+| State or military group | 4 | APT44, Ukraine 2022, France 2026, APT29 |
+| Group that this page does not class | 2 | GREYVIBE, Poland 2025 |
+| Crime | 1 | ShinyHunters |
+| Attack on industrial equipment | 3 | Poland 2025, Ukraine 2022, France 2026 |
+| Cloud or AI agents | 2 | `wiz`, `certfr-2026-cti-011` |
+| Cyber exercise | 1 | `intelsq1` |
+| Notice of a national CERT or agency | 4 | Poland 2025, Ukraine 2022, France 2026, `certfr-2026-cti-011` |
+| Report on one malware | 1 | Ukraine 2022 (ESET) |
+| Report on one vulnerability | – | |
+| Ransomware | – | |
+| English | 9 | all but `certfr-2026-cti-011` |
+| French | 2 | France 2026, `certfr-2026-cti-011` |
+| Ukrainian | 1 | Ukraine 2022 |
+| Two languages in one report | – | |
+| A real scan | – | one made from a PDF |
+| Two reports that contradict each other | – | |
+| A report with no indicator | 1 | France 2026 (two files of three) |
+| A report where nothing should be found | – | |
+| Named campaigns | 2 | 8 names, in GREYVIBE and `wiz` |
+
+An event can be on several lines. The set is concentrated:
+
+| | Two largest events | Their share |
+|---|---|--:|
+| Relationships | APT44 (124), GREYVIBE (115) | 239 of 391 (61 %) |
+| Entities | APT44 (99), GREYVIBE (80) | 179 of 305 (59 %) |
+| Techniques | GREYVIBE (127), Poland 2025 (89) | 216 of 469 (46 %) |
+| IoCs | `wiz` (74), GREYVIBE (70) | 144 of 368 (39 %) |
+
+So a micro score on relationships is mostly a score on two events: read the macro score and the intervals by event beside it.
+
+**All 14 files are for measuring.** The manifest puts each one in the partition `final`: none may be used to choose a
+threshold, a prompt or an example. AnnoCTR train and dev are for that. The 8 older files are not blind, though: their errors
+were studied to decide what to fix.
+
 ## What is missing
 
-- **French reports: none.** The audits ask for five, CERT-FR among them
-  (`CERTFR-2025-CTI-00x` PDFs are public). Drop them in `data/eval/inhouse/`
-  with the same commands; multilingual quality is otherwise unmeasured.
+- **French reports: two, short, from one publisher.** They show whether French is read, not how well in general.
 - **A dedicated negative case: none since 2026-11-07.** The Caturegli paper
-  (a text full of example domains that are not IoCs) was removed. The 36
+  (a text full of example domains that are not IoCs) was removed. The 39
   `negatives` that remain sit inside the other reports.
-- **Scanned PDFs: none fully scanned.** A scanned advisory
-  (a CERT bulletin printed and scanned) is the missing case.
+- **A real scan: none.** `certfr-2026-cti-009-scan` is clean, made from the PDF: a page printed, handled and scanned is
+  harder to read.
+- **A second person.** The second annotation is an AI's. Nobody is available, so the double annotation by a person is
+  postponed ([#1827](https://github.com/Stixaly/CTIParsor/issues/1827)).
 - The Locked Shields exercise documents on this workstation are TLP:GREEN
   and were left out on purpose.
 
@@ -167,6 +263,12 @@ Three reports in double annotation (the shortest three), as the guide asks;
 | `industroyer2-eset-2022` | a page turned into a PDF | en | 2408873 | `f2edd67ced058978e49e8fe34ad064bee787ff011457e143240be4b5d1b2628a` |
 | `intelsq1-day0-html` | a page saved as HTML | en | 5687686 | `452826965b8bf87b6a1716e3c4127f7815fed914bf359209e6ee67d74117b14c` |
 | `shinyhunters-gcb-2026` | a page printed from a browser | en | 878578 | `b75d9fae8c88dd130379d02c6353db4daeae4b82f837a116bf05d5ce57cf2c3b` |
+| `certfr-2026-cti-009` | the publisher's PDF | fr | 434553 | `a5d67f6b0c306950a52f48d19d47ea6045abd20adf0c61234429404114216bd9` |
+| `certfr-2026-cti-009-scan` | made from the previous file | fr | 1889362 | `a98e12079181faf45148f4e3bcd28e6e3d4c3c1c90c62af957aa74338099072e` |
+| `certfr-2026-cti-011` | the publisher's PDF | fr | 340413 | `2fd37b7dbd28923a81cef100f8f423feab5e6d2944cb0db4ae51f4af42df2888` |
+| `danfoss-cold-chain-2026` | a page printed from a browser | en | 1691429 | `6a83e1d4cbcf14449fff329d41649065a7c78a9eca722cfad8fb3643f8e4d2da` |
+| `sekoia-apt29-watering-holes-2026` | a page turned into a PDF | en | 5771811 | `bfc693ad815c0c1107561c72441a2a301f57e7e76635fecd02b48d15ca83ff69` |
+| `wiz-agentic-attacks-2026` | a page turned into a PDF | en | 1537853 | `01fce2f9280529dffe068cc93270b432a9808ac4b327b91cef093d8ef2daf5ee` |
 
 The address each file was fetched from was **not recorded**. *Selection* gives the publisher and the title.
 
@@ -178,7 +280,7 @@ The address each file was fetched from was **not recorded**. *Selection* gives t
 4. `python -m evaluation.gold_fields check`: each source file against its fingerprint.
 5. `python -m evaluation inhouse-run --name <run>`, then `inhouse-score --name <run> --from bundle`.
 
-**Only the three publisher's PDFs can match their fingerprint**, and only if the publisher has not replaced them. A page
+**Only the five publisher's PDFs can match their fingerprint**, and only if the publisher has not replaced them. A page
 printed again never gives the same bytes. A different file is another set: its text, its tables and its layout
 can change what is read, so its scores do not compare with the published ones. For the same bytes, ask the maintainer,
 who can pass on a file only if its rights allow it.

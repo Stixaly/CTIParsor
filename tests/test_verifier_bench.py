@@ -161,7 +161,7 @@ def test_schema_json_de_sortie_stable(mini_gold, tmp_path):
     for b in vb.BARRIERES:
         e = report["barrieres"][b]
         if e["state"] == vb.MESUREE:
-            assert set(e) == {"state", "counts"}
+            assert set(e) == {"state", "counts", "erreurs", "appels", "secondes"}
             assert set(e["counts"]) == {"tp", "fp", "fn", "precision", "recall", "f1"}
         else:
             assert set(e) == {"state"}
@@ -171,7 +171,7 @@ def test_schema_json_de_sortie_stable(mini_gold, tmp_path):
     assert set(report["matrice"]) == set(vb.BARRIERES)
     assert report["matrice"]["3b"] is not None
     for cat in vb.CATEGORIES:
-        assert set(report["matrice"]["3b"][cat]) == {"retenu", "non_retenu"}
+        assert set(report["matrice"]["3b"][cat]) == {"retenu", "non_retenu", "erreur"}
     for it in report["items"]:
         assert set(it) == {"doc_id", "source", "type", "target", "categorie", "vrai", "base", "verdicts"}
         assert set(it["verdicts"]) == set(vb.BARRIERES)
@@ -226,3 +226,9 @@ def test_verdicts_sont_indexes_par_document_pas_par_triplet_seul(tmp_path):
            for it in report["items"]}
     assert v3b[("doc-x", "Conti", "uses", "Ryuk")] == vb.RETENU
     assert v3b[("doc-y", "Conti", "uses", "Ryuk")] == vb.REJETE
+
+
+def test_3b_finds_a_defanged_address_as_the_product_does():
+    text = "Oldrat calls evil[.]com and notevil[.]com."
+    assert vb.nom_dans_texte("evil.com", text) and vb.nom_dans_texte("Oldrat", text)
+    assert not vb.nom_dans_texte("vil.com", text) and not vb.nom_dans_texte("", text)

@@ -22,17 +22,24 @@ Barrières mesurées séparément, sur le texte du document :
   - 3d  `verify_relationships(text, result, llm_fn, ...)` — `llm_fn` est INJECTÉ
     (point d'ancrage du banc) : avec `--llm auto` c'est le vrai `_call_llm`,
     avec `--llm off` la barrière est `non_mesuree` et `llm_fn` n'est jamais
-    appelé. Verdicts : retenu (vérifiée avec une quote dans le texte), rejeté
+    appelé. Verdicts : retenu (vérifiée avec une quote dans le texte), marqué
+    (gardée avec le statut nié ou hypothétique, ADR-0119 : non affirmée), rejeté
     (réfutée), indéterminé (mise de côté pour revue, ADR-0082) ;
   - 3e  `reconcile(primary, secondary)` — `secondary` est produit par un appel
-    LLM réel (`--llm auto`) qui liste les relations du texte ; corrobore
+    LLM réel (`--llm auto`) au MÊME modèle, qui liste les relations du texte ; corrobore
     (confiance augmentée) ou non_corroboré (pénalisé : -0.20, observed ->
     reported). `non_mesuree` avec `--llm off`.
 
 L'étape 3f juge des techniques, pas des relations : son banc est `evaluation/ttp_barrier_bench.py`,
 avec ses propres paires et son propre tableau.
 
-Sortie : JSON (schéma `verifier-bench/1`) + rapport Markdown, avec P/R/F1 par
+Un appel sans réponse, ou une réponse illisible, est une `erreur` : ni un rejet ni une mise en revue.
+L'item sort du P/R/F1 de la barrière et son nombre est affiché.
+
+Avec `lectures`, les items sont les relations d'un run jugées par des lecteurs (#1022) au lieu des mutations.
+Les barrières ensemble, les parts par catégorie et leurs intervalles : `evaluation/verifier_arms_960.py`.
+
+Sortie : JSON (schéma `verifier-bench/3`) + rapport Markdown, avec P/R/F1 par
 barrière, comptage par catégorie, matrice barrière × catégorie, et la
 re-baseline du F1 relations du code actuel sur le gold (même branche que
 `inhouse.score`, triples stricts). `non_mesuree` est un état affiché, jamais
@@ -42,14 +49,18 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import cast
 
 from evaluation import inhouse, metrics
+from evaluation import relation_readings_1022 as readings
+from models.schemas import STIX_RELATIONSHIP_TYPES
 
-FORMAT = "verifier-bench/1"
+FORMAT = "verifier-bench/3"
 
 # ── Constantes du schéma de sortie (testées par tests/test_verifier_bench.py) ──
 
@@ -57,13 +68,16 @@ CATEGORIE_VRAIE = "relation_vraie"
 CATEGORIES_MUTATIONS = ("mauvais_sujet", "mauvais_objet", "mauvais_type", "sens_inversé",
                        "niee_par_le_texte", "co_mention_sans_lien")
 CATEGORIES = (CATEGORIE_VRAIE, *CATEGORIES_MUTATIONS)
+CATEGORIES_LECTURES = ("lue_juste", "lue_fausse")   # relations d'un run, jugées par des lecteurs (#1022)
 BARRIERES = ("3b", "3d", "3e")
 
 RETENU = "retenu"
 REJETE = "rejete"
+MARQUE = "marque"                  # 3d : kept, but marked denied or hypothetical (ADR-0119): not affirmed
 INDETERMINE = "indetermine"        # 3d : claim held for review (ADR-0082), not shipped
-CORROBORE = "corrobore"            # 3e : proposed by the secondary model too
+CORROBORE = "corrobore"            # 3e : proposed by the secondary extraction too
 NON_CORROBORE = "non_corroboré"    # 3e : penalised (confidence -0.20, observed -> reported)
+ERREUR = "erreur"                  # no answer, or one that cannot be read: no verdict at all
 NON_MESUREE = "non_mesuree"
 MESUREE = "mesuree"
 NON_MESURE = "non_mesure"
@@ -223,6 +237,24 @@ def build_items(docs: list[inhouse.InhouseDoc]) -> list[Item]:
     return items
 
 
+def items_lus(data: dict, docs: list[inhouse.InhouseDoc]) -> list[Item]:
+    """The relationships of a run as items, right or wrong by the readings of #1022.  An undecidable one is
+    left out, and so is one of a report that is not in `docs`."""
+    readings.check(data)
+    connus = {d.doc_id for d in docs}
+    items = []
+    for r in data["relations"]:
+        if r["document"] not in connus:
+            continue
+        verdict = readings.final(r)["verdict"]
+        if verdict != "undecidable":
+            s, t, o = r["triple"]
+            vrai = verdict == "right"
+            categorie = CATEGORIES_LECTURES[0 if vrai else 1]
+            items.append(Item(r["document"], s, t, o, categorie, vrai, f"lecture {r['id']}"))
+    return items
+
+
 # ── Mesure par barrière ─────────────────────────────────────────────────────────
 
 def _texte_doc(doc: inhouse.InhouseDoc) -> str:
@@ -235,22 +267,50 @@ def _texte_doc(doc: inhouse.InhouseDoc) -> str:
         raise BenchError(f"{doc.doc_id}: texte du source illisible ({type(exc).__name__}: {exc})") from exc
 
 
-def _verdict_3b(item: Item, texte: str) -> str:
-    """Stage 3b as the issue scopes it: `_name_in_text` on the document text,
-    on both endpoints of the triple (a relationship survives 3b only when both
-    its endpoints are locatable in the text)."""
+def modele_document():
+    """The real model call for a whole report.  Without this limit `_call_llm` cuts the prompt at LLM_MAX_PROMPT_LENGTH
+    (one chunk): on a long report the claims and the answer format, which come last, were never sent."""
+    from functools import partial
+
+    from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, _call_llm
+
+    return partial(_call_llm, max_prompt_length=_DOC_MAX_PROMPT_LENGTH)
+
+
+@lru_cache(maxsize=4)
+def _refange(texte: str) -> str:
+    from pipeline.stage2_extraction import refang
+
+    return refang(texte).lower()
+
+
+def nom_dans_texte(nom: str, texte: str) -> bool:
+    """As Stage 3b looks for the end of a relationship: in the text, or whole in the refanged text (the text says
+    evil[.]com, the relationship evil.com)."""
     from pipeline.stage3b_validate import _name_in_text
 
-    if _name_in_text(item.source, texte) and _name_in_text(item.target, texte):
-        return RETENU
-    return REJETE
+    return bool(nom) and (_name_in_text(nom, texte) or bool(
+        re.search(r"(?<!\w)" + re.escape(nom.lower()) + r"(?!\w)", _refange(texte))))
 
 
-def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str, str], str]:
+def _verdict_3b(item: Item, texte: str) -> str:
+    """Stage 3b as the issue scopes it: both ends of the triple are in the document text."""
+    return RETENU if nom_dans_texte(item.source, texte) and nom_dans_texte(item.target, texte) else REJETE
+
+
+# The reasons Stage 3d gives when the model did not answer, or not readably.
+# A claim the answer skipped, or gave no true/false for, was not judged either.
+_PANNES_3D = {"verification call failed", "verification answer unparseable",
+              "verification answer silent on this claim", "verification gave no true/false verdict"}
+
+
+def _verdicts_3d(items: list[Item], texte: str, llm_fn,
+                 hold: bool | None = None) -> dict[tuple[str, str, str, str], str]:
     """Stage 3d on one document's whole item list, one call per batch of claims
     (STIX_VERIFY_BATCH_SIZE), exactly as the orchestrator runs it on the
-    document-level pass.  `llm_fn` is injected — the bench's anchor point."""
-    from models.schemas import EvidenceLabel
+    document-level pass.  `llm_fn` is injected — the bench's anchor point.
+    `hold` is the option of #670 (hold_non_statement); None reads the setting."""
+    from models.schemas import AssertionModality, AssertionPolarity, EvidenceLabel
     from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, LLMEnrichmentResult, RelationshipExtracted
     from pipeline.stage3d_verify import verify_relationships
 
@@ -259,10 +319,17 @@ def _verdicts_3d(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
                                   evidence_label=EvidenceLabel.OBSERVED) for i in items]
     out = cast(LLMEnrichmentResult, verify_relationships(
         texte, LLMEnrichmentResult(relationships=rels), llm_fn,
-        enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True))
+        enabled=True, max_prompt_chars=_DOC_MAX_PROMPT_LENGTH, document=True, hold_non_statement=hold))
     retenus = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships}
+    marques = {(r.source_value, r.relationship_type, r.target_value) for r in out.relationships
+               if r.assertion.polarity == AssertionPolarity.DENIED
+               or r.assertion.modality == AssertionModality.HYPOTHETICAL}
     indeter = {(r.source_value, r.relationship_type, r.target_value) for r in out.rel_review}
-    return {(i.doc_id, i.source, i.type, i.target): (RETENU if (i.source, i.type, i.target) in retenus
+    pannes = {(r.source_value, r.relationship_type, r.target_value) for r in out.rel_review
+              if getattr(r, "reason", None) in _PANNES_3D}
+    return {(i.doc_id, i.source, i.type, i.target): (MARQUE if (i.source, i.type, i.target) in marques
+                                                      else RETENU if (i.source, i.type, i.target) in retenus
+                                                      else ERREUR if (i.source, i.type, i.target) in pannes
                                                       else INDETERMINE if (i.source, i.type, i.target) in indeter
                                                       else REJETE)
             for i in items}
@@ -273,7 +340,7 @@ You are a Cyber Threat Intelligence (CTI) expert. You extract only what the text
 
 # The JSON example below is literal output text: its braces are escaped ({{ }}) so
 # `str.format` (pipeline.llm_parse.fit_text_kept) does not read them as fields —
-# only {text} is a placeholder.
+# only {text} is a placeholder left to it.
 _SECONDARY_TEMPLATE = """\
 Text excerpt:
 ---
@@ -282,22 +349,23 @@ Text excerpt:
 
 List every relationship the text explicitly states between two named entities
 (threat actors, malware families, tools, campaigns, IoCs).
+"type" is one of: {types}.
 Return ONLY a JSON array, one object per relationship, no surrounding text:
-[{{"source": "APT29", "type": "uses", "target": "SUNBURST"}}, ...]"""
+[{{"source": "APT29", "type": "uses", "target": "SUNBURST"}}, ...]""".replace(
+    "{types}", ", ".join(sorted(STIX_RELATIONSHIP_TYPES)))
 
 
-def _extraction_secondaire(texte: str, llm_fn) -> list:
-    """The secondary model of Stage 3e, as one real LLM call through the injected
-    `llm_fn`: the relationships the text states, as the second model would list
-    them.  An unparseable answer yields no proposal (every claim of the primary
-    is then non-corroborated)."""
+def _extraction_secondaire(texte: str, llm_fn) -> list | None:
+    """The secondary extraction of Stage 3e, as one real LLM call through the injected
+    `llm_fn`: the relationships the text states, listed by the same model without
+    seeing the claims; None when there is no answer or it cannot be read."""
     from pipeline.llm_parse import JsonScan, ScanExhausted, fit_report
     from pipeline.stage3_llm import _DOC_MAX_PROMPT_LENGTH, RelationshipExtracted
 
     prompt, rule = fit_report(_SECONDARY_TEMPLATE, texte, _DOC_MAX_PROMPT_LENGTH)
     raw = llm_fn(f"{_SECONDARY_SYSTEM}\n\n{rule}", prompt)
     if not raw:
-        return []
+        return None
     scan = JsonScan(raw)
     for i, ch in enumerate(raw):
         if ch != "[":
@@ -307,7 +375,7 @@ def _extraction_secondaire(texte: str, llm_fn) -> list:
         except json.JSONDecodeError:
             continue
         except ScanExhausted:
-            return []
+            return None
         if not isinstance(arr, list):
             continue
         out = []
@@ -316,8 +384,10 @@ def _extraction_secondaire(texte: str, llm_fn) -> list:
                     and all(isinstance(it.get(k), str) and it.get(k) for k in ("source", "type", "target"))):
                 out.append(RelationshipExtracted(source_value=it["source"], relationship_type=it["type"],
                                                  target_value=it["target"]))
+        if arr and not out:
+            continue                          # "[1]", or objects of another form: not the answer
         return out
-    return []
+    return None
 
 
 def _verdicts_3e(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, str, str], str]:
@@ -330,7 +400,10 @@ def _verdicts_3e(items: list[Item], texte: str, llm_fn) -> dict[tuple[str, str, 
     from pipeline.stage3_llm import LLMEnrichmentResult, RelationshipExtracted
     from pipeline.stage3e_consensus import reconcile
 
-    secondary = LLMEnrichmentResult(relationships=_extraction_secondaire(texte, llm_fn))
+    proposees = _extraction_secondaire(texte, llm_fn)
+    if proposees is None:
+        return {(i.doc_id, i.source, i.type, i.target): ERREUR for i in items}
+    secondary = LLMEnrichmentResult(relationships=proposees)
     primary = LLMEnrichmentResult(relationships=[
         RelationshipExtracted(source_value=i.source, relationship_type=i.type,
                              target_value=i.target, confidence=0.8,
@@ -391,9 +464,11 @@ def re_baseline(runs_root: Path | None, docs: list[inhouse.InhouseDoc]) -> dict:
 
 def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: int | None = None,
               out_path: str | Path | None = None, run_name: str | None = None,
-              llm_fn=None, runs_root: Path | None = None, today: str | None = None) -> dict:
+              llm_fn=None, runs_root: Path | None = None, today: str | None = None,
+              lectures: dict | None = None) -> dict:
     """Measure the barriers on the gold and (optionally) write the JSON + Markdown
-    report.  Returns the report dict.  Raises BenchError — never a silent zero —
+    report.  Returns the report dict.  `lectures` (a readings file of #1022) replaces the
+    mutations by the relationships of a run.  Raises BenchError — never a silent zero —
     when the gold is empty/absent, a name/path is invalid, or the measurement
     crashes before the report is written (the CLI then exits non-zero and no
     report file appears)."""
@@ -413,28 +488,39 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
     out = safe_out_path(out_path) if out_path is not None else None
 
     textes = {d.doc_id: _texte_doc(d) for d in docs}
-    items = build_items(docs)
+    if lectures is not None:
+        absents = sorted({r["document"] for r in lectures["relations"]} - {d.doc_id for d in all_docs})
+        if absents:
+            raise BenchError(f"rapports des lectures absents du gold : {', '.join(absents)}")
+    items = items_lus(lectures, docs) if lectures is not None else build_items(docs)
+    categories = CATEGORIES_LECTURES if lectures is not None else CATEGORIES
     if not items:
         raise BenchError(f"le gold sous {gold_root} n'a aucune relation : rien à mesurer")
 
     verdicts: dict[str, dict] = {b: {} for b in BARRIERES}
-    appels = 0
+    durees: dict[str, list[float]] = {"3d": [], "3e": []}
 
-    def compteur(system: str, user: str) -> str:
-        nonlocal appels
-        appels += 1
-        return llm_fn(system, user)
+    def compteur(barriere: str):
+        def appel(system: str, user: str) -> str:
+            debut = time.monotonic()
+            try:
+                return llm_fn(system, user)
+            finally:
+                durees[barriere].append(time.monotonic() - debut)
+        return appel
 
     try:
         for d in docs:
             its = [i for i in items if i.doc_id == d.doc_id]
+            if not its:
+                continue
             texte = textes[d.doc_id]
             for i in its:
                 verdicts["3b"][(i.doc_id, i.source, i.type, i.target)] = _verdict_3b(i, texte)
             if llm_mode == "auto":
-                for key, v in _verdicts_3d(its, texte, compteur).items():
+                for key, v in _verdicts_3d(its, texte, compteur("3d")).items():
                     verdicts["3d"][key] = v
-                for key, v in _verdicts_3e(its, texte, compteur).items():
+                for key, v in _verdicts_3e(its, texte, compteur("3e")).items():
                     verdicts["3e"][key] = v
             else:
                 # --llm off (CI) : 3d/3e are a displayed state, never a score, and
@@ -450,8 +536,11 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
         raise BenchError(f"banc interrompu avant l'écriture du rapport : "
                          f"{type(exc).__name__}: {exc}") from exc
 
+    def verdict(b: str, i: Item) -> str:
+        return verdicts[b][(i.doc_id, i.source, i.type, i.target)]
+
     def retenu(b: str, i: Item) -> bool:
-        return verdicts[b][(i.doc_id, i.source, i.type, i.target)] in RETENUS[b]
+        return verdict(b, i) in RETENUS[b]
 
     barrieres: dict[str, dict] = {}
     for b in BARRIERES:
@@ -460,26 +549,32 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
             continue
         c = metrics.Counts()
         for i in items:
+            if verdict(b, i) == ERREUR:
+                continue
             if i.vrai and retenu(b, i):
                 c.tp += 1
             elif not i.vrai and retenu(b, i):
                 c.fp += 1
             elif i.vrai:
                 c.fn += 1
-        barrieres[b] = {"state": MESUREE, "counts": c.as_dict()}
+        barrieres[b] = {"state": MESUREE, "counts": c.as_dict(),
+                        "erreurs": sum(1 for i in items if verdict(b, i) == ERREUR),
+                        "appels": len(durees.get(b, [])), "secondes": round(sum(durees.get(b, [])), 1)}
 
     par_categorie = {cat: {"total": sum(1 for i in items if i.categorie == cat),
                            "vrai": sum(1 for i in items if i.categorie == cat and i.vrai),
                            "fausse": sum(1 for i in items if i.categorie == cat and not i.vrai)}
-                     for cat in CATEGORIES}
+                     for cat in categories}
     matrice: dict[str, dict | None] = {}
     for b in BARRIERES:
         if barrieres[b]["state"] != MESUREE:
             matrice[b] = None
             continue
         matrice[b] = {cat: {"retenu": sum(1 for i in items if i.categorie == cat and retenu(b, i)),
-                            "non_retenu": sum(1 for i in items if i.categorie == cat and not retenu(b, i))}
-                      for cat in CATEGORIES}
+                            "non_retenu": sum(1 for i in items if i.categorie == cat and not retenu(b, i)
+                                              and verdict(b, i) != ERREUR),
+                            "erreur": sum(1 for i in items if i.categorie == cat and verdict(b, i) == ERREUR)}
+                      for cat in categories}
 
     items_out = [{"doc_id": i.doc_id, "source": i.source, "type": i.type, "target": i.target,
                   "categorie": i.categorie, "vrai": i.vrai, "base": i.base,
@@ -495,7 +590,7 @@ def run_bench(*, gold_root: Path | None = None, llm_mode: str = "off", limit: in
                  "relations_vraies": sum(1 for i in items if i.vrai),
                  "mutations": sum(1 for i in items if not i.vrai),
                  "negatives": sum(len(d.gold.get("negatives", [])) for d in all_docs)},
-        "llm": {"mode": llm_mode, "appels": appels},
+        "llm": {"mode": llm_mode, "appels": sum(len(d) for d in durees.values())},
         "barrieres": barrieres,
         "par_categorie": par_categorie,
         "matrice": matrice,
@@ -527,17 +622,20 @@ def markdown(report: dict) -> str:
          "bundle. Une barrière `non mesurée` est un état affiché, jamais un score.", "",
          "## P/R/F1 par barrière", "",
          "Retenu = la barrière laisse passer la relation (3b : les deux extrémités dans le texte ; "
-         "3d : vérifiée avec une quote dans le texte ; 3e : corroborée par le second modèle). "
-         "Indéterminé (3d, ADR-0082) et non corroboré (3e) comptent comme non retenus.", "",
-         "| Barrière | État | TP | FP | FN | Précision | Rappel | F1 |", "|---|---|--:|--:|--:|--:|--:|--:|"]
+         "3d : vérifiée avec une quote dans le texte ; 3e : trouvée aussi par une seconde extraction du même "
+         "modèle). Marqué nié ou hypothétique (3d, ADR-0119), "
+         "indéterminé (3d, ADR-0082) et non corroboré (3e) comptent comme non retenus. "
+         "Une erreur (pas de réponse, ou illisible) ne compte pas.", "",
+         "| Barrière | État | TP | FP | FN | Précision | Rappel | F1 | Erreurs | Appels | Secondes |",
+         "|---|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|"]
     for b in BARRIERES:
         e = report["barrieres"][b]
         if e["state"] != MESUREE:
-            L.append(f"| {b} | non mesurée | – | – | – | – | – | – |")
+            L.append(f"| {b} | non mesurée | – | – | – | – | – | – | – | – | – |")
         else:
             c = e["counts"]
             L.append(f"| {b} | mesurée | {c['tp']} | {c['fp']} | {c['fn']} | {c['precision']:.3f} "
-                     f"| {c['recall']:.3f} | {c['f1']:.3f} |")
+                     f"| {c['recall']:.3f} | {c['f1']:.3f} | {e['erreurs']} | {e['appels']} | {e['secondes']:.0f} |")
     L += ["", "## Comptage par catégorie", "",
           "| Catégorie | total | vraies | fausses |", "|---|--:|--:|--:|"]
     for cat, c in report["par_categorie"].items():
@@ -546,7 +644,7 @@ def markdown(report: dict) -> str:
     cols = [b for b in BARRIERES if report["matrice"][b] is not None]
     L.append("| Catégorie | " + " | ".join(f"{b} retenu | {b} non retenu" for b in cols) + " |")
     L.append("|---|" + "---|" * (2 * len(cols)))
-    for cat in CATEGORIES:
+    for cat in report["par_categorie"]:
         row = [f"| {cat} "]
         for b in cols:
             m = report["matrice"][b][cat]

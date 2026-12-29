@@ -153,7 +153,9 @@ source file, not from your gold), stored apart in
 `python -m evaluation agreement <gold_a.json> <gold_b.json>`: per layer, the
 F1 of one annotation against the other, plus the **`pair`** of annotators —
 `human/human`, `human/ai` or `ai/ai`, deduced from each gold's `annotator`
-(a name starting with `ai:` is an AI). The three levels are distinct: an
+(a name starting with `ai:` is an AI). A gold that an AI wrote and a person
+ruled on in part says `"prepared_by": "ai"`, and its side is `ai-assisted`,
+not `human`. The levels are distinct: an
 `ai/ai` pair measures two models against each other, not a human agreement.
 Disagreements usually point to this guide, not to the annotator — fix the
 guide, bump its version, and note the version in each `gold.json`.
@@ -165,7 +167,11 @@ later. That measures consistency, not agreement; report it as such.
 
 These keys go on the entries you already have. Each one is for a question that the four layers cannot answer. They
 are all optional, one by one: **an entry without the key was not annotated, and is left out.** A field that no entry
-carries is not scored, never scored zero. The scores of `inhouse-score` do not read them.
+carries is not scored, never scored zero. The layer scores of `inhouse-score` do not read them. With `--from bundle`, it
+gives them a score apart, under `fields`: the four words of `status`, the dates of a relationship, and the role of
+an IoC (does it become an Indicator?). `default` beside each says what the usual value
+alone would get. The other fields have no counterpart in a bundle, and the report says so.
+`inhouse-compare` does not compare these scores.
 
 | On | Key | Value | Example |
 |---|---|---|---|

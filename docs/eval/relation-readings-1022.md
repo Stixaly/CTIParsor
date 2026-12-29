@@ -6,7 +6,7 @@ asks a reader of the report instead. The readings change no score and no annotat
 ## In short
 
 - Of the 222 relationships counted as wrong, **131 (59 %) are right** for a reader of the report. 91 are wrong.
-- The precision that a reader sees is **0.70**, with a 95 % interval of 0.48 to 0.84. The published measure gives 0.36
+- The precision that a reader sees is **0.70**, with a 95 % interval of 0.46 to 0.84. The published measure gives 0.36
   on the same bundles.
 - 75 of the 131 are of a kind the annotation does not cover: victims, detection rules, techniques.
 - The automatic class of a false positive cannot order the work: of the 73 wrong ones whose cause is settled, it names

@@ -101,6 +101,7 @@ def test_the_table_leaves_errors_out_of_the_share():
     assert (rows["other_tactic"]["error"], rows["other_tactic"]["kept_share"]) == (1, None)
     assert rows["not_stated"]["pairs"] == 0
     assert bench.interval([("r1", True)]) is None
+    assert bench.interval([("greyvibe-x", True), ("greyvibe-y", False)]) is None       # one event, two reports
 
 
 def test_a_revoked_id_never_reaches_the_stage():

@@ -165,7 +165,7 @@ def _verdicts_3e(items: list[FormItem], texte: str, llm_fn, *, disagree_review: 
         appels += 1
         return llm_fn(system, user)
 
-    secondary = LLMEnrichmentResult(relationships=vb._extraction_secondaire(texte, compteur))
+    secondary = LLMEnrichmentResult(relationships=vb._extraction_secondaire(texte, compteur) or [])
     primary = LLMEnrichmentResult(relationships=[
         RelationshipExtracted(source_value=i.source, relationship_type=i.type,
                               target_value=i.target, confidence=0.8,
@@ -404,8 +404,7 @@ def main(argv: list[str] | None = None) -> int:
 
     llm_fn = None
     if args.llm == "auto":
-        from pipeline.stage3_llm import _call_llm
-        llm_fn = _call_llm
+        llm_fn = vb.modele_document()
     docs = tuple(d for d in re.split(r"[,\s]+", args.docs.strip()) if d) or None
     try:
         batch_sizes = tuple(int(x) for x in args.batch_sizes.split(",") if x.strip())

@@ -33,6 +33,7 @@ sur un mini-gold synthétique en tmp_path.
 from __future__ import annotations
 
 import json
+import os
 import re
 
 import pytest
@@ -507,3 +508,38 @@ def test_hold_non_statement_flag_is_not_settable_by_a_rerun_client():
     with pytest.raises(OverridesRejected) as exc:
         validate_run_config_overrides({"STIX_VERIFY_HOLD_NON_STATEMENT": "true"})
     assert "STIX_VERIFY_HOLD_NON_STATEMENT" in exc.value.rejected
+
+
+def test_the_replay_counts_what_a_model_answers_with_the_option_off_then_on(mini_gold, monkeypatch, tmp_path, capsys):
+    from evaluation import inhouse, verifier_bench
+    from evaluation import negative_cases as nc
+    asked, seeds = [], []
+    monkeypatch.setenv("LLM_SEED", "13")
+
+    def model(system, user):
+        asked.append(user)
+        seeds.append(os.environ["LLM_SEED"])
+        return json.dumps([{"n": int(n), "verified": False, "quote": None} for n, *_ in nc._claims_in(user)])
+    result = nc.replay(inhouse.load(mini_gold), model, draws=2)
+    assert [(p["draw"], p["hold_non_statement"]) for p in result["passes"]] == [
+        (1, False), (1, True), (2, False), (2, True)]
+    assert sorted(set(seeds)) == ["13", "14"] == sorted({p["seed"] for p in result["passes"]})
+    assert os.environ["LLM_SEED"] == "13"
+    assert all(p["counts"][k] == {verifier_bench.REJETE: n} for p in result["passes"]
+               for k, n in result["cases"].items())
+    assert min(result["cases"].values()) >= 1
+    assert asked[0] != asked[len(asked) // 4]                        # the option changes the question
+
+    monkeypatch.setattr(verifier_bench, "modele_document", lambda: lambda system, user: "")
+    assert nc.main(["--gold-root", str(mini_gold), "--llm", "auto", "--out", str(tmp_path)]) == 0
+    saved = json.loads((tmp_path / "negative-replay.json").read_text(encoding="utf-8"))
+    assert all(set(c) == {verifier_bench.ERREUR} for p in saved["passes"] for c in p["counts"].values())
+    assert "| 1 | off | negative," in capsys.readouterr().out
+    assert set(saved["llm"]) == {"provider", "model", "temperature"}
+
+    for wrong in (["--draws", "2"], ["--llm", "auto", "--simulate"], ["--llm", "auto", "--draws", "0"]):
+        with pytest.raises(SystemExit):
+            nc.main(["--gold-root", str(mini_gold), *wrong])
+    monkeypatch.setenv("STIX_VERIFY_MIN_RELS", "5")
+    with pytest.raises(SystemExit, match="STIX_VERIFY_MIN_RELS"):
+        nc.main(["--gold-root", str(mini_gold), "--llm", "auto"])
