@@ -173,6 +173,47 @@ Three reports in double annotation (the shortest three), as the guide asks;
 | `sekoia-apt29-watering-holes-2026` | Sekoia, *Poisoned Source* | PDF made from the web page, 20 p | mobile targets, long IoC lists, hashes cut in the source |
 | `wiz-agentic-attacks-2026` | Wiz, *Agentic Attacks: In The Wild* | PDF made from the web page, 12 p | cloud intrusions, 74 IoCs, few relationships |
 
+### What the set covers, by event
+
+A **–** is an empty cell: nothing can be said there.
+
+| | Events | Which |
+|---|--:|---|
+| State or military group | 4 | APT44, Ukraine 2022, France 2026, APT29 |
+| Group that this page does not class | 2 | GREYVIBE, Poland 2025 |
+| Crime | 1 | ShinyHunters |
+| Attack on industrial equipment | 3 | Poland 2025, Ukraine 2022, France 2026 |
+| Cloud or AI agents | 2 | `wiz`, `certfr-2026-cti-011` |
+| Cyber exercise | 1 | `intelsq1` |
+| Notice of a national CERT or agency | 4 | Poland 2025, Ukraine 2022, France 2026, `certfr-2026-cti-011` |
+| Report on one malware | 1 | Ukraine 2022 (ESET) |
+| Report on one vulnerability | – | |
+| Ransomware | – | |
+| English | 9 | all but `certfr-2026-cti-011` |
+| French | 2 | France 2026, `certfr-2026-cti-011` |
+| Ukrainian | 1 | Ukraine 2022 |
+| Two languages in one report | – | |
+| A real scan | – | one made from a PDF |
+| Two reports that contradict each other | – | |
+| A report with no indicator | 1 | France 2026 (two files of three) |
+| A report where nothing should be found | – | |
+| Named campaigns | 2 | 8 names, in GREYVIBE and `wiz` |
+
+An event can be on several lines. The set is concentrated:
+
+| | Two largest events | Their share |
+|---|---|--:|
+| Relationships | APT44 (124), GREYVIBE (115) | 239 of 391 (61 %) |
+| Entities | APT44 (99), GREYVIBE (80) | 179 of 305 (59 %) |
+| Techniques | GREYVIBE (127), Poland 2025 (89) | 216 of 469 (46 %) |
+| IoCs | `wiz` (74), GREYVIBE (70) | 144 of 368 (39 %) |
+
+So a micro score on relationships is mostly a score on two events: read the macro score and the intervals by event beside it.
+
+**All 14 files are for measuring.** The manifest puts each one in the partition `final`: none may be used to choose a
+threshold, a prompt or an example. AnnoCTR train and dev are for that. The 8 older files are not blind, though: their errors
+were studied to decide what to fix.
+
 ## What is missing
 
 - **French reports: two, short, from one publisher.** They show whether French is read, not how well in general.
