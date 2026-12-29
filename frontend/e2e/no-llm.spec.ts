@@ -87,7 +87,7 @@ test('a fresh install says the LLM stage did not run, and how to enable it', asy
   await expect(page.getByText(/missing: ANTHROPIC_API_KEY/).first()).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Figure reading (Stage 1f)' })).toBeVisible()
   await expect(page.getByRole('heading', { name: /Network egress for the default marking/ })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Qualified configuration (ADR-0100)' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Qualified configuration (ADR-0159)' })).toBeVisible()
   await expect(page.getByText(/LLM_PROVIDER=vllm/)).toBeVisible()
   await expect(page.getByRole('link', { name: 'docs/configuration.md#qualified-for-10' }))
     .toHaveAttribute('href', /docs\/configuration\.md#qualified-for-10$/)

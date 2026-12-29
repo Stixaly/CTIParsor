@@ -1,6 +1,6 @@
 // The Installation page (ADR-0112, issue #939): it reads GET /api/llm/diagnostic
 // and renders what runs, what is skipped and why, plus the qualified
-// configuration of ADR-0100 to copy and the docs link.
+// configuration of ADR-0159 to copy and the docs link.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -119,10 +119,11 @@ describe('InstallStatus — a fresh install without an LLM', () => {
     expect(screen.getByRole('heading', { name: 'Network egress for the default marking (TLP:AMBER)' })).toBeInTheDocument()
     expect(screen.getAllByText(/^refused — /).length).toBe(2)   // text + figures, both refused
 
-    // The qualified configuration (ADR-0100), copyable, with the docs link.
-    expect(screen.getByRole('heading', { name: 'Qualified configuration (ADR-0100)' })).toBeInTheDocument()
+    // The qualified configuration (ADR-0159), copyable, with the docs link.
+    expect(screen.getByRole('heading', { name: 'Qualified configuration (ADR-0159)' })).toBeInTheDocument()
     expect(screen.getByText(/LLM_PROVIDER=vllm/)).toBeInTheDocument()
     expect(screen.getByText(/VISION_PROVIDER=vllm/)).toBeInTheDocument()
+    expect(screen.getByText(/VLLM_MODEL=mistral-5-nano\s+VLLM_ENABLE_THINKING=true\s+LLM_TEMPERATURE=0\.6/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'docs/configuration.md#qualified-for-10' }))
       .toHaveAttribute('href', 'https://github.com/Stixaly/CTIParsor/blob/main/docs/configuration.md#qualified-for-10')
   })

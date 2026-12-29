@@ -98,10 +98,11 @@ Implemented with the Python standard library only in
    that `scripts/download_attack.py` contains no AnnoCTR download logic or
    upstream AnnoCTR repository markers.
 
-## Current qualified summary (generated 2026-12-24)
+## Current qualified summary (generated 2026-12-29)
 
 The tables below are rendered directly by `scripts/publish_eval_summary.py` from
 checked-in reports:
+[mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md),
 [baseline-2026-10.md](baseline-2026-10.md),
 [inhouse-bundle-2026-12-13.md](inhouse-bundle-2026-12-13.md),
 [presentation-stability.md](presentation-stability.md), and
@@ -110,8 +111,8 @@ checked-in reports:
 ## Badge: `fresh` (Fresh)
 
 - **Schema version:** `qualified-eval-summary/1`
-- **Generated at:** `2026-12-24`
-- **Reference date:** `2026-12-24` (max age: `90` days)
+- **Generated at:** `2026-12-29`
+- **Reference date:** `2026-12-29` (max age: `90` days)
 - **Missing tiers:** none
 - **Stale entries:** none
 - **Reason:** All required tiers have executed entries within 90d
@@ -128,6 +129,8 @@ checked-in reports:
 
 | Entry | Commit | Date | Corpus / Split | Model | Config | Metrics | Cadence | Report |
 |---|---|---|---|---|---|---|---|---|
+| `annoctr-test-mistral-5-nano` | `1cae1991` | `2026-12-29` | AnnoCTR (cyber layer) (`test`) | mistral-5-nano | `llm_provider`=vllm; `vllm_enable_thinking`=True; `llm_temperature`=0.6; `llm_seed`=13; `llm_max_output_tokens`=16384; `llm_parallelism`=4; `attack_release`=19.2; `cyner`=enabled; `prompt_fingerprint`=f92e8a1e502adf90 | `reports`=34; `gold_parent_techniques`=332; `ttp_precision`=0.712; `ttp_recall`=0.699; `ttp_f1_parent_micro`=0.705; `ttp_f1_per_document`=0.583; `ttp_exact_id_f1`=0.456; `seconds_per_report`=244.0 | `on_release` | [mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md) |
+| `inhouse-mistral-5-nano` | `1cae1991` | `2026-12-29` | In-house CTI report bundle set (annotation of 2026-11-07) (`final_test`) | mistral-5-nano | `llm_provider`=vllm; `vllm_enable_thinking`=True; `llm_temperature`=0.6; `llm_seed`=13, 14; `llm_max_output_tokens`=16384; `llm_parallelism`=4; `attack_release`=19.2; `cyner`=enabled; `prompt_fingerprint`=f92e8a1e502adf90; `vision_provider`=vllm; `score_format`=inhouse-score/3; `source`=bundle | `reports_scored`=8/8; `ioc_f1`=0.603, 0.603; `technique_f1`=0.728, 0.706; `relations_covered_f1`=0.360, 0.403; `relations_stated_f1`=0.307, 0.348 | `on_release` | [mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md) |
 | `inhouse-gold-v2-2026-12-13` | `d3744be4` | `2026-12-13` | In-house CTI report bundle set (gold v2) (`final_test`) | vLLM qwen4-35b-a3b (RadixArk/Qwen4-35B-A3B-NVFP4) | `llm_provider`=vllm; `vllm_enable_thinking`=False; `llm_temperature`=0; `llm_seed`=13; `llm_timeout`=600; `vision_provider`=vllm; `attack_release`=19.2; `score_format`=inhouse-score/3; `source`=bundle; `prompt_fingerprint`=272c6150c08be785 | `reports_scored`=8/8; `ioc_f1`=0.5638; `technique_precision`=0.7722; `technique_recall`=0.607; `technique_f1`=0.6797; `relations_stated_precision`=0.2075; `relations_stated_recall`=0.4; `relations_stated_f1`=0.2732; `negative_cases_violated`=9/36; `observables_exported`=0/15; `total_seconds`=8016.7 | `on_release` | [inhouse-bundle-2026-12-13.md](inhouse-bundle-2026-12-13.md) |
 | `annoctr-test-sel-dcd685e` | `dcd685e` | `2026-10-11` | AnnoCTR (cyber layer) (`test`) | vLLM Inferact/Qwen3.8-27B-NVFP4 | `ttp_mode`=select; `llm_temperature`=0; `llm_seed`=13; `llm_parallelism`=1; `thinking`=off; `ttp_retrieval_exclude_cited`=True | `reports`=34; `gold_parent_techniques`=332; `ttp_precision`=0.679; `ttp_recall`=0.702; `ttp_f1_parent_micro`=0.69; `ttp_f1_per_document`=0.565; `ttp_exact_id_f1`=0.415; `candidate_ceiling`=0.895; `quotes_found_ratio`=1.0; `seconds_per_report`=366.9 | `on_release` | [baseline-2026-10.md](baseline-2026-10.md) |
 
@@ -135,6 +138,7 @@ checked-in reports:
 
 | Entry | Commit | Date | Corpus / Split | Model | Config | Metrics | Cadence | Report |
 |---|---|---|---|---|---|---|---|---|
+| `annoctr-dev-mistral-5-nano` | `1cae1991` | `2026-12-29` | AnnoCTR (cyber layer) (`dev`) | mistral-5-nano | `llm_provider`=vllm; `vllm_enable_thinking`=True; `llm_temperature`=0.6; `llm_seed`=13; `llm_max_output_tokens`=16384; `llm_parallelism`=4; `attack_release`=19.2; `cyner`=enabled; `prompt_fingerprint`=f92e8a1e502adf90 | `reports`=16; `gold_parent_techniques`=129; `ttp_precision`=0.585; `ttp_recall`=0.612; `ttp_f1_parent_micro`=0.599; `ttp_f1_per_document`=0.5; `ttp_exact_id_f1`=0.252; `seconds_per_report`=330.5 | `on_change` | [mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md) |
 | `annoctr-dev-sel-dcd685e` | `dcd685e` | `2026-10-11` | AnnoCTR (cyber layer) (`dev`) | vLLM Inferact/Qwen3.8-27B-NVFP4 | `ttp_mode`=select; `llm_temperature`=0; `llm_seed`=13; `llm_parallelism`=1; `thinking`=off; `ttp_retrieval_exclude_cited`=True | `reports`=16; `gold_parent_techniques`=129; `ttp_precision`=0.571; `ttp_recall`=0.651; `ttp_f1_parent_micro`=0.609; `ttp_f1_per_document`=0.513; `ttp_exact_id_f1`=0.229; `candidate_ceiling`=0.954; `quotes_found_ratio`=1.0 | `on_change` | [baseline-2026-10.md](baseline-2026-10.md) |
 
 ## Deterministic Checks
@@ -145,6 +149,13 @@ checked-in reports:
 
 ## Limits and non-executed entries
 
+- **`annoctr-test-mistral-5-nano`:** Clean-text benchmark only; does not measure IoCs, relationships, or PDF/OCR/table ingestion.
+- **`annoctr-test-mistral-5-nano`:** One reading of the test split (ADR-0060): no spread between runs.
+- **`annoctr-test-mistral-5-nano`:** CyNER was on; the shipped image has it off (ADR-0099).
+- **`inhouse-mistral-5-nano`:** Small AI-assisted set (8 reports), arbitrated by one person.
+- **`inhouse-mistral-5-nano`:** CyNER was on; the shipped image has it off (ADR-0099).
+- **`annoctr-dev-mistral-5-nano`:** Dev split only (16 reports, 129 document-level parent techniques).
+- **`annoctr-dev-mistral-5-nano`:** Does not measure IoCs, relationships, or PDF/OCR/table ingestion.
 - **`inhouse-gold-v2-2026-12-13`:** Non-qualified reference re-measure: model qwen4-35b-a3b differs from the ADR-0100 qualified model Inferact/Qwen3.8-27B-NVFP4.
 - **`inhouse-gold-v2-2026-12-13`:** Small AI-assisted pilot set (8 reports); delta against qualified-vllm-inhouse-2 mixes code and model changes and is not attributable.
 - **`inhouse-gold-v2-2026-12-13`:** No enrichment relations are annotated in gold v2, so relations.with_enrichment equals relations.stated by construction.

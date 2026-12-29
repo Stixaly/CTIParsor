@@ -97,7 +97,7 @@ not `bootstrap`:
 
 Set `LLM_PROVIDER` to choose your backend.
 
-**The one qualified configuration is [below](#qualified-for-10) (ADR-0100) — copy
+**The one qualified configuration is [below](#qualified-for-10) (ADR-0159) — copy
 its variables from there; `.env.example` deliberately does not ship them** (it
 would name a server that exists on one machine only). A fresh install without
 them runs with Stage 3 off, and says so in the interface: a banner on the
@@ -180,37 +180,50 @@ of an earlier revision appends it as a new one. Its values are checked again aga
 combinations: a field that is no longer valid is refused until it is set aside, and then takes the deployment's
 value. A revision does not record the deployment's values of its time, so a comparison shows them as `null`.
 
-### Qualified for 1.0
+<a id="qualified-for-10"></a>
 
-The LLM configuration qualified for 1.0 is a local vLLM serving
-`Inferact/Qwen3.8-27B-NVFP4`, for the text and for the figures
-([ADR-0100](adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)):
+### Qualified configuration
+
+The qualified LLM configuration is a local server with an OpenAI-compatible API
+serving `mistral-5-nano`, for the text and for the figures
+([ADR-0159](adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md), since 2026-12-29):
 ```env
 LLM_PROVIDER=vllm
 VLLM_BASE_URL=http://<server>:8000
-VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4
-VLLM_ENABLE_THINKING=false
-LLM_TIMEOUT=600
-LLM_TEMPERATURE=0
+VLLM_MODEL=mistral-5-nano
+VLLM_ENABLE_THINKING=true
+LLM_TEMPERATURE=0.6
 LLM_SEED=13
+LLM_TIMEOUT=600
+LLM_MAX_OUTPUT_TOKENS=16384
+LLM_MAX_RESPONSE_LENGTH=100000
+LLM_PARALLELISM=4
 VISION_PROVIDER=vllm
+VISION_TIMEOUT_S=600
+VISION_CONCURRENCY=4
 WORKER_JOB_TIMEOUT=3600
 ```
-`LLM_TEMPERATURE` and `LLM_SEED` are the sampling of the recorded runs; the seed
+At temperature 0 this model sometimes repeats itself until the output ceiling, so
+keep 0.6. It always reasons before it answers: `VLLM_ENABLE_THINKING=true` says so,
+and gives the technique selection the ceiling of a reasoning model. The seed
 reaches vLLM only. `LLM_TIMEOUT=600` allows a local model's long answers
 (`.env.example`, section 1). `WORKER_JOB_TIMEOUT=3600` gives one report an
-hour: with the figures read by the same server, a 15-chunk PDF ran past the default
-1,800 s (1,932 s, 408 s of it reading 21 figures). A server named by a host name, rather than by an
+hour: with the former model and the figures read by the same server, a 15-chunk PDF
+ran past the default 1,800 s (1,932 s, 408 s of it reading 21 figures). A server named by a host name, rather than by an
 address, must also be listed in `LLM_LOCAL_HOSTS`, or its provider counts as
 external and an AMBER report is refused ([egress policy](#egress-policy-tlp)).
 
-What this qualifies is this server and model, with thinking off. It was
-measured with figures on for the 1.0 candidate
-([qualification](releases/1.0-qualification.md#the-qualified-configuration-measured),
-gate `default_provider_measured`). That run also had `CVE_ENRICHMENT=1`,
-`LLM_PARALLELISM=1`, `VISION_CONCURRENCY=1` and `VISION_ASSUME_CAPABLE=1` (the
-image probe was skipped), which the block above does not set. Anthropic remains
-supported as an option; it is not qualified for 1.0.
+What this qualifies is this model with these settings. The measured runs also had
+CyNER on, which the image ships off
+([measurement](eval/mistral-5-nano-2026-12.md)). Anthropic remains supported as an
+option; it is not qualified.
+
+**The configuration of 1.0 and 1.1** was vLLM serving
+`Inferact/Qwen3.8-27B-NVFP4`, thinking off, temperature 0
+([ADR-0100](adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)). It passed the
+gate `default_provider_measured` on the 1.0 candidate
+([qualification](releases/1.0-qualification.md#the-qualified-configuration-measured)).
+Its server was decommissioned in December 2026: later code has no measurement with it.
 
 ### Anthropic (default)
 ```env
@@ -257,7 +270,7 @@ VLLM_MODEL=vllm-model
 VLLM_ENABLE_THINKING=false
 ```
 `VLLM_MODEL` must match the id the server lists at `/v1/models`, organisation
-prefix included (e.g. `Inferact/Qwen3.8-27B-NVFP4`); a wrong name 404s and
+prefix included when it has one (e.g. `Inferact/Qwen3.8-27B-NVFP4`); a wrong name 404s and
 Stage 3 comes back empty. `VLLM_ENABLE_THINKING=false` (the default) turns off
 Qwen3-style thinking, which on the Stage 3 prompt used the whole output budget
 without returning JSON. The same server reads figures by default (`VISION_PROVIDER=auto`).
@@ -281,7 +294,7 @@ Ollama 0.40.8 handles one request at a time by default (`OLLAMA_NUM_PARALLEL`, m
 
 The bundled service reserves no GPU. The commented `deploy.resources.reservations.devices` block in `compose.yaml` enables one and needs the NVIDIA container toolkit; on an air-gapped host, the driver and that toolkit must be installed from offline packages too.
 
-`.env.example` recommends `mistral-nemo` over `mistral` for JSON adherence. The pipeline's quality was measured with Qwen3.8-27B on vLLM only, so evaluate the model you choose on your own reports ([docs/eval/](eval/)).
+`.env.example` recommends `mistral-nemo` over `mistral` for JSON adherence. The pipeline's quality was measured with the models of the [evaluation pages](eval/README.md) only, not with these, so evaluate the model you choose on your own reports ([docs/eval/](eval/)).
 
 `--with-llm=MODEL[,MODEL...]` on the packager bundles several models: the first is the text model, and a vision-capable one can serve Stage 1f. `setup.sh --offline` then prints the `VISION_PROVIDER` and `VISION_MODEL` lines to set.
 

@@ -7,7 +7,7 @@ off (`SKIP_HEAVY_MODELS=1` in `compose.yaml`) and Stage 3 is skipped, so the
 first bundle holds what the non-LLM stages found — which is exactly the bundle
 frozen in [expected-bundle.no-llm.json](expected-bundle.no-llm.json) and checked
 in CI by `tests/test_tutorial_944.py`. With a qualified LLM configuration
-([ADR-0100](../adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)) the same
+([ADR-0159](../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md)) the same
 report gives a richer bundle; see [Going further with an LLM](#going-further-with-an-llm).
 
 ![The journey in five screens: import, review, decision, bundle, graph](tutorial.gif)
@@ -205,13 +205,13 @@ See [STIX 2.1 output & OpenCTI](../stix-output.md) and the
 
 ## Going further with an LLM
 
-The one qualified configuration is a local vLLM: copy the exact variables from
-[docs/configuration.md](../configuration.md) ("Qualified for 1.0", ADR-0100)
+The one qualified configuration is a local model server: copy the exact variables from
+[docs/configuration.md](../configuration.md#qualified-for-10) ("Qualified configuration", ADR-0159)
 into `.env`, restart the stack (`docker compose up -d`), and upload the sample
 report again. Stage 3 then runs and the counts above grow. A different model
-gives a different result, which is why the frozen bundle is the no-LLM one.
-[One recorded run](example-llm.md) shows what a local model added to this report,
-and what it left for you to decide.
+gives a different result, and CI checks only the no-LLM bundle.
+[The expected bundle with an LLM](example-llm.md) shows what the qualified model
+added to this report, and what it left for you to decide.
 
 ## Appendix A — the sample report
 

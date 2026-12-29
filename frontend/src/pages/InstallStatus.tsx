@@ -2,7 +2,7 @@
 // GET /api/llm/diagnostic and says what runs, what is skipped and why — the
 // provider, whether its model answers, whether the image probe passes, whether
 // the default marking may leave the machine — then the qualified configuration
-// of ADR-0100 to copy, and the link to docs/configuration.md.  The route never
+// of ADR-0159 to copy, and the link to docs/configuration.md.  The route never
 // returns a secret, so the page shows it as it is.  Refresh asks the worker that
 // runs the probes to evaluate them again, and waits for its answer (#1442).  An administrator can also
 // run the inference test on demand: a worker calls the text and vision models once, and both answers
@@ -27,16 +27,21 @@ const WORKER_WAIT_MS = 20_000
 const INFERENCE_POLL_MS = 2_000
 const INFERENCE_MAX_READ_ERRORS = 3
 
-// The qualified configuration of ADR-0100 — the one documented place is
+// The qualified configuration of ADR-0159 — the one documented place is
 // docs/configuration.md#qualified-for-10; this block is the copy of it.
 const QUALIFIED_ENV = `LLM_PROVIDER=vllm
 VLLM_BASE_URL=http://<server>:8000
-VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4
-VLLM_ENABLE_THINKING=false
-LLM_TIMEOUT=600
-LLM_TEMPERATURE=0
+VLLM_MODEL=mistral-5-nano
+VLLM_ENABLE_THINKING=true
+LLM_TEMPERATURE=0.6
 LLM_SEED=13
+LLM_TIMEOUT=600
+LLM_MAX_OUTPUT_TOKENS=16384
+LLM_MAX_RESPONSE_LENGTH=100000
+LLM_PARALLELISM=4
 VISION_PROVIDER=vllm
+VISION_TIMEOUT_S=600
+VISION_CONCURRENCY=4
 WORKER_JOB_TIMEOUT=3600`
 
 const CONFIG_DOC_URL = 'https://github.com/Stixaly/CTIParsor/blob/main/docs/configuration.md#qualified-for-10'
@@ -579,14 +584,14 @@ export default function InstallStatus() {
             <OcrBlock d={data} />
             <EgressBlock d={data} />
 
-            {/* ── the qualified configuration, to copy (ADR-0100) ── */}
+            {/* ── the qualified configuration, to copy (ADR-0159) ── */}
             <section style={{ background: 'var(--bg-elev)', border: '1px solid var(--rule)', borderRadius: 12, padding: '14px 18px' }}>
               <h2 style={{ margin: '0 0 6px', fontFamily: SERIF, fontSize: 17, fontWeight: 700, color: 'var(--ink)' }}>
-                Qualified configuration (ADR-0100)
+                Qualified configuration (ADR-0159)
               </h2>
               <p style={{ margin: '0 0 8px', fontSize: 12.5, color: 'var(--ink-3)' }}>
-                The LLM configuration qualified for 1.0 is a local vLLM serving{' '}
-                <code style={{ fontFamily: MONO, fontSize: 12 }}>Inferact/Qwen3.8-27B-NVFP4</code>, for the text and the
+                The qualified LLM configuration is a local server with an OpenAI-compatible API serving{' '}
+                <code style={{ fontFamily: MONO, fontSize: 12 }}>mistral-5-nano</code>, for the text and the
                 figures. Copy these variables into <code style={{ fontFamily: MONO, fontSize: 12 }}>.env</code> —{' '}
                 <code style={{ fontFamily: MONO, fontSize: 12 }}>VLLM_BASE_URL</code> is your server's address. The one
                 documented place is{' '}

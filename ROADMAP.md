@@ -45,8 +45,9 @@ used local vLLM serving `Inferact/Qwen3.8-27B-NVFP4`. The in-house run scored
 IoCs and relationships on the exported bundles with figures on. The
 [separate figure check](docs/releases/1.0-qualification.md#figure-reading-with-the-default-provider)
 showed `VISION_PROVIDER=auto` following the selected text provider (vLLM)
-on one report. The shipped `anthropic` provider is supported but was not
-qualified for 1.0; the shipped TLP default blocks external provider calls for
+on one report. Since 2026-12-29 the qualified model is `mistral-5-nano`, because
+the former server is gone ([ADR-0159](docs/adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md)).
+The shipped `anthropic` provider is supported but not qualified; the shipped TLP default blocks external provider calls for
 unmarked reports.
 
 The intended audience is one team on one self-hosted Compose install
@@ -103,7 +104,7 @@ checking evidence outside CTIParsor and combining independent reports
 ### Experimental capabilities and open questions
 
 - **LLM providers `gemini`, `mistral`, `lmstudio`, `ollama`, and vLLM with
-  another model.** Wired, with no recorded run in the repository. Each needs a
+  another model than the qualified one.** Wired. Each needs a
   recorded run to become supported
   ([ADR-0094](docs/adr/0094-what-1-0-promises.md), decision 13). `anthropic` is
   the exception: supported, not qualified

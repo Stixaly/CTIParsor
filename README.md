@@ -198,9 +198,9 @@ Stage 3 on by itself: `.env.example` ships `STIX_TLP=amber`, which refuses the
 hosted providers (anthropic, gemini, mistral), so Stage 3 is skipped there too.
 Set `STIX_TLP=clear` or `green`, or use a local provider, for Stage 3 to run
 ([egress policy](docs/configuration.md#egress-policy-tlp)). The one qualified
-configuration is a local vLLM — the exact variables to copy are in
+configuration is a local model server — the exact variables to copy are in
 [docs/configuration.md#qualified-for-10](docs/configuration.md#qualified-for-10)
-(ADR-0100); until you set them, the app's **Installation** page (`/install`)
+(ADR-0159); until you set them, the app's **Installation** page (`/install`)
 says in one screen that Stage 3 did not run, what the bundles are missing and
 why (ADR-0112, issue #939). The `.env` of 0.2.0
 holds a placeholder key instead (`sk-ant-xxxxxxxxxxxxxxxxxxxx`), which makes
@@ -668,19 +668,19 @@ All configuration lives in `.env`, which `setup.sh` creates from
 
 | Provider | `LLM_PROVIDER` | Settings | Runs locally |
 |---|---|---|---|
-| Anthropic (default; not qualified for 1.0) | `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | |
+| Anthropic (default; not qualified) | `anthropic` | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | |
 | Google Gemini | `gemini` | `GEMINI_API_KEY`, `GEMINI_MODEL` | |
 | Mistral AI | `mistral` | `MISTRAL_API_KEY`, `MISTRAL_MODEL` | |
 | Ollama | `ollama` | `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_API_KEY` (if the server needs a key) | ✅ (`--profile ollama`) |
-| vLLM (qualified for 1.0) | `vllm` | `VLLM_BASE_URL`, `VLLM_MODEL`, `VLLM_API_KEY` (if the server needs a key) | ✅ |
+| vLLM, or another OpenAI-compatible server (qualified with one model) | `vllm` | `VLLM_BASE_URL`, `VLLM_MODEL`, `VLLM_API_KEY` (if the server needs a key) | ✅ |
 | LM Studio | `lmstudio` | `LMSTUDIO_BASE_URL`, `LMSTUDIO_MODEL`, `LMSTUDIO_API_KEY` (if the server needs a key) | ✅ |
 
-The configuration qualified for 1.0 is a local vLLM serving
-`Inferact/Qwen3.8-27B-NVFP4`, with figures read through the same server — the
+The qualified configuration is a local server (`LLM_PROVIDER=vllm`) serving
+`mistral-5-nano`, with figures read through the same server
+([ADR-0159](docs/adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md)). The
 exact variables to copy are the single qualified block of
-[docs/configuration.md#qualified-for-10](docs/configuration.md#qualified-for-10)
-([settings](docs/configuration.md#qualified-for-10)). Anthropic is supported as an
-option and is not qualified for 1.0 ([ADR-0100](docs/adr/0100-a-local-vllm-is-the-1-0-llm-configuration.md)).
+[docs/configuration.md](docs/configuration.md#qualified-for-10). Anthropic is
+supported as an option and is not qualified.
 
 With no provider configured (`ANTHROPIC_API_KEY` left empty, as
 `.env.example` ships it), Stage 3 is skipped and the pipeline still produces a

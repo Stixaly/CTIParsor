@@ -1,7 +1,7 @@
-"""scripts/measure_default_provider.py (ADR-0094 item 11, amended by ADR-0100):
+"""scripts/measure_default_provider.py (ADR-0094 item 11, amended by ADR-0100 and ADR-0159):
 the refusals, the dry run, the spread, the summary and the cost estimate. The
-measurement is of the qualified configuration (vLLM serving
-Inferact/Qwen3.8-27B-NVFP4) by default; `--provider anthropic` keeps the
+measurement is of the qualified configuration (a local server of
+`mistral-5-nano`) by default; `--provider anthropic` keeps the
 billed option. No subprocess runs: the runner is replaced, and no LLM is called."""
 from __future__ import annotations
 
@@ -19,11 +19,16 @@ ANTHROPIC_ENV = {"ANTHROPIC_API_KEY": "test-key-not-real", "LLM_TEMPERATURE": "0
 QUALIFIED_ENV = {
     "LLM_PROVIDER": "vllm",
     "VLLM_BASE_URL": "http://192.0.2.10:8000",
-    "VLLM_MODEL": "Inferact/Qwen3.8-27B-NVFP4",
-    "VLLM_ENABLE_THINKING": "false",
+    "VLLM_MODEL": "mistral-5-nano",
+    "VLLM_ENABLE_THINKING": "true",
     "LLM_TIMEOUT": "600",
-    "LLM_TEMPERATURE": "0",
+    "LLM_TEMPERATURE": "0.6",
     "LLM_SEED": "13",
+    "LLM_MAX_OUTPUT_TOKENS": "16384",
+    "LLM_MAX_RESPONSE_LENGTH": "100000",
+    "LLM_PARALLELISM": "4",
+    "VISION_TIMEOUT_S": "600",
+    "VISION_CONCURRENCY": "4",
     "VISION_PROVIDER": "vllm",
 }
 
@@ -43,7 +48,8 @@ def _problems(environ: dict, dotenv: dict | None = None, provider: str = "vllm")
 # ── a candidate, before it is qualified (#944) ───────────────────────────────
 
 CANDIDATE = "Org/Qwen4_35B-a3b"
-CANDIDATE_ENV = {**QUALIFIED_ENV, "VLLM_MODEL": CANDIDATE, "VLLM_ENABLE_THINKING": "true", "LLM_TEMPERATURE": "0.60",
+CANDIDATE_ENV = {**{k: v for k, v in QUALIFIED_ENV.items() if k not in measure.QUALIFIED_VLLM_LIMITS},
+                 "VLLM_MODEL": CANDIDATE, "VLLM_ENABLE_THINKING": "true", "LLM_TEMPERATURE": "0.60",
                  "LLM_MAX_OUTPUT_TOKENS": "16384", "LLM_MAX_RESPONSE_LENGTH": "100000"}
 CANDIDATE_RUNS = ("candidate-org-qwen4-35b-a3b-inhouse-1", "candidate-org-qwen4-35b-a3b-inhouse-2")
 
@@ -72,7 +78,8 @@ def test_a_candidate_sets_its_own_thinking_and_temperature_and_nothing_else(eval
                        ("VISION_MODEL", "another-model")):
         assert any(key in p for p in measure.check({**environ, key: value}, {}, "vllm", CANDIDATE)[1])
     # The qualified configuration keeps both fixed.
-    assert len(measure.check({**environ, "VLLM_MODEL": QUALIFIED_ENV["VLLM_MODEL"]}, {})[1]) == 2
+    other = {**QUALIFIED_ENV, "VLLM_ENABLE_THINKING": "false", "LLM_TEMPERATURE": "0"}
+    assert len(measure.check(other, {})[1]) == 2
     assert any("the candidate is" in p for p in measure.check(QUALIFIED_ENV, {}, "vllm", CANDIDATE)[1])
     assert any("LLM_SEED" in p for p in measure.check({**environ, "LLM_SEED": "1"}, {}, "vllm", CANDIDATE)[1])
     (eval_dir / "inhouse-runs" / CANDIDATE_RUNS[1]).mkdir(parents=True)
@@ -137,7 +144,7 @@ def test_the_summary_of_a_candidate_says_that_nothing_is_decided(eval_dir):
     ["--provider", "anthropic", "--candidate", CANDIDATE],
     ["--candidate", ""],                             # an empty shell variable must not measure the qualified model
     ["--candidate", " / "],
-    ["--candidate", "Inferact/Qwen3.8-27B-NVFP4"],
+    ["--candidate", "mistral-5-nano"],
 ])
 def test_what_is_not_a_candidate_is_refused(eval_dir, argv):
     with pytest.raises(SystemExit):
@@ -182,7 +189,7 @@ def test_an_address_that_cannot_be_parsed_is_not_shown():
     assert entry is None and "InvalidURL" in problem and "s3cret" not in problem
 
 
-# ── the qualified configuration (ADR-0100) ───────────────────────────────────
+# ── the qualified configuration (ADR-0159) ───────────────────────────────────
 
 def test_qualified_vllm_configuration_is_accepted_by_dry_run(eval_dir, capsys, monkeypatch):
     """Reproducer for the refusal of any provider but anthropic: on the
@@ -191,15 +198,16 @@ def test_qualified_vllm_configuration_is_accepted_by_dry_run(eval_dir, capsys, m
         raise AssertionError("a dry run runs nothing")
     monkeypatch.setattr(measure, "subprocess", SimpleNamespace(run=boom))
     assert measure.main(["--dry-run"], environ=dict(QUALIFIED_ENV), dotenv={}) == 0
-    assert "qualified-vllm-annoctr-1" in capsys.readouterr().out
+    assert "qualified-mistral-5-nano-annoctr-1" in capsys.readouterr().out
 
 
 def test_qualified_configuration_is_the_default_provider(eval_dir):
     settings, problems = measure.check(dict(QUALIFIED_ENV), {})
     assert problems == []
-    assert settings == {"provider": "vllm", "temperature": "0", "seed": "13",
-                        "timeout": "600", "vision_provider": "vllm",
-                        "model": "Inferact/Qwen3.8-27B-NVFP4"}
+    assert settings == {"provider": "vllm", "temperature": "0.6", "seed": "13", "thinking": "true",
+                        "timeout": "600", "vision_provider": "vllm", "model": "mistral-5-nano",
+                        "limits": {"LLM_MAX_OUTPUT_TOKENS": "16384", "LLM_MAX_RESPONSE_LENGTH": "100000",
+                                   "LLM_PARALLELISM": "4", "VISION_TIMEOUT_S": "600", "VISION_CONCURRENCY": "4"}}
 
 
 def test_vllm_needs_no_api_key(eval_dir):
@@ -218,18 +226,22 @@ def test_missing_base_url_is_refused(eval_dir):
 
 @pytest.mark.parametrize("key, value", [
     ("VLLM_MODEL", "vllm-model"),
-    ("VLLM_MODEL", "Qwen3.8-27B-NVFP4"),
-    ("VLLM_ENABLE_THINKING", "true"),
+    ("VLLM_MODEL", "Inferact/Qwen3.8-27B-NVFP4"),    # the model of ADR-0100, whose server is gone
+    ("VLLM_ENABLE_THINKING", "false"),
     ("LLM_TIMEOUT", "120"),
     ("LLM_SEED", "7"),
-    ("LLM_TEMPERATURE", "0.7"),
+    ("LLM_TEMPERATURE", "0"),
+    ("LLM_MAX_OUTPUT_TOKENS", "8192"),
+    ("LLM_PARALLELISM", "1"),
+    ("VLLM_BASE_URL", "http://192.0.2.10:8000/v1"),
 ])
 def test_other_vllm_setting_is_refused(eval_dir, key, value):
     problems = _problems({**QUALIFIED_ENV, key: value})
     assert any(key in p for p in problems), problems
 
 
-@pytest.mark.parametrize("key", ["VLLM_ENABLE_THINKING", "LLM_TIMEOUT", "LLM_SEED"])
+@pytest.mark.parametrize("key", ["VLLM_ENABLE_THINKING", "LLM_TIMEOUT", "LLM_SEED", "LLM_TEMPERATURE",
+                                 *measure.QUALIFIED_VLLM_LIMITS])
 def test_unset_qualified_setting_is_refused(eval_dir, key):
     env = {k: v for k, v in QUALIFIED_ENV.items() if k != key}
     assert any(key in p for p in _problems(env)), key
@@ -264,10 +276,19 @@ def test_child_environment_sets_the_qualified_values(eval_dir):
     env = measure.child_environment(settings, {"PATH": "/bin"})
     assert env["LLM_PROVIDER"] == "vllm"
     assert env["VISION_PROVIDER"] == "vllm"
-    assert env["VLLM_ENABLE_THINKING"] == "false"
+    assert env["VLLM_ENABLE_THINKING"] == "true"
     assert env["LLM_TIMEOUT"] == "600" and env["LLM_SEED"] == "13"
-    assert env["LLM_TEMPERATURE"] == "0"
-    assert env["VLLM_MODEL"] == "Inferact/Qwen3.8-27B-NVFP4"
+    assert env["LLM_TEMPERATURE"] == "0.6"
+    assert env["VLLM_MODEL"] == "mistral-5-nano"
+    assert measure.QUALIFIED_VLLM_LIMITS.items() <= env.items()
+
+
+def test_the_two_runs_of_each_set_take_different_seeds(eval_dir):
+    """At a temperature above 0, one seed twice gives the same answers twice: no spread to publish."""
+    names = measure.run_names("vllm")
+    seeds = measure.run_seeds(measure.check(dict(QUALIFIED_ENV), {})[0])
+    assert [seeds[n] for n in names["annoctr"] + names["inhouse"]] == ["13", "14", "13", "14"]
+    assert measure.run_seeds(measure.check(dict(ANTHROPIC_ENV), {}, "anthropic")[0]) == {}
 
 
 # ── defaults kept equal to the code ──────────────────────────────────────────
@@ -356,9 +377,9 @@ def test_other_model_is_refused(eval_dir):
 
 
 def test_existing_run_name_is_refused(eval_dir):
-    (eval_dir / "runs" / "qualified-vllm-annoctr-2").mkdir(parents=True)
+    (eval_dir / "runs" / "qualified-mistral-5-nano-annoctr-2").mkdir(parents=True)
     problems = _problems(dict(QUALIFIED_ENV))
-    assert any("qualified-vllm-annoctr-2" in p and "already exists" in p for p in problems)
+    assert any("qualified-mistral-5-nano-annoctr-2" in p and "already exists" in p for p in problems)
 
 
 def test_existing_anthropic_run_name_is_refused(eval_dir):
@@ -394,11 +415,11 @@ def test_dry_run_prints_the_expected_commands(eval_dir, capsys, monkeypatch):
     monkeypatch.setattr(measure, "subprocess", SimpleNamespace(run=boom))
     assert measure.main(["--dry-run"], environ=dict(QUALIFIED_ENV), dotenv={}) == 0
     out = capsys.readouterr().out
-    assert "run --split test --name qualified-vllm-annoctr-1" in out
-    assert "run --split test --name qualified-vllm-annoctr-2" in out
-    assert "inhouse-run --name qualified-vllm-inhouse-1" in out
-    assert "inhouse-score --name qualified-vllm-inhouse-2 --from bundle" in out
-    assert "compare --a qualified-vllm-annoctr-1 --b qualified-vllm-annoctr-2 --task ttp" in out
+    assert "run --split test --name qualified-mistral-5-nano-annoctr-1" in out
+    assert "run --split test --name qualified-mistral-5-nano-annoctr-2" in out
+    assert "inhouse-run --name qualified-mistral-5-nano-inhouse-1" in out
+    assert "inhouse-score --name qualified-mistral-5-nano-inhouse-2 --from bundle" in out
+    assert "compare --a qualified-mistral-5-nano-annoctr-1 --b qualified-mistral-5-nano-annoctr-2 --task ttp" in out
     assert "inhouse-compare" in out
     assert not (eval_dir / "runs").exists()
 
@@ -432,7 +453,9 @@ def _fake_runner(eval_dir, calls, provider, fail_on=None):
     def runner(argv, cwd, env, check, capture_output, text):
         command = argv[3]
         calls.append(argv)
-        assert env["LLM_PROVIDER"] == provider and env["LLM_TEMPERATURE"] == "0"
+        assert env["LLM_PROVIDER"] == provider and env["LLM_TEMPERATURE"] == ("0.6" if provider == "vllm" else "0")
+        if provider == "vllm" and command in ("run", "inhouse-run"):
+            assert env["LLM_SEED"] == ("13" if argv[argv.index("--name") + 1].endswith("1") else "14")
         if command == fail_on:
             return SimpleNamespace(returncode=3, stdout="")
         name = argv[argv.index("--name") + 1] if "--name" in argv else None
@@ -467,7 +490,12 @@ def test_measurement_writes_summary_with_spreads(eval_dir, provider):
     assert len(summaries) == 1
     summary = json.loads(summaries[0].read_text(encoding="utf-8"))
     assert summary["commit"] == "0" * 40
-    assert summary["provider"] == provider and summary["llm_temperature"] == 0
+    assert summary["provider"] == provider
+    if provider == "vllm":
+        assert summary["llm_temperature"] == 0.6 and summary["thinking"] is True
+        assert set(summary["llm_seed"].values()) == {13, 14} and summary["limits"] == measure.QUALIFIED_VLLM_LIMITS
+    else:
+        assert summary["llm_temperature"] == 0 and summary["llm_seed"] is None and summary["limits"] is None
     assert summary["billed"] is (provider == "anthropic")
     f1 = summary["annoctr_test"]["spread_technique_micro"]["f1"]
     assert f1 == {"run_1": 0.44, "run_2": 0.45, "difference": 0.01}
@@ -558,8 +586,8 @@ def test_estimate_through_main_prints_the_total(eval_dir, capsys):
 
 
 def test_estimate_of_a_vllm_run_states_that_no_cost_is_billed(eval_dir, capsys):
-    _write_run(eval_dir, "qualified-vllm-inhouse-1", {"d1": RECORD})
-    assert measure.main(["--estimate", "qualified-vllm-inhouse-1", "--price-in", "3"]) == 0
+    _write_run(eval_dir, "qualified-mistral-5-nano-inhouse-1", {"d1": RECORD})
+    assert measure.main(["--estimate", "qualified-mistral-5-nano-inhouse-1", "--price-in", "3"]) == 0
     out = capsys.readouterr().out
     assert "input_tokens_estimated: 1000" in out
     assert "cost_usd: None" in out

@@ -60,8 +60,8 @@ def test_shipped_default_profile_matches_repo_decisions() -> None:
     assert profile.cve_cache_state == "disabled_by_config"
     assert profile.llm_provider_default == "anthropic"
     assert profile.qualified_llm_provider == "vllm"
-    assert profile.qualified_llm_model == "Inferact/Qwen3.8-27B-NVFP4"
-    assert profile.qualified_llm_quantization == "NVFP4"
+    assert profile.qualified_llm_model == "mistral-5-nano"
+    assert profile.qualified_llm_quantization == "MXFP4"
     expected_map = profile.expected_stage_status_map()
     assert expected_map["2"] == STAGE_STATUS_MODEL_UNAVAILABLE
     assert expected_map["2d"] == STAGE_STATUS_DISABLED_BY_CONFIG

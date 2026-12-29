@@ -1,20 +1,21 @@
-"""Measure the qualified LLM configuration (ADR-0100, amending ADR-0094 item 11
-and decision 13).
+"""Measure the qualified LLM configuration (ADR-0159, which replaces the model and
+settings of ADR-0100).
 
 By default (`--provider vllm`): two runs of the qualified configuration on the
 AnnoCTR test split, and two on the in-house set, with figure reading on
-(`VISION_PROVIDER=vllm`), at `LLM_TEMPERATURE=0` and `LLM_SEED=13`, with a local
-vLLM serving `Inferact/Qwen3.8-27B-NVFP4`, thinking off. vLLM is not billed.
+(`VISION_PROVIDER=vllm`), with a local server of the vLLM provider serving
+`mistral-5-nano`, thinking on, at `LLM_TEMPERATURE=0.6`. The first run of each set
+takes `LLM_SEED=13`, the second 14: with one seed the server gives the same answers
+again, and the spread would say nothing. The local server is not billed.
 
 `--provider anthropic` runs the same steps with the default `LLM_PROVIDER` of
 the code. Every run of it is billed per call, and Anthropic takes no seed.
 
 `--candidate MODEL` measures another model of a vLLM-compatible server before it
 is qualified: two runs on the in-house set only. Reading AnnoCTR test is a
-decision of its own (ADR-0060). Its runs are named after the model. Seed and
-timeout stay those of the qualified configuration, except that above temperature 0
-the second run takes the next seed: with the same one, a server may give the same
-answers again, and the spread would say nothing. Thinking, temperature,
+decision of its own (ADR-0060). Its runs are named after the model. Seeds and
+timeout stay those of the qualified configuration, except that at temperature 0
+both runs keep the same seed. Thinking, temperature,
 LLM_MAX_OUTPUT_TOKENS and LLM_MAX_RESPONSE_LENGTH are the candidate's own: they
 must be set, and the summary records them, with LLM_PARALLELISM and
 TTP_SELECT_MAX_OUTPUT_TOKENS when they are set. Before the first run, the server
@@ -26,19 +27,18 @@ written, and the spread is what gets published.
     python scripts/measure_default_provider.py --dry-run
     python scripts/measure_default_provider.py
     python scripts/measure_default_provider.py --provider anthropic --dry-run
-    python scripts/measure_default_provider.py --candidate mistral-5-nano --dry-run
-    python scripts/measure_default_provider.py --estimate qualified-vllm-inhouse-1 \
+    python scripts/measure_default_provider.py --candidate <model> --dry-run
+    python scripts/measure_default_provider.py --estimate qualified-mistral-5-nano-inhouse-1 \
         --provider anthropic --price-in <USD per million input tokens> --price-out <USD per million output tokens>
 
 Refuses to start unless the environment (or `.env`) names the chosen provider
-as LLM_PROVIDER, LLM_TEMPERATURE is 0, and VISION_PROVIDER does not turn figure
-reading off (none) nor send figures to another provider. For vllm it also
-requires VLLM_BASE_URL, VLLM_MODEL=Inferact/Qwen3.8-27B-NVFP4,
-VLLM_ENABLE_THINKING=false, LLM_TIMEOUT=600 and LLM_SEED=13, and refuses a
-VISION_MODEL that names another model. For anthropic it requires
-ANTHROPIC_API_KEY and ANTHROPIC_MODEL to be the code's default. None of the run
-names may exist yet. A candidate replaces the model, thinking and temperature of
-this list by its own, as said above.
+as LLM_PROVIDER, and VISION_PROVIDER does not turn figure reading off (none) nor
+send figures to another provider. For vllm it also requires VLLM_BASE_URL and every
+setting of ADR-0159 (QUALIFIED_VLLM_* and QUALIFIED_VLLM_LIMITS below), and refuses
+a VISION_MODEL that names another model. For anthropic it requires
+ANTHROPIC_API_KEY, LLM_TEMPERATURE=0 and ANTHROPIC_MODEL to be the code's default.
+None of the run names may exist yet. A candidate replaces the model, thinking,
+temperature and limits of this list by its own, as said above.
 
 The environment is read as `python -m evaluation` reads it: the process
 environment first, then `.env` (python-dotenv does not override a variable
@@ -96,15 +96,20 @@ def _code_default_model() -> str:
 
 DEFAULT_MODEL = _code_default_model()
 
-#: The qualified configuration of ADR-0100 (the maintainer's decision of 2026-11-13).
-QUALIFIED_VLLM_MODEL = "Inferact/Qwen3.8-27B-NVFP4"
+#: The qualified configuration of ADR-0159 (the maintainer's decision of 2026-12-29).
+QUALIFIED_VLLM_MODEL = "mistral-5-nano"
+QUALIFIED_VLLM_THINKING = "true"
+QUALIFIED_VLLM_TEMPERATURE = "0.6"
 QUALIFIED_VLLM_SEED = "13"
 QUALIFIED_VLLM_TIMEOUT = "600"
+QUALIFIED_VLLM_LIMITS = {"LLM_MAX_OUTPUT_TOKENS": "16384", "LLM_MAX_RESPONSE_LENGTH": "100000",
+                         "LLM_PARALLELISM": "4", "VISION_TIMEOUT_S": "600", "VISION_CONCURRENCY": "4"}
 
 PROVIDERS = ("vllm", "anthropic")
 #: Run names per provider: the qualified runs and the anthropic option keep
-#: apart, so a run of one never blocks the other.
-RUN_PREFIX = {"vllm": "qualified-vllm", "anthropic": "default-provider"}
+#: apart, so a run of one never blocks the other. The model is in the name: the
+#: recorded `qualified-vllm-*` runs are those of ADR-0100's model.
+RUN_PREFIX = {"vllm": "qualified-mistral-5-nano", "anthropic": "default-provider"}
 
 
 #: The limits a candidate must state, and those recorded when they are set.
@@ -209,8 +214,9 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
         off = thinking in ("false", "0", "no", "off")
         if candidate and not off and thinking not in ("true", "1", "yes", "on"):
             problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: say whether the candidate thinks (true or false)")
-        elif not candidate and not off:
-            problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: the qualified configuration has it off")
+        elif not candidate and thinking != QUALIFIED_VLLM_THINKING:
+            problems.append(f"VLLM_ENABLE_THINKING is {thinking!r}: the qualified configuration has "
+                            f"{QUALIFIED_VLLM_THINKING!r}")
         timeout = (get("LLM_TIMEOUT") or "").strip()
         if timeout != QUALIFIED_VLLM_TIMEOUT:
             problems.append(f"LLM_TIMEOUT is {timeout!r}: the qualified configuration uses {QUALIFIED_VLLM_TIMEOUT}")
@@ -229,10 +235,11 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
         value = float(temperature) if temperature is not None else -1.0
     except ValueError:
         value = -1.0
+    wanted = float(QUALIFIED_VLLM_TEMPERATURE) if provider == "vllm" else 0.0
     if candidate and not 0.0 <= value <= 2.0:
         problems.append(f"LLM_TEMPERATURE is {temperature!r}: set the candidate's temperature, from 0 to 2")
-    elif not candidate and value != 0.0:
-        problems.append(f"LLM_TEMPERATURE is {temperature!r}: the two runs must be at 0 "
+    elif not candidate and value != wanted:
+        problems.append(f"LLM_TEMPERATURE is {temperature!r}: the two runs must be at {wanted:g} "
                         "(unset, the provider's own sampling applies)")
 
     limits: dict[str, str] = {}
@@ -249,6 +256,13 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
         if output and select > output:
             problems.append(f"TTP_SELECT_MAX_OUTPUT_TOKENS is {select}: the pipeline would cut it to "
                             f"LLM_MAX_OUTPUT_TOKENS, {output}")
+    elif provider == "vllm":
+        limits = dict(QUALIFIED_VLLM_LIMITS)
+        for key, limit in limits.items():
+            raw = (get(key) or "").strip()
+            if raw != limit:
+                problems.append(f"{key} is {raw!r}: the qualified configuration uses {limit}")
+    if provider == "vllm":
         if (get("VLLM_BASE_URL") or "").strip().rstrip("/").endswith("/v1"):
             problems.append("VLLM_BASE_URL ends with /v1: the pipeline adds it, give the address without it")
 
@@ -267,9 +281,9 @@ def check(environ: dict, dotenv: dict, provider: str = "vllm",
         settings = {"provider": provider, "temperature": "0",
                     "vision_provider": vision or "auto", "model": model_or_default}
     else:
-        settings = {"provider": provider, "temperature": "0", "seed": QUALIFIED_VLLM_SEED,
-                    "timeout": QUALIFIED_VLLM_TIMEOUT, "vision_provider": "vllm",
-                    "model": model_or_default}
+        settings = {"provider": provider, "temperature": QUALIFIED_VLLM_TEMPERATURE, "seed": QUALIFIED_VLLM_SEED,
+                    "thinking": QUALIFIED_VLLM_THINKING, "timeout": QUALIFIED_VLLM_TIMEOUT,
+                    "vision_provider": "vllm", "model": model_or_default, "limits": limits}
         if candidate:
             settings |= {"candidate": candidate, "temperature": f"{value:g}", "thinking": "false" if off else "true",
                          "limits": limits,
@@ -289,18 +303,22 @@ def child_environment(settings: dict, environ: dict) -> dict:
         env["ANTHROPIC_MODEL"] = settings["model"]
     else:
         env["VLLM_MODEL"] = settings["model"]
-        env["VLLM_ENABLE_THINKING"] = settings.get("thinking", "false")
+        env["VLLM_ENABLE_THINKING"] = settings["thinking"]
         env["LLM_TIMEOUT"] = settings["timeout"]
         env["LLM_SEED"] = settings["seed"]
-        env.update(settings.get("limits", {}))
+        env.update(settings["limits"])
     return env
 
 
 def run_seeds(settings: dict) -> dict[str, str]:
-    """The seed of each in-house run of a candidate; the qualified model keeps one seed, at temperature 0."""
-    first, second = run_names(settings["provider"], settings["candidate"])["inhouse"]
+    """The seed of each run: above temperature 0, the second run of a set takes the next one. None for anthropic."""
+    if "seed" not in settings:
+        return {}
     seed = int(settings["seed"])
-    return {first: str(seed), second: str(seed + (float(settings["temperature"]) > 0))}
+    step = int(float(settings["temperature"]) > 0)
+    return {name: str(seed + i * step)
+            for pair in run_names(settings["provider"], settings.get("candidate")).values()
+            for i, name in enumerate(pair)}
 
 
 def served_model(base_url: str, model: str, api_key: str = "") -> tuple[dict | None, str | None]:
@@ -401,14 +419,15 @@ def summarise(settings: dict) -> dict:
     summary = {
         "measured_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "decision": (f"none yet: {candidate} is a candidate, measured on the in-house set only" if candidate
-                     else "ADR-0100 (the qualified configuration; amends ADR-0094 item 11)" if qualified
+                     else "ADR-0159 (the qualified configuration)" if qualified
                      else "ADR-0094 item 11 (decision 13), the anthropic option"),
         "commit": git_head(),
         "provider": settings["provider"],
         "model": settings["model"],
         "llm_temperature": float(settings["temperature"]),
-        "thinking": settings.get("thinking", "false") == "true" if qualified else None,
-        "llm_seed": int(settings["seed"]) if qualified else None,
+        "thinking": settings["thinking"] == "true" if qualified else None,
+        "llm_seed": {name: int(seed) for name, seed in run_seeds(settings).items()} or None,
+        "limits": settings.get("limits"),
         "vision_provider": settings["vision_provider"],
         "billed": not qualified,
         "inhouse": {
@@ -419,8 +438,6 @@ def summarise(settings: dict) -> dict:
     if candidate:
         sampled = float(settings["temperature"]) > 0
         summary |= {
-            "llm_seed": {name: int(seed) for name, seed in run_seeds(settings).items()},
-            "limits": settings["limits"],
             "other_settings": settings.get("other_settings", {}),
             "served_model": settings.get("served_model"),
             "sampled": sampled,
@@ -445,7 +462,7 @@ def summarise(settings: dict) -> dict:
 def measure(steps: list[tuple[str, list[str], bool]], settings: dict, environ: dict,
             runner=subprocess.run) -> int:
     env = child_environment(settings, environ)
-    seeds = run_seeds(settings) if settings.get("candidate") else {}
+    seeds = run_seeds(settings)
     captured = ""
     for label, argv, capture in steps:
         print(f"== {label}", flush=True)
@@ -547,7 +564,7 @@ def main(argv: list[str] | None = None, environ: dict | None = None,
          dotenv: dict | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--provider", choices=PROVIDERS, default="vllm",
-                        help="the configuration measured: vllm (the qualified one, ADR-0100) or anthropic (billed)")
+                        help="the configuration measured: vllm (the qualified one, ADR-0159) or anthropic (billed)")
     parser.add_argument("--candidate", metavar="MODEL",
                         help="another model of a vLLM-compatible server, not qualified: in-house set only")
     parser.add_argument("--dry-run", action="store_true", help="check, then print the commands; run nothing")

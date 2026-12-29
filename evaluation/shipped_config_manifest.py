@@ -334,8 +334,8 @@ SHIPPED_DEFAULT_PROFILE = ShippedConfigProfile(
     cve_cache_state="disabled_by_config",
     llm_provider_default="anthropic",
     qualified_llm_provider="vllm",
-    qualified_llm_model="Inferact/Qwen3.8-27B-NVFP4",
-    qualified_llm_quantization="NVFP4",
+    qualified_llm_model="mistral-5-nano",
+    qualified_llm_quantization="MXFP4",
     expected_stage_statuses=(
         ("2", STAGE_STATUS_MODEL_UNAVAILABLE),
         ("2d", STAGE_STATUS_DISABLED_BY_CONFIG),
@@ -350,8 +350,8 @@ SHIPPED_DEFAULT_PROFILE = ShippedConfigProfile(
         "Dockerfile installs the spacy package without downloading en_core_web_sm or en_core_web_lg.",
         "ADR-0098 (#977): GLINER_ENTITY_TYPES defaults to identity,location,infrastructure.",
         "ADR-0121: Stage 3t (entity type verification) is disabled by default.",
-        "ADR-0100: .env.example keeps LLM_PROVIDER=anthropic; qualified evaluation uses "
-        "local vLLM Inferact/Qwen3.8-27B-NVFP4 (NVFP4) with figure reading on.",
+        "ADR-0159: .env.example keeps LLM_PROVIDER=anthropic; qualified evaluation uses "
+        "a local server of mistral-5-nano (MXFP4) with figure reading on.",
         "#1403: Stage 3doc records failed/ran/skipped explicitly rather than masking empty failures.",
     ),
 )
@@ -1024,7 +1024,7 @@ def check_config_drift(
                 severity=SEVERITY_WARNING,
                 category="model_identity",
                 message=(
-                    f"Model provider '{manifest.model.provider}' differs from ADR-0100 "
+                    f"Model provider '{manifest.model.provider}' differs from ADR-0159 "
                     f"qualified provider '{profile.qualified_llm_provider}'."
                 ),
             )
@@ -1039,7 +1039,7 @@ def check_config_drift(
                 severity=SEVERITY_WARNING,
                 category="model_identity",
                 message=(
-                    f"Model '{manifest.model.model_id}' differs from ADR-0100 qualified "
+                    f"Model '{manifest.model.model_id}' differs from ADR-0159 qualified "
                     f"model '{profile.qualified_llm_model}'."
                 ),
             )
@@ -1278,9 +1278,9 @@ def build_synthetic_shipped_config_fixtures() -> tuple[RunManifest, RunManifest]
 
     shared_model = ModelIdentity(
         provider="vllm",
-        model_id="Inferact/Qwen3.8-27B-NVFP4",
+        model_id="mistral-5-nano",
         revision="synth-rev-1",
-        quantization="NVFP4",
+        quantization="MXFP4",
     )
     shared_hashes_base = {
         "scorer_hash": "sha256:synth-scorer-v1",
