@@ -58,8 +58,9 @@ sur la même fiche est maintenant comptée une seule fois, comme décision.
 - **Le lien avec les erreurs les plus coûteuses (#666, #667).** Il faut savoir quel refus corrige quelle erreur, donc
   des revues humaines et des cas arbitrés. La base de mesure n'en contient aucun.
 
-Pour servir de témoin à la 1.3, il manque donc d'abord de vraies sessions de revue. Leurs règles sont fixées d'avance dans
-[review-pilot-protocol.md](review-pilot-protocol.md).
+Trois sessions de revue ont eu lieu le 2026-12-29, selon les règles fixées d'avance dans
+[review-pilot-protocol.md](review-pilot-protocol.md). Leurs résultats sont dans
+[review-pilot-results-946.md](review-pilot-results-946.md).
 
 ## Horodatage des décisions : constat (preuve)
 

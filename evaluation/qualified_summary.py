@@ -1032,31 +1032,31 @@ def build_default_qualified_summary(
         EvaluationEntry(
             entry_id="review-effort-human-pilot-946",
             tier="dev",
-            title="Human review-effort before/after pilot (#946 tranche 1.3)",
-            commit="3508bdda",
-            date="2026-12-22",
-            corpus="Local measurement database (read-only decision log)",
+            title="Human review before/after pilot (#946)",
+            commit="a4b98d96",
+            date="2026-12-29",
+            corpus="Three in-house reports, one reviewer",
             corpus_split="pilot",
-            model="none (read-only SQL journal aggregation)",
+            model="mistral-5-nano",
             config={
-                "read_only": True,
+                "llm_temperature": 0.6,
+                "llm_seed": 13,
                 "pause_threshold_seconds": 300,
-                "slice": "1.2 measured; 1.3 human pilot pending",
             },
-            metrics={},
-            report_path="docs/eval/review-effort.md",
+            metrics={
+                "active_minutes_sekoia": 18.4,
+                "active_minutes_wiz": 7.2,
+                "active_minutes_danfoss": 4.8,
+                "entities_added": 0,
+            },
+            report_path="docs/eval/review-pilot-results-946.md",
             limits=(
-                (
-                    "All 392 decisions logged on the local measurement database were "
-                    "auto_policy; no human session recorded yet."
-                ),
-                "Manual additions and edits require audit_events for timestamps.",
+                "One reviewer, who had settled the doubtful cases of the annotation.",
+                "No session without the review aids, so their effect is unknown.",
+                "The journal starts at the first decision: the times are a minimum.",
             ),
-            executed=False,
-            non_executed_reason=(
-                "No human review session has been recorded yet (392/392 logged decisions are "
-                "auto_policy); the before/after human review pilot (#946 tranche 1.3) is pending."
-            ),
+            executed=True,
+            non_executed_reason=None,
             is_mock_llm=False,
             cadence="manual",
         ),
