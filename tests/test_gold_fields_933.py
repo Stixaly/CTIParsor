@@ -74,6 +74,43 @@ def test_the_words_are_those_of_the_pipeline():
         assert gf.STATUS[key] == tuple(m.value for m in enum)
 
 
+LISTS = {
+    "organisations": [{"name": "Port of X", "role": "targeted_organisation", "quote": "The port of X was hit."},
+                      {"name": "Lab Y", "role": "report_author", "quote": "Lab Y wrote this."}],
+    "recommendations": [{"action": "patch", "kind": "explicit_target", "target": "CVE-2024-0001", "quote": "Patch it."},
+                        {"action": "train the staff", "kind": "general", "target": None, "quote": "Train them."}],
+}
+
+
+def test_an_empty_list_is_an_answer_and_an_absent_one_is_not():
+    assert gf.problems(LISTS, "d") == gf.problems({}, "d") == []
+    assert gf.list_coverage(LISTS) == {"organisations": 2, "recommendations": 2}
+    assert gf.list_coverage({"organisations": []}) == {"organisations": 0, "recommendations": None}
+    assert gf.compare_lists(LISTS, {"organisations": []}) == {
+        "organisations": {"a": 2, "b": 0, "both": 0, "f1": 0.0}, "recommendations": None}
+
+
+@pytest.mark.parametrize("key, change", [
+    ("organisations", {"role": "victim"}), ("organisations", {"quote": " "}), ("organisations", {"note": "x"}),
+    ("recommendations", {"target": None}), ("recommendations", {"kind": "general"}),
+])
+def test_a_wrong_entry_of_a_list_is_named(key, change):
+    gold = copy.deepcopy(LISTS)
+    gold[key][0].update(change)
+    [found] = gf.problems(gold, "d")
+    assert found.startswith(f"d: {key}[0] is not")
+    assert gf.problems({key: "none"}, "d") == [f"d: {key} is not a list"]
+
+
+def test_two_annotators_agree_on_the_part_and_not_on_the_words():
+    other = copy.deepcopy(LISTS)
+    other["organisations"][0] |= {"name": "port  of x", "quote": "Another sentence on the port of X."}
+    other["organisations"][1]["role"] = "source"
+    other["recommendations"][1]["action"] = "teach"
+    assert gf.compare_lists(LISTS, other) == {"organisations": {"a": 2, "b": 2, "both": 1, "f1": 0.5},
+                                              "recommendations": {"a": 2, "b": 2, "both": 2, "f1": 1.0}}
+
+
 @pytest.fixture()
 def root(tmp_path):
     folder = tmp_path / "doc"

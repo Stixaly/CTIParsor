@@ -5,8 +5,9 @@
     python -m evaluation.gold_fields compare A.json B.json  # two annotators of one report, field by field
 
 The fields are extra keys on the entries of `gold.json` (docs/eval/annotation-guide.md, section 8).
-`evaluation/inhouse.py` ignores them, so no score of a layer moves when one is added.  `evaluation/field_scores.py`
-compares those that a bundle can answer, and publishes them apart.
+Two lists stand beside the layers (section 8.1): the organisations with their part in the story, and the advice to
+defenders.  `evaluation/inhouse.py` ignores all of them, so no score of a layer moves when one is added.
+`evaluation/field_scores.py` compares the fields that a bundle can answer, and publishes them apart.
 
 **A field nobody annotated is not scored: its score is null, never zero.**  So is one that the other side does not
 carry.  An entry without the field is left out and counted, because it was not annotated: it is not an error.
@@ -34,6 +35,10 @@ STATUS = {
     "epoch": ("current", "past"),
     "source": ("report", "named_third_party"),
 }
+#: The part of an organisation, a sector or a country in the report, and what a piece of advice is aimed at.
+ORGANISATION_ROLES = ("targeted_organisation", "targeted_sector", "targeted_country", "report_author", "vendor",
+                      "source")
+ADVICE_KINDS = ("explicit_target", "general")
 DATE_ROLES = ("start", "end", "during", "observed")
 _DATE = re.compile(r"\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?", re.ASCII)
 CHUNK = 1 << 20
@@ -96,6 +101,39 @@ FIELDS = (
 )
 
 
+def _organisation(v: Any) -> bool:
+    return (isinstance(v, dict) and set(v) == {"name", "role", "quote"} and _text(v["name"]) and _text(v["quote"])
+            and _one_of(ORGANISATION_ROLES)(v["role"]))
+
+
+def _advice(v: Any) -> bool:
+    return (isinstance(v, dict) and set(v) == {"action", "kind", "target", "quote"} and _text(v["action"])
+            and _text(v["quote"]) and _one_of(ADVICE_KINDS)(v["kind"])
+            and (_text(v["target"]) if v["kind"] == "explicit_target" else v["target"] is None))
+
+
+@dataclass(frozen=True)
+class Extra:
+    """A list beside the layers.  An absent list was not annotated; an empty one says that the report has none."""
+    key: str
+    valid: Callable[[Any], bool]
+    expected: str
+    #: What makes two entries the same one for two annotators.
+    same: tuple[str, ...]
+
+
+LISTS = (
+    Extra("organisations", _organisation, f"{{name, role, quote}}, role in {ORGANISATION_ROLES}", ("name", "role")),
+    Extra("recommendations", _advice, f"{{action, kind, target, quote}}, kind in {ADVICE_KINDS}, target only with "
+          "explicit_target", ("quote", "kind")),
+)
+
+
+def _list(gold: dict, extra: Extra) -> list[Any] | None:
+    rows = gold.get(extra.key)
+    return rows if isinstance(rows, list) else None
+
+
 def _entries(gold: dict, layer: str) -> list[dict]:
     rows = gold.get(layer)
     return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
@@ -110,12 +148,36 @@ def problems(gold: dict, doc_id: str) -> list[str]:
     """Each optional value that does not follow the guide.  An absent field is no problem."""
     return [f"{doc_id}: {f.layer}[{i}].{f.key} is not {f.expected}"
             for f in FIELDS for i, row in enumerate(_entries(gold, f.layer))
-            if f.key in row and not f.valid(row[f.key])]
+            if f.key in row and not f.valid(row[f.key])] + [
+        f"{doc_id}: {x.key} is not a list" for x in LISTS if x.key in gold and _list(gold, x) is None] + [
+        f"{doc_id}: {x.key}[{i}] is not {x.expected}"
+        for x in LISTS for i, row in enumerate(_list(gold, x) or []) if not x.valid(row)]
 
 
 def coverage(gold: dict) -> dict[str, dict[str, int]]:
     return {f.name: {"entries": len(rows), "annotated": sum(f.key in r for r in rows)}
             for f in FIELDS for rows in [_entries(gold, f.layer)]}
+
+
+def list_coverage(gold: dict) -> dict[str, int | None]:
+    """The number of entries of each list beside the layers; None when the report was not annotated for it."""
+    return {x.key: None if (rows := _list(gold, x)) is None else len(rows) for x in LISTS}
+
+
+def compare_lists(a: dict, b: dict) -> dict[str, dict[str, Any] | None]:
+    """The entries that two annotators both give, and F1 of the one against the other; None when one gave no list."""
+    out: dict[str, dict[str, Any] | None] = {}
+    for x in LISTS:
+        one, other = _list(a, x), _list(b, x)
+        if one is None or other is None:
+            out[x.key] = None
+            continue
+        left, right = ({tuple(" ".join(str(r[k]).split()).casefold() for k in x.same) for r in side}
+                       for side in (one, other))
+        both, total = len(left & right), len(left) + len(right)
+        out[x.key] = {"a": len(left), "b": len(right), "both": both,
+                      "f1": round(2 * both / total, 4) if total else None}
+    return out
 
 
 def compare(a: dict, b: dict) -> dict[str, dict]:
@@ -176,13 +238,14 @@ def main() -> None:
     p.add_argument("b", type=Path)
     args = parser.parse_args()
     if args.command == "compare":
-        print(json.dumps(compare(_valid_gold(args.a), _valid_gold(args.b)), indent=1))
+        one, other = _valid_gold(args.a), _valid_gold(args.b)
+        print(json.dumps({**compare(one, other), **compare_lists(one, other)}, indent=1))
         return
     golds = {path.parent.name: inhouse.read_gold(path) for path in sorted(args.root.glob("*/gold.json"))}
     if not golds:
         sys.exit(f"no gold under {args.root}")
     if args.command == "coverage":
-        print(json.dumps({doc_id: coverage(gold) for doc_id, gold in golds.items()}, indent=1))
+        print(json.dumps({doc_id: coverage(gold) | list_coverage(gold) for doc_id, gold in golds.items()}, indent=1))
         return
     found = [p for doc_id, gold in golds.items() for p in problems(gold, doc_id)] + source_problems(args.root)
     if found:
