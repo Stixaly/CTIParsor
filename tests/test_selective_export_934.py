@@ -123,6 +123,12 @@ def test_what_two_runs_both_found_is_compared_with_the_rest():
     assert se.concordance(first, first)["all"]["difference"] == 0                 # nothing to compare with
 
 
+def test_the_readers_can_judge_what_two_runs_share_and_the_unread_leaves():
+    first, second = [_c("g"), _c("w"), _c("u"), _c("new")], [_c("g"), _c("w", ends="tool → tool"), _c("r")]
+    found = se.concordance(first, second, _readings(g="right", w="wrong", r="right", u="undecidable"))["stated"]
+    assert (found["both"], found["one"]) == ({"n": 2, "right": 1}, {"n": 1, "right": 1})
+
+
 def test_a_logistic_fit_finds_the_feature_that_matters():
     found = [_c(f"{f}{i}", family=f, right=i % 2 == 0, mode="stated" if i % 2 == 0 else "transitive")
              for f in "abc" for i in range(20)]

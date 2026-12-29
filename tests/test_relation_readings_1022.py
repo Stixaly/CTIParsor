@@ -122,12 +122,33 @@ def test_the_verdicts_apply_to_a_run_and_what_nobody_read_leaves():
 def test_an_undecidable_relationship_leaves_the_precision():
     undecided = {**_r(1, "right", "wrong"), "arbitration": {"verdict": "undecidable", "cause": None}}
     out = rd.apply_to([_shipped(1), _shipped(2)], _with_ends(undecided, _r(2, "right")))
-    assert (out["not_read"], out["precision_read"], out["causes"]) == (1, 1.0, {})
+    assert (out["not_read"], out["undecidable"], out["precision_read"], out["causes"]) == (0, 1, 1.0, {})
 
 
-def test_a_run_that_nobody_read_has_no_interval():
+def test_a_run_that_nobody_read_has_no_precision():
     out = rd.apply_to([_shipped(9)], _with_ends(_r(1, "right")))
-    assert (out["not_read"], out["precision_read_ci95"]) == (1, None)
+    assert (out["not_read"], out["precision_read"], out["precision_read_ci95"]) == (1, None, None)
+
+
+def test_a_run_without_a_report_of_the_annotation_is_refused():
+    with pytest.raises(SystemExit, match="gold-dir"):
+        rd.apply_to([], _with_ends(_r(1, "right")))
+
+
+def test_the_same_names_under_two_types_are_two_readings():
+    other = {**_r(1, "wrong"), "ends": "tool → tool"}
+    data = {"run": "r", "relations": [{**_r(1, "right"), "ends": "malware → tool"}, other]}
+    assert rd.apply_to([_shipped(1)], data)["precision_read"] == 1.0
+    assert rd.apply_to([_shipped(1, ends="tool → tool")], data)["precision_read"] == 0.0
+
+
+def test_a_triple_of_two_producers_is_stated_in_any_order_and_survives_the_loss_of_one():
+    data = _with_ends(_r(1, "wrong"), _r(2, "right"))
+    run = [_shipped(1, mode="transitive"), _shipped(1), _shipped(2)]
+    out = rd.apply_to(run, data)
+    assert out == rd.apply_to(run[::-1], data)
+    assert list(out["by_producer"]) == ["stated"]
+    assert out["by_producer"]["stated"]["gain_without_it"] == -0.5      # the wrong one still ships, the right one not
 
 
 def test_the_command_applies_the_readings_to_each_run(tmp_path, monkeypatch, capsys):
