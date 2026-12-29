@@ -8015,6 +8015,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#state-on-2026-12-28-version-3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State on 2026-12-28: version 3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#state-on-2026-11-07" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -8044,6 +8055,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Selection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added-on-2026-12-28" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added on 2026-12-28
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-set-covers-by-event" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the set covers, by event
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -10523,6 +10562,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#state-on-2026-12-28-version-3" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        State on 2026-12-28: version 3
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#state-on-2026-11-07" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -10552,6 +10602,34 @@
       
     </span>
   </a>
+  
+    <nav class="md-nav" aria-label="Selection">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#added-on-2026-12-28" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Added on 2026-12-28
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#what-the-set-covers-by-event" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        What the set covers, by event
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
   
 </li>
       
@@ -10678,6 +10756,108 @@ and a set with a TLP-restricted report must never be committed. The
 pre-annotation drafts come from <code>python -m evaluation preannotate &lt;file&gt;
 --doc-id &lt;id&gt;</code>; <strong>a draft is biased towards what the pipeline already
 finds</strong> — read the whole report.</p>
+<h2 id="state-on-2026-12-28-version-3">State on 2026-12-28: version 3<a class="headerlink" href="#state-on-2026-12-28-version-3" title="Permanent link">&para;</a></h2>
+<p><code>data/eval/inhouse/</code> holds <strong>14 files</strong>, all <code>status: gold</code> with the 4 layers. Two of them are the same report as another
+file, in another form: <code>greyvibe-withsecure-web</code>, and <code>certfr-2026-cti-009-scan</code>, a scan simulated from the PDF.
+<code>danfoss-cold-chain-2026</code> and <code>certfr-2026-cti-009</code> describe the same attacks, and so do <code>cert-ua</code> and
+<code>industroyer2-eset-2022</code>. That leaves <strong>10 independent events</strong>: a measure that splits the set keeps the files of one event
+together (<code>FAMILIES</code> in <code>evaluation/relation_readings_1022.py</code>).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">IoCs</th>
+<th style="text-align: right;">Entities</th>
+<th style="text-align: right;">Techniques</th>
+<th style="text-align: right;">Relationships</th>
+<th style="text-align: right;">Negatives</th>
+<th style="text-align: right;">Observables</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The 8 files of 2026-11-07, as they were</td>
+<td style="text-align: right;">249</td>
+<td style="text-align: right;">258</td>
+<td style="text-align: right;">282</td>
+<td style="text-align: right;">320</td>
+<td style="text-align: right;">36</td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr>
+<td>The same 8 files under version 3</td>
+<td style="text-align: right;">249</td>
+<td style="text-align: right;">258</td>
+<td style="text-align: right;">383</td>
+<td style="text-align: right;">345</td>
+<td style="text-align: right;">34</td>
+<td style="text-align: right;">15</td>
+</tr>
+<tr>
+<td>The 6 new files</td>
+<td style="text-align: right;">119</td>
+<td style="text-align: right;">47</td>
+<td style="text-align: right;">86</td>
+<td style="text-align: right;">46</td>
+<td style="text-align: right;">5</td>
+<td style="text-align: right;">12</td>
+</tr>
+<tr>
+<td><strong>The set, version 3</strong></td>
+<td style="text-align: right;"><strong>368</strong></td>
+<td style="text-align: right;"><strong>305</strong></td>
+<td style="text-align: right;"><strong>469</strong></td>
+<td style="text-align: right;"><strong>391</strong></td>
+<td style="text-align: right;"><strong>39</strong></td>
+<td style="text-align: right;"><strong>27</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>What version 3 changed.</strong> Four rules of the <a href="../annotation-guide/">guide</a> and the industrial techniques, accepted by the
+maintainer: the group is the source of <code>uses</code>; <code>drops</code> when the loader drops or runs the payload, else <code>related-to</code>;
+<code>indicates</code> for a hash and for a file name; one technique for each behaviour described, at the most precise level. Two
+more rules: <code>past</code> means over before the activity described, and a technique that the same report shows in use gets no
+negative case. That is why the 8 files have 34 negatives and no longer 36.</p>
+<p><strong>Provenance.</strong> The new files were annotated by a Claude model that read each report whole and saw no output of the
+pipeline. The maintainer ruled on 16 points. The changes of version 3 were proposed by an AI and settled by an AI under the
+rules above. <strong>The other items were not read one by one by a person.</strong> The second annotation of three reports is made by an
+AI too (<a href="../annotation-agreement-2026-12/">annotation-agreement-2026-12.md</a>).</p>
+<p><strong>A score on version 3 does not compare with a score on the set of 2026-11-07</strong>: the same run changes score when the gold changes.
+<code>inhouse-compare --allow-gold-change</code> says how much of each. The set of 2026-11-07 is kept in
+<code>data/eval/inhouse-2026-11-07/</code>, for the measures that used it.</p>
+<p><strong>The same runs under both versions.</strong> Micro precision / recall on the bundle, the 8 files of 2026-11-07. The two runs of
+Mistral 5 Nano are those of #944 (2026-12-29).</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">Run 1, set of 11-07</th>
+<th style="text-align: right;">Run 1, version 3</th>
+<th style="text-align: right;">Run 2, set of 11-07</th>
+<th style="text-align: right;">Run 2, version 3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Techniques</td>
+<td style="text-align: right;">0.70 / 0.76</td>
+<td style="text-align: right;">0.85 / 0.68</td>
+<td style="text-align: right;">0.68 / 0.73</td>
+<td style="text-align: right;">0.84 / 0.67</td>
+</tr>
+<tr>
+<td>Relationships, covered kinds</td>
+<td style="text-align: right;">0.45 / 0.30</td>
+<td style="text-align: right;">0.45 / 0.28</td>
+<td style="text-align: right;">0.46 / 0.36</td>
+<td style="text-align: right;">0.46 / 0.34</td>
+</tr>
+</tbody>
+</table>
+<p>IoCs and entities do not move: version 3 left them as they were. The techniques gain precision because version 3 adds
+techniques that the reports describe and that counted as wrong. They lose recall for the same reason. <strong>No run has read
+the 6 new files yet.</strong></p>
+<p>The victims (<code>targets</code>) are still not annotated: one relationship in the whole set.</p>
 <h2 id="state-on-2026-11-07">State on 2026-11-07<a class="headerlink" href="#state-on-2026-11-07" title="Permanent link">&para;</a></h2>
 <p><code>data/eval/inhouse/</code> holds <strong>8 reports</strong>, all <code>status: gold</code>, each with the 4
 layers of <code>LAYERS</code> declared (<code>iocs</code>, <code>entities</code>, <code>techniques</code>, <code>relations</code>);
@@ -10753,7 +10933,7 @@ annotator's gold lives in <code>data/eval/inhouse-second/&lt;doc_id&gt;/gold.jso
 format, checked by <code>inhouse-check</code> too). <code>python -m evaluation agreement A B</code>
 publishes, alongside the per-layer F1, the <strong><code>pair</code></strong> deduced from the two
 golds' <code>annotator</code>: <code>human/human</code>, <code>human/ai</code>, <code>ai/ai</code> (an <code>annotator</code>
-starting with <code>ai:</code> is an AI). The three levels are distinct and reported as
+starting with <code>ai:</code> is an AI; a gold with <code>"prepared_by": "ai"</code> is <code>ai-assisted</code>). The levels are distinct and reported as
 such.</p>
 <p><code>inhouse-compare</code> refuses (exit 2) two reports whose gold hashes differ;
 <code>--allow-gold-change</code> compares them anyway and publishes the change:
@@ -10860,16 +11040,209 @@ enables.</p>
 </table>
 <p>Three reports in double annotation (the shortest three), as the guide asks;
 <code>python -m evaluation agreement &lt;gold_a.json&gt; &lt;gold_b.json&gt;</code> scores them.</p>
+<h3 id="added-on-2026-12-28">Added on 2026-12-28<a class="headerlink" href="#added-on-2026-12-28" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>doc_id</th>
+<th>Source</th>
+<th>Format</th>
+<th>What it measures</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>certfr-2026-cti-009</code></td>
+<td>C4 (France), on Iranian actors, 2026-11-09</td>
+<td>PDF, 5 p, French</td>
+<td>a report in French, attribution to named units</td>
+</tr>
+<tr>
+<td><code>certfr-2026-cti-009-scan</code></td>
+<td>the same report</td>
+<td>PDF without text, made from it</td>
+<td>reading a scan: the same facts, through OCR</td>
+</tr>
+<tr>
+<td><code>certfr-2026-cti-011</code></td>
+<td>C4 (France), on offensive agentic tools, 2026-12-21</td>
+<td>PDF, 2 p, French</td>
+<td>a short advisory with one IoC and no relationship to find</td>
+</tr>
+<tr>
+<td><code>danfoss-cold-chain-2026</code></td>
+<td><em>The cold chain on fire</em>, on the attacks of October 2026</td>
+<td>PDF printed from the web, 1 long page</td>
+<td>industrial techniques; same event as <code>certfr-2026-cti-009</code></td>
+</tr>
+<tr>
+<td><code>sekoia-apt29-watering-holes-2026</code></td>
+<td>Sekoia, <em>Poisoned Source</em></td>
+<td>PDF made from the web page, 20 p</td>
+<td>mobile targets, long IoC lists, hashes cut in the source</td>
+</tr>
+<tr>
+<td><code>wiz-agentic-attacks-2026</code></td>
+<td>Wiz, <em>Agentic Attacks: In The Wild</em></td>
+<td>PDF made from the web page, 12 p</td>
+<td>cloud intrusions, 74 IoCs, few relationships</td>
+</tr>
+</tbody>
+</table>
+<h3 id="what-the-set-covers-by-event">What the set covers, by event<a class="headerlink" href="#what-the-set-covers-by-event" title="Permanent link">&para;</a></h3>
+<p>A <strong>–</strong> is an empty cell: nothing can be said there.</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th style="text-align: right;">Events</th>
+<th>Which</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>State or military group</td>
+<td style="text-align: right;">4</td>
+<td>APT44, Ukraine 2022, France 2026, APT29</td>
+</tr>
+<tr>
+<td>Group that this page does not class</td>
+<td style="text-align: right;">2</td>
+<td>GREYVIBE, Poland 2025</td>
+</tr>
+<tr>
+<td>Crime</td>
+<td style="text-align: right;">1</td>
+<td>ShinyHunters</td>
+</tr>
+<tr>
+<td>Attack on industrial equipment</td>
+<td style="text-align: right;">3</td>
+<td>Poland 2025, Ukraine 2022, France 2026</td>
+</tr>
+<tr>
+<td>Cloud or AI agents</td>
+<td style="text-align: right;">2</td>
+<td><code>wiz</code>, <code>certfr-2026-cti-011</code></td>
+</tr>
+<tr>
+<td>Cyber exercise</td>
+<td style="text-align: right;">1</td>
+<td><code>intelsq1</code></td>
+</tr>
+<tr>
+<td>Notice of a national CERT or agency</td>
+<td style="text-align: right;">4</td>
+<td>Poland 2025, Ukraine 2022, France 2026, <code>certfr-2026-cti-011</code></td>
+</tr>
+<tr>
+<td>Report on one malware</td>
+<td style="text-align: right;">1</td>
+<td>Ukraine 2022 (ESET)</td>
+</tr>
+<tr>
+<td>Report on one vulnerability</td>
+<td style="text-align: right;">–</td>
+<td></td>
+</tr>
+<tr>
+<td>Ransomware</td>
+<td style="text-align: right;">–</td>
+<td></td>
+</tr>
+<tr>
+<td>English</td>
+<td style="text-align: right;">9</td>
+<td>all but <code>certfr-2026-cti-011</code></td>
+</tr>
+<tr>
+<td>French</td>
+<td style="text-align: right;">2</td>
+<td>France 2026, <code>certfr-2026-cti-011</code></td>
+</tr>
+<tr>
+<td>Ukrainian</td>
+<td style="text-align: right;">1</td>
+<td>Ukraine 2022</td>
+</tr>
+<tr>
+<td>Two languages in one report</td>
+<td style="text-align: right;">–</td>
+<td></td>
+</tr>
+<tr>
+<td>A real scan</td>
+<td style="text-align: right;">–</td>
+<td>one made from a PDF</td>
+</tr>
+<tr>
+<td>Two reports that contradict each other</td>
+<td style="text-align: right;">–</td>
+<td></td>
+</tr>
+<tr>
+<td>A report with no indicator</td>
+<td style="text-align: right;">1</td>
+<td>France 2026 (two files of three)</td>
+</tr>
+<tr>
+<td>A report where nothing should be found</td>
+<td style="text-align: right;">–</td>
+<td></td>
+</tr>
+<tr>
+<td>Named campaigns</td>
+<td style="text-align: right;">2</td>
+<td>8 names, in GREYVIBE and <code>wiz</code></td>
+</tr>
+</tbody>
+</table>
+<p>An event can be on several lines. The set is concentrated:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Two largest events</th>
+<th style="text-align: right;">Their share</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Relationships</td>
+<td>APT44 (124), GREYVIBE (115)</td>
+<td style="text-align: right;">239 of 391 (61 %)</td>
+</tr>
+<tr>
+<td>Entities</td>
+<td>APT44 (99), GREYVIBE (80)</td>
+<td style="text-align: right;">179 of 305 (59 %)</td>
+</tr>
+<tr>
+<td>Techniques</td>
+<td>GREYVIBE (127), Poland 2025 (89)</td>
+<td style="text-align: right;">216 of 469 (46 %)</td>
+</tr>
+<tr>
+<td>IoCs</td>
+<td><code>wiz</code> (74), GREYVIBE (70)</td>
+<td style="text-align: right;">144 of 368 (39 %)</td>
+</tr>
+</tbody>
+</table>
+<p>So a micro score on relationships is mostly a score on two events: read the macro score and the intervals by event beside it.</p>
+<p><strong>All 14 files are for measuring.</strong> The manifest puts each one in the partition <code>final</code>: none may be used to choose a
+threshold, a prompt or an example. AnnoCTR train and dev are for that. The 8 older files are not blind, though: their errors
+were studied to decide what to fix.</p>
 <h2 id="what-is-missing">What is missing<a class="headerlink" href="#what-is-missing" title="Permanent link">&para;</a></h2>
 <ul>
-<li><strong>French reports: none.</strong> The audits ask for five, CERT-FR among them
-  (<code>CERTFR-2025-CTI-00x</code> PDFs are public). Drop them in <code>data/eval/inhouse/</code>
-  with the same commands; multilingual quality is otherwise unmeasured.</li>
+<li><strong>French reports: two, short, from one publisher.</strong> They show whether French is read, not how well in general.</li>
 <li><strong>A dedicated negative case: none since 2026-11-07.</strong> The Caturegli paper
-  (a text full of example domains that are not IoCs) was removed. The 36
+  (a text full of example domains that are not IoCs) was removed. The 39
   <code>negatives</code> that remain sit inside the other reports.</li>
-<li><strong>Scanned PDFs: none fully scanned.</strong> A scanned advisory
-  (a CERT bulletin printed and scanned) is the missing case.</li>
+<li><strong>A real scan: none.</strong> <code>certfr-2026-cti-009-scan</code> is clean, made from the PDF: a page printed, handled and scanned is
+  harder to read.</li>
+<li><strong>A second person.</strong> The second annotation is an AI's. Nobody is available, so the double annotation by a person is
+  postponed (<a href="https://github.com/Stixaly/CTIParsor/issues/1827">#1827</a>).</li>
 <li>The Locked Shields exercise documents on this workstation are TLP:GREEN
   and were left out on purpose.</li>
 </ul>
@@ -10979,6 +11352,48 @@ enables.</p>
 <td style="text-align: right;">878578</td>
 <td><code>b75d9fae8c88dd130379d02c6353db4daeae4b82f837a116bf05d5ce57cf2c3b</code></td>
 </tr>
+<tr>
+<td><code>certfr-2026-cti-009</code></td>
+<td>the publisher's PDF</td>
+<td>fr</td>
+<td style="text-align: right;">434553</td>
+<td><code>a5d67f6b0c306950a52f48d19d47ea6045abd20adf0c61234429404114216bd9</code></td>
+</tr>
+<tr>
+<td><code>certfr-2026-cti-009-scan</code></td>
+<td>made from the previous file</td>
+<td>fr</td>
+<td style="text-align: right;">1889362</td>
+<td><code>a98e12079181faf45148f4e3bcd28e6e3d4c3c1c90c62af957aa74338099072e</code></td>
+</tr>
+<tr>
+<td><code>certfr-2026-cti-011</code></td>
+<td>the publisher's PDF</td>
+<td>fr</td>
+<td style="text-align: right;">340413</td>
+<td><code>2fd37b7dbd28923a81cef100f8f423feab5e6d2944cb0db4ae51f4af42df2888</code></td>
+</tr>
+<tr>
+<td><code>danfoss-cold-chain-2026</code></td>
+<td>a page printed from a browser</td>
+<td>en</td>
+<td style="text-align: right;">1691429</td>
+<td><code>6a83e1d4cbcf14449fff329d41649065a7c78a9eca722cfad8fb3643f8e4d2da</code></td>
+</tr>
+<tr>
+<td><code>sekoia-apt29-watering-holes-2026</code></td>
+<td>a page turned into a PDF</td>
+<td>en</td>
+<td style="text-align: right;">5771811</td>
+<td><code>bfc693ad815c0c1107561c72441a2a301f57e7e76635fecd02b48d15ca83ff69</code></td>
+</tr>
+<tr>
+<td><code>wiz-agentic-attacks-2026</code></td>
+<td>a page turned into a PDF</td>
+<td>en</td>
+<td style="text-align: right;">1537853</td>
+<td><code>01fce2f9280529dffe068cc93270b432a9808ac4b327b91cef093d8ef2daf5ee</code></td>
+</tr>
 </tbody>
 </table>
 <p>The address each file was fetched from was <strong>not recorded</strong>. <em>Selection</em> gives the publisher and the title.</p>
@@ -10990,7 +11405,7 @@ enables.</p>
 <li><code>python -m evaluation.gold_fields check</code>: each source file against its fingerprint.</li>
 <li><code>python -m evaluation inhouse-run --name &lt;run&gt;</code>, then <code>inhouse-score --name &lt;run&gt; --from bundle</code>.</li>
 </ol>
-<p><strong>Only the three publisher's PDFs can match their fingerprint</strong>, and only if the publisher has not replaced them. A page
+<p><strong>Only the five publisher's PDFs can match their fingerprint</strong>, and only if the publisher has not replaced them. A page
 printed again never gives the same bytes. A different file is another set: its text, its tables and its layout
 can change what is read, so its scores do not compare with the published ones. For the same bytes, ask the maintainer,
 who can pass on a file only if its rights allow it.</p>

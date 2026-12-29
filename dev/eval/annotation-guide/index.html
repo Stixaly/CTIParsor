@@ -10797,7 +10797,9 @@ source file, not from your gold), stored apart in
 <code>python -m evaluation agreement &lt;gold_a.json&gt; &lt;gold_b.json&gt;</code>: per layer, the
 F1 of one annotation against the other, plus the <strong><code>pair</code></strong> of annotators —
 <code>human/human</code>, <code>human/ai</code> or <code>ai/ai</code>, deduced from each gold's <code>annotator</code>
-(a name starting with <code>ai:</code> is an AI). The three levels are distinct: an
+(a name starting with <code>ai:</code> is an AI). A gold that an AI wrote and a person
+ruled on in part says <code>"prepared_by": "ai"</code>, and its side is <code>ai-assisted</code>,
+not <code>human</code>. The levels are distinct: an
 <code>ai/ai</code> pair measures two models against each other, not a human agreement.
 Disagreements usually point to this guide, not to the annotator — fix the
 guide, bump its version, and note the version in each <code>gold.json</code>.</p>
@@ -10806,7 +10808,11 @@ later. That measures consistency, not agreement; report it as such.</p>
 <h2 id="8-optional-fields-added-on-2026-12-27">8. Optional fields (added on 2026-12-27)<a class="headerlink" href="#8-optional-fields-added-on-2026-12-27" title="Permanent link">&para;</a></h2>
 <p>These keys go on the entries you already have. Each one is for a question that the four layers cannot answer. They
 are all optional, one by one: <strong>an entry without the key was not annotated, and is left out.</strong> A field that no entry
-carries is not scored, never scored zero. The scores of <code>inhouse-score</code> do not read them.</p>
+carries is not scored, never scored zero. The layer scores of <code>inhouse-score</code> do not read them. With <code>--from bundle</code>, it
+gives them a score apart, under <code>fields</code>: the four words of <code>status</code>, the dates of a relationship, and the role of
+an IoC (does it become an Indicator?). <code>default</code> beside each says what the usual value
+alone would get. The other fields have no counterpart in a bundle, and the report says so.
+<code>inhouse-compare</code> does not compare these scores.</p>
 <table>
 <thead>
 <tr>
