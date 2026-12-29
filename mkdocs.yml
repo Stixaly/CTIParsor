@@ -119,6 +119,7 @@ nav:
   - Contribute:
       - Development: development.md
       - Testing: project/testing.md
+      - Validating a change: validation.md
       - Contributing: project/contributing.md
       - Releasing: releasing.md
       - Dependencies: dependencies.md
