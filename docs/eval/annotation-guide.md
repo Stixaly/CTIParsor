@@ -181,12 +181,17 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 | `entities`, `relations` | `dates` | a list of `{role, date}`; role is `start`, `end`, `during` or `observed` | `[{"role": "observed", "date": "2022-04"}]` |
 | `relations` | `status` | the four words below, together | see below |
 | `relations` | `anaphora` | `false`, or which end the sentence names by "the group", "it", "this malware" | `{"end": "source", "words": "the group"}` |
+| `techniques` | `level` | how the quote carries the id: the three words below | `{"fit": "ambiguous", "other": "T1189"}` |
 
 * **Dates.** Write only what the text gives: `2022`, `2022-04` or `2022-04-08`. "In April" with no year is no date. An
   empty list says that you looked and that the report gives none.
 * **`status`** has four keys, all needed: `polarity` (`affirmed`, `denied`), `modality` (`certain`, `probable`,
   `hypothetical`), `epoch` (`current`, `past`) and `source` (`report`, `named_third_party`). For a third party, add
   `source_name`. It is not the `assertion` of section 5, which only says whether the report states the relation.
+* **`level`** has `fit`. `supported`: a detail of the text supports this very id; for a parent technique, no detail selects
+  one of its sub-techniques. `ambiguous`: another technique fits as well, and `other` gives its id. `listed`: the report
+  gives the id in its own ATT&CK table, and the quote alone would not lead to it. If the quote supports only the parent, or
+  selects a sub-technique that you did not choose, correct the id instead.
 * **A role you cannot decide** is `undetermined` for an IoC. For an entity, leave the key out.
 * Annotate a field on **all** the entries of a report, or say in `note` which ones you took and why. A sample chosen
   because the pipeline was wrong there measures nothing.

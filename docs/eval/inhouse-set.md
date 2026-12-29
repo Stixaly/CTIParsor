@@ -57,6 +57,21 @@ IoCs and entities do not move: version 3 left them as they were. The techniques 
 techniques that the reports describe and that counted as wrong. They lose recall for the same reason. **No run has read
 the 6 new files yet.**
 
+**Eleven techniques corrected on 2026-12-29**, with the agreement of the maintainer. The level of the 428 techniques of the 12
+distinct reports was judged by two AI models that did not see each other's answer (`mistral-5-nano` and Claude Haiku). They
+gave the same verdict on 368, 353 of them "supported". A third one, Claude Opus, ruled on the 75 that one of the two
+doubted. Six ids became the parent, three became a sub-technique, and two were removed. The counts of the table above are
+those of before: the set now has **467** techniques.
+
+| How the quote carries the id, after the corrections | Techniques |
+|---|--:|
+| a detail supports it | 406 |
+| another technique fits as well | 15 |
+| only the ATT&CK table of the report gives it | 5 |
+
+The two runs of Mistral lose one right answer each. The scores above do not move at two decimals (0.846 / 0.682 and
+0.840 / 0.672). The set of before is kept beside the new one, on the workstation of the maintainer.
+
 The victims (`targets`) are still not annotated: one relationship in the whole set.
 
 ## State on 2026-11-07
