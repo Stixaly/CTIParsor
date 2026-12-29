@@ -32,9 +32,9 @@ report mentions a behaviour without saying it happened. See
   (case is ignored when scoring).
 * Include IoCs that sit in tables, appendices, figures and screenshots —
   those are exactly what ingestion loses.
-* Do **not** annotate legitimate infrastructure the report names as abused
-  or benign (`update.microsoft.com` used for a lookalike comparison); add it
-  to `negatives` if the pipeline is likely to pick it up.
+* An address of a legitimate service, or of a compromised site, that the attacker uses for the attack is an IoC, with
+  the role `legitimate_abused` (section 8). Do **not** annotate an address that the report only compares with, or calls
+  benign (`update.microsoft.com` beside its lookalike); add it to `negatives` if the pipeline is likely to pick it up.
 
 ### 2.1 Observables that are not IoCs (`observables`)
 
@@ -81,6 +81,21 @@ Same definitions as AnnoCTR's guidelines (in the AnnoCTR repository):
 Give the name as written most often in the report in `value`, every other
 name used for the same thing in `aliases` (Solorigate for SUNBURST). One
 entry per real-world thing, not per mention.
+
+**Which type, when two seem right:**
+
+| The report shows | Annotate |
+|---|---|
+| a program written for malicious purposes | `malware` |
+| an offensive tool that security teams use too (Cobalt Strike, Mimikatz, Metasploit, Impacket) | `tool` |
+| a legitimate program that the attacker brings or runs (a remote access agent, an archiver) | `tool` |
+| a command of the system that the attacker runs | `tool` |
+| a service on the internet that the attacker abuses (a file sharing site, a messaging API) | `tool`; an address of it that the report gives is an IoC with the role `legitimate_abused` |
+| the same program, used by the victim or the defenders only | nothing |
+
+**One entry or two:** another spelling, a version or a short form of the name is an alias ("Nacre 2.0", « Nacre, aussi appelé
+Perle »), except for Industroyer and Industroyer2 (section 9). Another program made from the first, which the report names and describes apart, is a second entry, linked by
+`variant-of` when the report says so. "Similar to Nacre" is neither an alias nor a variant.
 
 ## 4. Techniques (`techniques`)
 
@@ -145,6 +160,15 @@ A person sets it after reading the sentence. `why: negated` never becomes a deni
 verdict: it says how to read one ([negative-relations-1407.md](negative-relations-1407.md)). A technique has none, because
 a STIX technique carries no polarity.
 
+**Partial negation, in French too:** read what the negation bears on.
+
+| Sentence | Negative case? |
+|---|---|
+| « Orion n'a pas utilisé Nacre » | yes: it denies the use |
+| « Orion n'a utilisé Nacre que sur les serveurs » | no: it states the use |
+| « Orion n'utilise pas seulement Nacre » | no: it states the use |
+| « Orion n'a pas utilisé Nacre sur les serveurs » | no when the report states the use elsewhere; without that, the sentence leaves it open: `inconclusive` |
+
 ## 7. Agreement
 
 For 3 to 5 reports, a second annotator annotates **independently** (from the
@@ -176,17 +200,26 @@ alone would get. The other fields have no counterpart in a bundle, and the repor
 | On | Key | Value | Example |
 |---|---|---|---|
 | `iocs` | `role` | what the address or file is in this report: `malicious`, `victim`, `legitimate_abused`, `neutralized`, `reference`, `undetermined` | `"role": "neutralized"` for a sinkholed domain |
+| `iocs` | `places` | for a value written several times, one `{quote, role, dates}` for each place, in the order of the text | see below |
 | `entities` | `role` | `subject` (the report is about it), `secondary` (it takes part), `mention` (only cited) | `"role": "mention"` for a group named in a comparison |
 | `entities` | `type_quote` | the sentence that says what the thing is, or `false` when no sentence says it | `"type_quote": "X is a backdoor written in Go."` |
 | `entities`, `relations` | `dates` | a list of `{role, date}`; role is `start`, `end`, `during` or `observed` | `[{"role": "observed", "date": "2022-04"}]` |
 | `relations` | `status` | the four words below, together | see below |
 | `relations` | `anaphora` | `false`, or which end the sentence names by "the group", "it", "this malware" | `{"end": "source", "words": "the group"}` |
+| `techniques` | `level` | how the quote carries the id: the three words below | `{"fit": "ambiguous", "other": "T1189"}` |
 
 * **Dates.** Write only what the text gives: `2022`, `2022-04` or `2022-04-08`. "In April" with no year is no date. An
   empty list says that you looked and that the report gives none.
+* **`places`**: judge each place with its own sentence. Two places may differ, and even contradict each other: write both, and
+  do not choose. The dates keep the precision of the text, and an empty list says that this place gives none. `role`, beside
+  `places`, stays the answer for the whole report.
 * **`status`** has four keys, all needed: `polarity` (`affirmed`, `denied`), `modality` (`certain`, `probable`,
   `hypothetical`), `epoch` (`current`, `past`) and `source` (`report`, `named_third_party`). For a third party, add
   `source_name`. It is not the `assertion` of section 5, which only says whether the report states the relation.
+* **`level`** has `fit`. `supported`: a detail of the text supports this very id; for a parent technique, no detail selects
+  one of its sub-techniques. `ambiguous`: another technique fits as well, and `other` gives its id. `listed`: the report
+  gives the id in its own ATT&CK table, and the quote alone would not lead to it. If the quote supports only the parent, or
+  selects a sub-technique that you did not choose, correct the id instead.
 * **A role you cannot decide** is `undetermined` for an IoC. For an entity, leave the key out.
 * Annotate a field on **all** the entries of a report, or say in `note` which ones you took and why. A sample chosen
   because the pipeline was wrong there measures nothing.
