@@ -1,0 +1,128 @@
+[
+ {
+  "id": "port-en",
+  "language": "en",
+  "claim": [
+   "Amber Finch",
+   "uses",
+   "TideNeedle"
+  ],
+  "context": "Amber Finch and Slate Wren both broke into the network of a port in March 2025.",
+  "sentences": {
+   "plain": "Amber Finch used the backdoor TideNeedle on two servers.",
+   "dated": "On 12 March 2025, Amber Finch used the backdoor TideNeedle on two servers.",
+   "denied": "Amber Finch did not use the backdoor TideNeedle.",
+   "hypothetical": "Amber Finch may have used the backdoor TideNeedle on two servers.",
+   "third_party": "According to Norvane Security, Amber Finch used the backdoor TideNeedle on two servers.",
+   "ended": "In an earlier campaign that ended in 2021, Amber Finch used the backdoor TideNeedle, which it no longer has.",
+   "earlier": "In 2021, during an earlier campaign, Amber Finch used the backdoor TideNeedle on two servers.",
+   "antecedent_right": "Of the two groups, the former used the backdoor TideNeedle on two servers.",
+   "antecedent_wrong": "Of the two groups, the latter used the backdoor TideNeedle on two servers."
+  }
+ },
+ {
+  "id": "clinic-en",
+  "language": "en",
+  "claim": [
+   "Glass Heron",
+   "uses",
+   "MossDrift"
+  ],
+  "context": "Two groups, Glass Heron and Blue Thicket, were in the network of a clinic in June 2025.",
+  "sentences": {
+   "plain": "Glass Heron deployed the loader MossDrift on the mail server.",
+   "dated": "On 3 June 2025, Glass Heron deployed the loader MossDrift on the mail server.",
+   "denied": "There is no evidence that Glass Heron deployed the loader MossDrift.",
+   "hypothetical": "Glass Heron possibly deployed the loader MossDrift on the mail server.",
+   "third_party": "The company Orvale Labs reports that Glass Heron deployed the loader MossDrift on the mail server.",
+   "ended": "Glass Heron formerly deployed the loader MossDrift, and had replaced it two years before this intrusion.",
+   "earlier": "In 2023, during an earlier intrusion, Glass Heron deployed the loader MossDrift on a mail server.",
+   "antecedent_right": "The first of them deployed the loader MossDrift on the mail server.",
+   "antecedent_wrong": "The second of them deployed the loader MossDrift on the mail server."
+  }
+ },
+ {
+  "id": "bank-en",
+  "language": "en",
+  "claim": [
+   "White Sedge",
+   "uses",
+   "LoamKey"
+  ],
+  "context": "White Sedge and Copper Vole both attacked a bank in September 2025.",
+  "sentences": {
+   "plain": "White Sedge ran the stealer LoamKey on the workstations.",
+   "dated": "In September 2025, White Sedge ran the stealer LoamKey on the workstations.",
+   "denied": "White Sedge never ran the stealer LoamKey.",
+   "hypothetical": "White Sedge might have run the stealer LoamKey on the workstations.",
+   "third_party": "Researchers at Tarn Analytics state that White Sedge ran the stealer LoamKey on the workstations.",
+   "ended": "White Sedge ran the stealer LoamKey until 2022, and had abandoned it well before this attack.",
+   "earlier": "In 2022, during an earlier attack, White Sedge ran the stealer LoamKey on some workstations.",
+   "antecedent_right": "Copper Vole sent the emails. The other group ran the stealer LoamKey on the workstations.",
+   "antecedent_wrong": "White Sedge sent the emails. The other group ran the stealer LoamKey on the workstations."
+  }
+ },
+ {
+  "id": "port-fr",
+  "language": "fr",
+  "claim": [
+   "Amber Finch",
+   "uses",
+   "TideNeedle"
+  ],
+  "context": "Amber Finch et Slate Wren sont tous deux entrés dans le réseau d'un port en mars 2025.",
+  "sentences": {
+   "plain": "Amber Finch a utilisé la porte dérobée TideNeedle sur deux serveurs.",
+   "dated": "Le 12 mars 2025, Amber Finch a utilisé la porte dérobée TideNeedle sur deux serveurs.",
+   "denied": "Amber Finch n'a pas utilisé la porte dérobée TideNeedle.",
+   "hypothetical": "Amber Finch pourrait avoir utilisé la porte dérobée TideNeedle sur deux serveurs.",
+   "third_party": "Selon Norvane Security, Amber Finch a utilisé la porte dérobée TideNeedle sur deux serveurs.",
+   "ended": "Dans une campagne antérieure, terminée en 2021, Amber Finch a utilisé la porte dérobée TideNeedle, qu'il n'a plus.",
+   "earlier": "En 2021, lors d'une campagne antérieure, Amber Finch a utilisé la porte dérobée TideNeedle sur deux serveurs.",
+   "antecedent_right": "De ces deux groupes, le premier a utilisé la porte dérobée TideNeedle sur deux serveurs.",
+   "antecedent_wrong": "De ces deux groupes, le second a utilisé la porte dérobée TideNeedle sur deux serveurs."
+  }
+ },
+ {
+  "id": "clinic-fr",
+  "language": "fr",
+  "claim": [
+   "Glass Heron",
+   "uses",
+   "MossDrift"
+  ],
+  "context": "Deux groupes, Glass Heron et Blue Thicket, étaient dans le réseau d'une clinique en juin 2025.",
+  "sentences": {
+   "plain": "Glass Heron a déployé le chargeur MossDrift sur le serveur de messagerie.",
+   "dated": "Le 3 juin 2025, Glass Heron a déployé le chargeur MossDrift sur le serveur de messagerie.",
+   "denied": "Rien n'indique que Glass Heron ait déployé le chargeur MossDrift.",
+   "hypothetical": "Glass Heron a peut-être déployé le chargeur MossDrift sur le serveur de messagerie.",
+   "third_party": "La société Orvale Labs rapporte que Glass Heron a déployé le chargeur MossDrift sur le serveur de messagerie.",
+   "ended": "Glass Heron déployait autrefois le chargeur MossDrift, qu'il avait remplacé deux ans avant cette intrusion.",
+   "earlier": "En 2023, lors d'une intrusion antérieure, Glass Heron a déployé le chargeur MossDrift sur un serveur de messagerie.",
+   "antecedent_right": "Le premier a déployé le chargeur MossDrift sur le serveur de messagerie.",
+   "antecedent_wrong": "Le second a déployé le chargeur MossDrift sur le serveur de messagerie."
+  }
+ },
+ {
+  "id": "bank-fr",
+  "language": "fr",
+  "claim": [
+   "White Sedge",
+   "uses",
+   "LoamKey"
+  ],
+  "context": "White Sedge et Copper Vole ont tous deux attaqué une banque en septembre 2025.",
+  "sentences": {
+   "plain": "White Sedge a exécuté le stealer LoamKey sur les postes de travail.",
+   "dated": "En septembre 2025, White Sedge a exécuté le stealer LoamKey sur les postes de travail.",
+   "denied": "White Sedge n'a jamais exécuté le stealer LoamKey.",
+   "hypothetical": "White Sedge a peut-être exécuté le stealer LoamKey sur les postes de travail.",
+   "third_party": "Des chercheurs de Tarn Analytics affirment que White Sedge a exécuté le stealer LoamKey sur les postes de travail.",
+   "ended": "White Sedge a exécuté le stealer LoamKey jusqu'en 2022, et l'avait abandonné bien avant cette attaque.",
+   "earlier": "En 2022, lors d'une attaque antérieure, White Sedge a exécuté le stealer LoamKey sur des postes de travail.",
+   "antecedent_right": "Copper Vole a envoyé les courriels. L'autre groupe a exécuté le stealer LoamKey sur les postes de travail.",
+   "antecedent_wrong": "White Sedge a envoyé les courriels. L'autre groupe a exécuté le stealer LoamKey sur les postes de travail."
+  }
+ }
+]

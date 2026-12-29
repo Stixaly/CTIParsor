@@ -191,6 +191,9 @@ CI remains the reference.
   a clear message if `CTIPARSOR_TEST_DATABASE_URL` is unset, rather than
   silently falling back to anything.
 - See [`TESTING.md`](TESTING.md) for the full strategy and the open coverage gaps.
+- [`docs/validation.md`](docs/validation.md) is the one procedure for validating a
+  change before a pull request, for people and AI assistants alike: CI's parallel
+  test shards and what makes them fail, and the local GATE.
 
 ### One store — `api.db.get_conn()` and `get_rule_conn()`
 

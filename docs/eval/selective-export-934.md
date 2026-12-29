@@ -3,7 +3,7 @@
 Issue #934, 2026-12-27. A relationship carries the score of the step that wrote it. This study asks whether an estimator
 fitted on annotated reports would sort the relationships better, so that more of them could leave without a review.
 No bundle, no score and no default changes. Read again on 2026-12-29 [with Mistral 5 Nano](#with-mistral-5-nano).
-What does sort them is [the agreement of two different models](#found-by-two-runs).
+What does sort them is [the agreement of two runs](#found-by-two-runs), above all of two different models.
 
 ## Verdict
 
@@ -140,8 +140,8 @@ that would live longer than the version it was fitted on.
 
 2026-12-29. The two in-house runs of the model that is a candidate for the qualified configuration (#944,
 `candidate-mistral-5-nano-inhouse-1` and `-2`), at a temperature of 0.6 and with two seeds. Annotation version 3 with
-its last additions. **The target is the annotation alone**: nobody read these relationships, so the figures compare
-with the second table above and not with the first.
+its last additions. **The target is the annotation alone**, so the figures compare with the second table above and not
+with the first. The [readings of these two runs](relation-readings-1022.md#by-score-for-a-reader) came after.
 
 The verdict does not change: no estimator is shown to sort better than the shipped score.
 
@@ -167,7 +167,7 @@ The verdict does not change: no estimator is shown to sort better than the shipp
 | All | 0.203 | −0.009 [−0.338, +0.148] | 0.204 | −0.086 [−0.272, +0.021] |
 
 - **Below 80, the annotation holds 1 relationship of 41** over the two runs. Most of these are transitive links, a kind
-  that it never holds and that the readers judged right 5 times of 24 on the first run studied. From 80 up, its share
+  that it never holds and that the readers judged right 5 times of 24 on the first run studied. The readers find 8 of these 41 right. From 80 up, its share
   hardly changes with the score.
 - **The sign of the difference changes between the two runs** for most estimators, with the same model, code and
   reports. Nearly every interval holds zero, so this is what chance would do.
@@ -191,10 +191,21 @@ from the model.
 - **Two different models that agree are right more often**, in both pairs. For two runs of one model it is not shown.
 - The price is recall: keeping only what both hold loses 67 of the 144 right ones in one pair, 32 of 136 in the other.
 - Two models are not two sources: they read the same report, and can share a mistake.
-- The Qwen4 run (`p1435-c3000`) also has the code of 2026-12-27, a little older. The set is small, and the readers did
-  not judge the Mistral runs.
+- The Qwen4 run (`p1435-c3000`) also has the code of 2026-12-27, a little older, and the set is small.
 
-This is the strongest signal of the study, and it costs a second model on every report. Whether the product should use
+The relationships of the two Mistral runs were then read too ([how](relation-readings-1022.md#the-same-readings-on-four-runs)).
+For the readers, the gain is smaller, and it holds for two runs of one model as well:
+
+| Two runs | Found by both: right | Found by one: right | Difference |
+|---|---:|---:|---|
+| Mistral 5 Nano, two seeds | 127 of 166 (0.77) | 111 of 185 (0.60) | +0.17 [+0.07, +0.31] |
+| Mistral run 1 and Qwen4 35B | 102 of 127 (0.80) | 169 of 277 (0.61) | +0.19 [+0.04, +0.36] |
+| Mistral run 2 and Qwen4 35B | 138 of 164 (0.84) | 129 of 227 (0.57) | +0.27 [+0.09, +0.42] |
+
+More than half of what a single run finds is right too: keeping only what both hold would lose a lot.
+The two or three relationships that nobody read under these types are left out of each line.
+
+This is the strongest signal of the study, and it costs a second extraction of every report. Whether the product should use
 it belongs to #1047.
 
 ## By family and by verb, target: the readers
@@ -247,4 +258,5 @@ number of relationships, so half of each report still takes about as many report
 
 ```
 python -m evaluation.selective_export_934 --run <run> --run <another run> --gold-dir <gold> --readings <readings.json>
+python -m evaluation.selective_export_934 --run <run> --run <another run> --gold-dir <gold> --concordance-readings <readings.json>
 ```

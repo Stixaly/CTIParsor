@@ -74,6 +74,15 @@ Two rules hold for every test, enforced in `tests/conftest.py`:
   skipped by `pytest.importorskip` fails instead. Use `importorskip` (not a
   `skipif` on `find_spec`) for an optional import, so this applies to it.
 
+### Parallel test runs (CI shards, local GATE)
+
+CI runs the suite in six shards of whole test files, and the local GATE in
+several processes, from the same plan (`scripts/ci/shard_plan.py`). A test
+file must therefore pass alone and beside any other file: no shared fixed
+path or port, no order between files. Every collected test must run exactly
+once, or the run fails. The procedure, the checks and how to refresh
+`scripts/ci/test-timings.tsv` are in [docs/validation.md](docs/validation.md).
+
 ### Measuring TTP precision (ATE benchmark)
 
 `tests/eval_pipeline.py` doubles as a CLI for the **ATT&CK Technique Extraction
@@ -1440,15 +1449,25 @@ they stop a slide, they are not targets. Raise one when its area gains tests.
 
 **CI jobs** (`.github/workflows/ci.yml`). The image is published only when
 the first five pass:
-1. **fast-tests** (every push and PR): `ruff check .`, `mypy` (scope and flags
-   in `pyproject.toml`), every test with `CTIPARSOR_REQUIRE_TEST_DEPS=1`, the
-   coverage floors. Installs the OpenCTI pattern parsers, google-re2 and
-   numpy, but not torch/transformers (`SKIP_HEAVY_MODELS=1`). No secrets. It
-   also migrates a database written by the last release, and on a PR one
-   written by the base commit's code, and compares their content
-   (`scripts/check_migration_from.py`, ADR-0077, ADR-0094 item 2), and backs
-   up a seeded database and restores it into an empty one
-   (`scripts/check_backup_restore.py`, ADR-0094 item 3).
+1. **fast-tests** (every push and PR), the required check, since #1821 the
+   end of four jobs that run in parallel: **lint-and-types** (`ruff check .`,
+   `reuse lint`, the doc links, `mypy` with the scope and flags of
+   `pyproject.toml`, and the inventory: every test `pytest --collect-only`
+   finds); **pytest-plan** (one split of the test files for the run,
+   `scripts/ci/shard_plan.py`, balanced on `scripts/ci/test-timings.tsv`);
+   **pytest**, six shards, each on its own runner and PostgreSQL, every test
+   with `CTIPARSOR_REQUIRE_TEST_DEPS=1`; and **migrations**, which migrates a
+   database written by the last release, and on a PR one written by the base
+   commit's code, and compares their content (`scripts/check_migration_from.py`,
+   ADR-0077, ADR-0094 item 2), and backs up a seeded database and restores it
+   into an empty one (`scripts/check_backup_restore.py`, ADR-0094 item 3).
+   fast-tests fails unless every shard ran the plan to its end and the shards
+   together ran each test of the inventory exactly once, merges their raw
+   coverage before the floors, prints one pytest summary line for the run,
+   and fails when any job it needs did not succeed
+   ([docs/validation.md](docs/validation.md)). Installs the OpenCTI pattern
+   parsers, google-re2 and numpy, but not torch/transformers
+   (`SKIP_HEAVY_MODELS=1`). No secrets.
 2. **frontend-tests**: `npm run lint`, `npm run typecheck`, `npm test`.
 3. **container-image** (on `ubuntu-26.04`, containerd image store required):
    builds the image once, into an OCI archive, and loads it as `ctiparsor:ci`,

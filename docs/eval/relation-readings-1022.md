@@ -145,9 +145,76 @@ yet the reference one: on the reference, this run goes from 0.356 to 0.473 in pr
 - The annotation holds one `targets`. It leaves the covered score too, on both sides.
 - The 12 links from a group to a technique stay in both scores.
 
+## The same readings on four runs
+
+2026-12-29. Only one run had been read. The verdict of a relationship holds for any run that ships it again, for the
+same report, names, verb and types. So the relationships of three other runs that `p1435-c3000` does not hold were read
+too: 262, by two models that saw neither the annotation, nor the run, nor each other. They agree on 0.950 of the
+verdicts (κ 0.901) and 0.867 of the causes; 13 disagreements were arbitrated on the text, by a third AI. No sample
+was drawn: every triple was read, but for a few that a run also ships with another type.
+
+| Run | Shipped | Not read | Right by the annotation | Right for a reader [95 % interval] | Counted as wrong: right for a reader |
+|---|---:|---:|---:|---|---|
+| `main` of 2026-12-24 (`14f155d8`), Qwen4 35B | 312 | 1 | 0.39 | 0.73 [0.45, 0.87] | 111 of 189 (0.59) |
+| `p1435-c3000`, Qwen4 35B | 346 | 0 | 0.36 | 0.70 [0.46, 0.84] | 131 of 222 (0.59) |
+| Mistral 5 Nano, run 1 | 306 | 2 | 0.32 | 0.66 [0.42, 0.81] | 114 of 208 (0.55) |
+| Mistral 5 Nano, run 2 | 341 | 2 | 0.34 | 0.70 [0.44, 0.88] | 130 of 224 (0.58) |
+
+The relationships not read have the names and the verb of one that was read, with another type at one end. The intervals
+are wide and overlap: nothing here ranks the models.
+
+### Causes, in order
+
+What a reader finds wrong, and the precision if that cause alone were gone at no cost. **It is a ceiling, not a
+forecast**: no correction removes only the wrong ones.
+
+| Cause | `main` 12-24 | `p1435-c3000` | Mistral 1 | Mistral 2 | Ticket |
+|---|---|---|---|---|---|
+| Wrong type at one end | 34 → 0.82 | 41 → 0.80 | 45 → 0.77 | 46 → 0.81 | #1383 |
+| A name that is no entity, or the wrong one | 25 → 0.80 | 22 → 0.75 | 31 → 0.73 | 26 → 0.75 | #1377, #1384 |
+| The readers name two causes | 6 → 0.75 | 18 → 0.74 | 8 → 0.68 | 12 → 0.72 | |
+| Deduced, not stated | 6 → 0.75 | 9 → 0.72 | 3 → 0.66 | 6 → 0.71 | #961 |
+| Wrong verb | 7 → 0.75 | 6 → 0.71 | 3 → 0.66 | 5 → 0.71 | #961 |
+| Only named together | 0 | 3 → 0.71 | 5 → 0.67 | 8 → 0.71 | #961 |
+| All the others | 5 | 4 | 9 | 0 | |
+| **Wrong in all** | **83** | **103** | **104** | **103** | |
+
+- **The first two causes hold 61 to 73 % of the errors, in every run and with both models.** Both are about an end, not
+  about the link. Without them the ceiling is 0.86 to 0.90.
+- So the order is: the type of the names, then the names themselves, then the links. This confirms what one run said.
+- The share of one cause has a wide interval: for the wrong type, 0.11 to 0.61 on the first run of Mistral. One event,
+  GREYVIBE, holds many of them.
+- "wiper" or "wiper families", common nouns taken for a name, are an end of 20 of the 56 distinct relationships of the
+  second cause.
+
+### Who produces them
+
+Right for a reader / shipped, and what the precision gains if the producer were turned off. A triple that two producers made counts once, under the sentence that states it:
+
+| Producer | `main` 12-24 | `p1435-c3000` | Mistral 1 | Mistral 2 |
+|---|---|---|---|---|
+| Stated in a sentence | 198 / 264 | 210 / 288 | 167 / 247 | 199 / 271 |
+| Title of a detection rule | 28 / 34 | 28 / 34 | 28 / 34 | 28 / 34 |
+| Transitive link | 2 / 13 | 5 / 24 | 5 / 23 | 9 / 34 |
+| Gain without the transitive links | +0.025 [+0.004, +0.036] | +0.037 [−0.002, +0.056] | +0.036 [0.000, +0.065] | +0.048 [+0.006, +0.108] |
+
+About one transitive link in five is right. Without them the precision rises by 3 to 5 points, and 2 to 9 right
+relationships are lost in eight reports. The interval excludes 0 on two runs of four. `transitive` in the `completion`
+block of the policy turns them off already; whether that becomes the default is a decision for the maintainer.
+
+### By score, for a reader
+
+| Score | `main` 12-24 | `p1435-c3000` | Mistral 1 | Mistral 2 |
+|---|---|---|---|---|
+| 90–100 | 127 / 171 (0.74) | 166 / 207 (0.80) | 121 / 178 (0.68) | 158 / 211 (0.75) |
+| 80–89 | 100 / 134 (0.75) | 76 / 121 (0.63) | 79 / 115 (0.69) | 70 / 98 (0.71) |
+| Below 80 | 1 / 6 | 1 / 18 | 0 / 11 | 8 / 30 |
+
+Few of those below 80 are right, but they are few: 6 to 30 per run, and no interval was computed. From 80 up, the score separates little on three runs of four.
+
 ## Limits
 
-- One run, eight reports, one language model. The figures describe this set, not the product in general.
+- Four runs of the same eight reports, two language models. The figures describe this set, not the product in general.
 - The readers applied the annotation rules of 2026-12-27. One rule weighs a lot: a link that is true but has a wrong
   type on one end counts as wrong.
 - One reader searched the annex of the longest report instead of reading all of it.
@@ -158,6 +225,7 @@ yet the reference one: on the reference, this run goes from 0.356 to 0.473 in pr
 ```
 python scripts/relation_fp_taxonomy.py --run-dir <run> --gold-dir <gold> --out-dir <folder>
 python -m evaluation.relation_readings_1022 <readings.json>
+python -m evaluation.relation_readings_1022 <readings.json> --run <in-house run> [--run <another>]
 ```
 
 The readings name entities of the reports, so they stay out of the repository, with the reports themselves.

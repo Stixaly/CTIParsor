@@ -446,7 +446,7 @@ report pycti's three unmet ranges. The image's lock has setuptools 84.1.0 and no
 opentelemetry.
 
 **diskcache** (PYSEC-2026-2447 / CVE-2025-69872 / GHSA-w8v5-vhqr-4h9v,
-unsafe pickle deserialisation, no fixed release) was accepted here until
+unsafe pickle deserialisation up to 5.6.3) was accepted here until
 2026-10-04. It is now left out of every lock (`scripts/lock.sh`), and every
 install is `--no-deps`, so it is in neither the image nor CI. pySigma declares
 it, but only its ATT&CK and D3FEND data cache imports it
@@ -454,10 +454,10 @@ it, but only its ATT&CK and D3FEND data cache imports it
 loads. `tests/test_pattern_check.py::test_the_sigma_gate_never_needs_diskcache`
 fails if the Sigma gate ever needs it. Expect `pip check` in the image to report
 "pysigma requires diskcache, which is not installed": that is this decision.
-Scorecard's Vulnerabilities check still finds it: its scanner, OSV-Scanner,
-resolves `requirements/requirements.txt` (ranges, not the lock) through pySigma's
-declared dependencies. `requirements/osv-scanner.toml` leaves it out, until the
-date it gives.
+The advisory lists no release after 5.6.3. Version 5.6.4 came out on 2026-12-15, so
+`requirements/osv-scanner.toml` no longer carries an exception for it: OSV-Scanner,
+which Scorecard runs, resolves pySigma's range to that release. It stays out of the
+locks, because nothing here loads it.
 
 ### Accepted vulnerabilities
 The image scan's accepted ones (Grype, Code scanning) are also listed in

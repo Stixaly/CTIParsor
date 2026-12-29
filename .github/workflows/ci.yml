@@ -28,28 +28,25 @@ jobs:
   # ADR-0053: CTIParsor no longer supports SQLite — the rule store moved onto
   # PostgreSQL alongside the job store, so DATABASE_URL (here,
   # CTIPARSOR_TEST_DATABASE_URL for the temp_db fixture) is required even for
-  # the "fast" unit tests. This is also why the once-separate postgres-tests
-  # job below is gone: it ran the exact same suite against the exact same
-  # service this job now also needs, so it was pure duplication once every
-  # job requires PostgreSQL regardless.
-  fast-tests:
-    name: Fast tests (lint + type check + unit tests)
+  # the "fast" unit tests.
+  #
+  # #1821: the suite (about 15,000 tests, once 35 to 48 minutes in one job)
+  # runs in parallel shards, each on its own runner with its own PostgreSQL.
+  # pytest-plan splits the test files once for the whole run
+  # (scripts/ci/shard_plan.py, balanced on scripts/ci/test-timings.tsv); each
+  # shard of the matrix runs its files and reports what it collected and ran
+  # (scripts/ci/pytest_shard_report.py); lint-and-types collects the whole
+  # suite on its own (the inventory).  fast-tests, the required check, then
+  # fails unless every shard ran this plan to its end and the shards together
+  # ran each test of the inventory exactly once, merges the shards' raw
+  # coverage before the total and per-area floors, and prints one pytest
+  # summary line for the run (scripts/check_release_dossier.py reads it).
+  # It also fails when a job it needs did not succeed: a shard that failed,
+  # was cancelled or never started is never a pass.
+  lint-and-types:
+    name: Lint, licences, doc links, types and the test inventory
     runs-on: ubuntu-latest
-    timeout-minutes: 60
-    services:
-      postgres:
-        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
-        env:
-          POSTGRES_USER: ctiparsor
-          POSTGRES_PASSWORD: ci
-          POSTGRES_DB: ctiparsor
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U ctiparsor -d ctiparsor"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,25 +92,187 @@ jobs:
       - name: Type check (mypy)
         run: mypy
 
-      # tests/eval_pipeline.py runs here too (pytest.ini collects it).
-      # CTIPARSOR_REQUIRE_TEST_DEPS turns a test skipped for a missing import
-      # into a failure (tests/conftest.py).  Coverage: branch mode, the total
-      # floor in pyproject.toml, then per-area floors (scripts/check_coverage.py).
-      - name: Run unit tests
+      # Every test `pytest` collects, with the shards' environment: what
+      # fast-tests compares the shards' results with.  Collecting needs no
+      # database.
+      - name: Test inventory (pytest --collect-only, every test of the suite)
         env:
           SKIP_HEAVY_MODELS: "1"
           ANTHROPIC_API_KEY: "test-key-not-used"
           LLM_PROVIDER: "anthropic"
           CTIPARSOR_TEST_DATABASE_URL: postgresql://ctiparsor:ci@127.0.0.1:5432/ctiparsor
           CTIPARSOR_REQUIRE_TEST_DEPS: "1"
+          # Nothing narrows the inventory and the shards alike (a -k would pass verify).
+          PYTEST_ADDOPTS: ""
         run: |
-          pytest -v -rs \
-            --cov \
-            --cov-report=term-missing:skip-covered \
-            --cov-report=xml
+          set -euo pipefail
+          export PYTHONPATH="$PWD/scripts/ci" CTIPARSOR_SHARD_REPORT="$PWD/inventory/inventory.json"
+          pytest --collect-only -q -p pytest_shard_report -p no:cacheprovider | tail -n 3
 
-      - name: Coverage floors per area (STIX mapping and validation, persistence)
-        run: python scripts/check_coverage.py
+      - name: Hand the inventory to fast-tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-inventory
+          path: inventory/inventory.json
+          retention-days: 7
+          if-no-files-found: error
+
+  pytest-plan:
+    name: Pytest plan (one split of the suite for every shard)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Standard library only: no setup, no dependency.  The shard count is the
+      # matrix's below; each shard fails if they differ.
+      - name: Split the test files across the shards (historical timings)
+        run: python3 scripts/ci/shard_plan.py plan --shards 6 --timings scripts/ci/test-timings.tsv --out pytest-plan.json
+
+      - name: Hand the plan to the shards
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-plan
+          path: pytest-plan.json
+          retention-days: 7
+          if-no-files-found: error
+
+  pytest:
+    name: Pytest (shard ${{ matrix.shard }})
+    needs: pytest-plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_USER: ctiparsor
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ctiparsor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ctiparsor -d ctiparsor"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: OpenSSL headers for the yara-python build
+        run: dpkg -s libssl-dev >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev; }
+
+      - name: Install dependencies (by hash)
+        run: pip install --require-hashes --no-deps -r requirements/requirements-ci.lock.txt
+
+      - name: The plan
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pytest-plan
+
+      # tests/eval_pipeline.py runs here too (pytest.ini collects it, and the
+      # plan reads pytest.ini).  CTIPARSOR_REQUIRE_TEST_DEPS turns a test
+      # skipped for a missing import into a failure (tests/conftest.py).
+      # Coverage: branch mode, raw data only; the floors apply to the merged
+      # data, in fast-tests.
+      - name: Run this shard's tests
+        env:
+          SKIP_HEAVY_MODELS: "1"
+          ANTHROPIC_API_KEY: "test-key-not-used"
+          LLM_PROVIDER: "anthropic"
+          CTIPARSOR_TEST_DATABASE_URL: postgresql://ctiparsor:ci@127.0.0.1:5432/ctiparsor
+          CTIPARSOR_REQUIRE_TEST_DEPS: "1"
+          CTIPARSOR_SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: ${{ strategy.job-total }}
+          PYTEST_ADDOPTS: ""
+        run: |
+          set -euo pipefail
+          total=$(python -c 'import json; print(json.load(open("pytest-plan.json"))["shards"])')
+          if [ "$total" != "$SHARD_TOTAL" ]; then
+            echo "::error::the plan has $total shards, the matrix $SHARD_TOTAL"
+            exit 1
+          fi
+          python scripts/ci/shard_plan.py files --plan pytest-plan.json --shard "$CTIPARSOR_SHARD_INDEX" > shard-files.txt
+          mapfile -t files < shard-files.txt
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::no test file for shard $CTIPARSOR_SHARD_INDEX"
+            exit 1
+          fi
+          mkdir -p shard-out
+          export CTIPARSOR_SHARD_PLAN
+          CTIPARSOR_SHARD_PLAN=$(python -c 'import json; print(json.load(open("pytest-plan.json"))["sha256"])')
+          export PYTHONPATH="$PWD/scripts/ci"
+          export CTIPARSOR_SHARD_REPORT="$PWD/shard-out/shard-$CTIPARSOR_SHARD_INDEX.json"
+          export COVERAGE_FILE="$PWD/shard-out/.coverage.shard$CTIPARSOR_SHARD_INDEX"
+          pytest -v -rs -p pytest_shard_report -p no:cacheprovider \
+            --cov --cov-report= --cov-fail-under=0 \
+            --junitxml="shard-out/junit-$CTIPARSOR_SHARD_INDEX.xml" \
+            "${files[@]}"
+
+      # Also when the tests failed: fast-tests reads the report and prints the
+      # failures' count; a shard that died before the end wrote no report.
+      - name: Hand the shard's report and raw coverage to fast-tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pytest-shard-${{ matrix.shard }}
+          path: shard-out/
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: error
+
+  # ADR-0077 part B, ADR-0094 items 2 and 3, on their own runner and database
+  # since #1821 (they ran after the unit tests in fast-tests, which needs this
+  # job).
+  migrations:
+    name: Migrations and backup/restore (last release, base commit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+        env:
+          POSTGRES_USER: ctiparsor
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ctiparsor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ctiparsor -d ctiparsor"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+
+      - name: OpenSSL headers for the yara-python build
+        run: dpkg -s libssl-dev >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev; }
+
+      - name: Install dependencies (by hash)
+        run: pip install --require-hashes --no-deps -r requirements/requirements-ci.lock.txt
 
       # ADR-0077 part B, ADR-0094 item 2: a database the last release wrote —
       # what an upgrading deployment holds — and, on a pull request, one its
@@ -156,12 +315,105 @@ jobs:
           CTIPARSOR_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: python scripts/check_backup_restore.py
 
+  # The required check (main's ruleset, scripts/check_release_dossier.py):
+  # its name, its pytest summary line and publish-image's `needs` are the
+  # ones the single job had before #1821.  always(), not !cancelled(): a
+  # skipped required check counts as passed, so this job runs even in a
+  # cancelled run, and its last step fails it.
+  fast-tests:
+    name: Fast tests (lint + type check + unit tests)
+    needs: [lint-and-types, pytest-plan, pytest, migrations]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The Python and the coverage of the shards: coverage reads only the
+      # data its own version wrote.  coverage is installed alone, by hash,
+      # from the same lock.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+
+      - name: Install coverage (by hash, from the CI lock)
+        run: |
+          set -euo pipefail
+          awk '/^coverage==/ { keep = 1 } keep { print; if ($0 !~ /\\$/) exit }' \
+            requirements/requirements-ci.lock.txt > coverage-requirement.txt
+          grep -q '^coverage==' coverage-requirement.txt
+          pip install --require-hashes --no-deps -r coverage-requirement.txt
+
+      - name: The plan, the inventory and every shard's report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: pytest-*
+          path: artifacts
+
+      # Exit 2 when a shard is missing, ran another plan, stopped early, or
+      # when a test of the inventory ran in no shard or in two; exit 1 when a
+      # test failed.  The last line is the run's pytest summary.
+      - name: Unit tests (every shard ran the plan, each test exactly once)
+        run: |
+          set -euo pipefail
+          mkdir -p shard-out
+          for d in artifacts/pytest-shard-*; do cp -a "$d"/. shard-out/; done
+          python scripts/ci/shard_plan.py verify --plan artifacts/pytest-plan/pytest-plan.json \
+            --reports shard-out --inventory artifacts/pytest-inventory/inventory.json
+
+      # Total floor (fail_under in pyproject.toml), then the per-area floors,
+      # on the shards' merged data: the same numbers one process measured.
+      - name: Coverage, merged across the shards (total floor)
+        run: |
+          set -euo pipefail
+          coverage combine --keep shard-out/.coverage.shard*
+          coverage report --show-missing --skip-covered
+          coverage xml
+
+      - name: Coverage floors per area (STIX mapping and validation, persistence)
+        run: python scripts/check_coverage.py
+
+      # Seconds per test file on these runners, for scripts/ci/test-timings.tsv
+      # (TESTING.md, "Parallel test runs").
+      - name: Timings of this run
+        if: ${{ !cancelled() }}
+        run: |
+          python scripts/ci/shard_plan.py timings --plan artifacts/pytest-plan/pytest-plan.json \
+            --junit shard-out/junit-*.xml --out pytest-timings.tsv
+
+      - name: Keep the timings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: timings
+          path: pytest-timings.tsv
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Upload coverage report
         uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: always()
         with:
           files: coverage.xml
           fail_ci_if_error: false
+
+      # Last, and always: a job this check needs that failed, was cancelled
+      # or was skipped fails it, whatever the steps above found.
+      - name: Every job this check needs succeeded
+        if: always()
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 -c '
+          import json, os, sys
+          needs = json.loads(os.environ["NEEDS"])
+          bad = {name: job["result"] for name, job in needs.items() if job["result"] != "success"}
+          for name, job in sorted(needs.items()):
+              print(name + ": " + job["result"])
+          sys.exit(f"not succeeded: {bad}" if bad or not needs else 0)'
 
   # ── Dependency audit — the exact versions the image ships (ADR-0075) ────────
   # Blocking: a known vulnerability in one of the eight Python locks, or a high one
