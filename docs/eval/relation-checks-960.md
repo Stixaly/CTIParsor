@@ -310,9 +310,30 @@ An AI wrote the passages too, and six passages are examples, not a rate.
 | 3d | 59 | 2,117 | 12 | 543 |
 | 3e | 12 | 479 | 8 | 401 |
 
+### What a second checker is given (#961)
+
+[#961](https://github.com/Stixaly/CTIParsor/issues/961) is to try a small independent model as a second opinion on 3d. It can start from
+the cases below, which are invented and in the repository, and from the choices they call for.
+
+| Cases | File | What they test |
+|---|---|---|
+| 20 passages, 10 causes, two languages | `evaluation/relation_causes_1022.json` | one right and one wrong claim for each cause |
+| 6 passages, 9 versions each | `evaluation/assertion_changes_960.json` | date, denial, doubt, third party, earlier campaign, use that is over, antecedent |
+| changes of an annotated relationship | `evaluation/verifier_bench.py` | subject, object, type, direction, only named together; needs an annotation |
+
+| What the text does | What the check must answer | What 3d does today |
+|---|---|---|
+| states the link | keep | keeps 0.63 of the right ones |
+| denies it | mark denied, never as true | right on the passages |
+| "may have", "possibly" | mark hypothetical | says probable: to correct |
+| says that the use is over | keep, marked past | marks denied: to correct ([#1835](https://github.com/Stixaly/CTIParsor/issues/1835)) |
+| a third party says it | keep, with its source | right on the passages |
+| only names the two together | refuse | keeps 0.26: the weakest point |
+| gives the link in several sentences | keep, with all of them | must be shown more than the sentences near the quote |
+
 ### Limits
 
 - One pass at temperature 0.6, except for the cases of #670 and the changed sentences: two passes would differ. The intervals draw the events again, not the answers.
-- One model, nine events. The model is not the qualified one, whose server no longer exists (#944).
+- One model, nine events. `mistral-5-nano` is the qualified model since 2026-12-29 ([ADR-0159](../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md)); it was a candidate when this was measured.
 - 3e is here the same model twice. Two different models may agree less, or better.
 - The annotation and the readings were prepared by AI models; one person ruled on part of the doubtful cases of the first.
