@@ -42,6 +42,7 @@ python -m evaluation.verifier_arms_960 run --llm auto --gold <folder> --readings
 python -m evaluation.verifier_arms_960 table changed.json
 python -m evaluation.relation_causes_1022 --llm auto --out <folder>
 python -m evaluation.proof_forms_960 --gold <folder> --report changed.json
+python -m evaluation.proof_forms_960 --gold <folder> --distance
 LLM_SEED=13 python -m evaluation.negative_cases --gold-root <folder> --llm auto --draws 3
 LLM_SEED=13 python -m evaluation.assertion_changes_960 --llm auto --draws 3 --out <folder>
 ```
@@ -148,11 +149,31 @@ The quotes of the 383 right relationships, sorted by the names they hold, other 
 | source only | 37 | 0.973 [0.933; 1.000] | 0.622 [0.364; 0.889] | 0.054 [0.000; 0.148] |
 | neither name | 22 | 0.682 [0.000; 0.923] | 0.455 [0.077; 1.000] | 0.455 [0.000; 0.612] |
 
-**In 260 cases out of 383, the sentence that proves a relationship does not hold both names.** The other name may be in a
-heading, in a table header, in the sentence before, or behind "the group": this was not counted. So a
+**In 260 cases out of 383, the sentence that proves a relationship does not hold both names.** The next table says where the other name is. So a
 rule that asks for both names in one quoted sentence would refuse 266 of them, seven in ten. 3d does not ask for it. It keeps fewer of the
 relationships whose quote lacks a name (0.59 against 0.72 when only the target is there), but the intervals are too wide
 to show that this is the cause.
+
+For these 260 relationships, the place where the missing name was last written before the quote. The last column counts
+those whose sentence says "the group", "it" or the like for the annotator.
+
+| The missing name was last written | Relationships | With "the group", "it"... |
+|---|--:|--:|
+| in the sentence of the quote, outside the quote | 54 | 19 |
+| 1 sentence before | 37 | 23 |
+| 2 or 3 sentences before | 22 | 13 |
+| 4 to 10 sentences before | 36 | 18 |
+| 11 to 50 sentences before | 52 | 6 |
+| more than 50 sentences before | 12 | 7 |
+| only after the quote | 17 | 6 |
+| not written so in the text | 11 | 5 |
+| quote not found in the text that is extracted | 19 | 11 |
+
+**Showing the whole sentence and the three before it would give the missing name in 113 cases out of 260.** In 54 of them
+the whole sentence is enough. In 64 cases the name is more than ten sentences back, and mostly without "the group" or
+"it". The nearest mention is not always the one that proves the link, so these are the cases that such a window could
+help, not those it would solve. A "sentence" is what `pipeline/evidence_span.py` cuts: a table or a list without a full
+stop can count as one, and "Mr. Name" as two.
 
 The quotes are those of the annotators, who chose one passage. They do not say which words are the shortest proof, nor
 which relationships need two passages.
