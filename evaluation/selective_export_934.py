@@ -40,7 +40,7 @@ import numpy as np
 
 from evaluation import inhouse
 from evaluation import relation_review_1364 as rr
-from evaluation.relation_readings_1022 import check, family_of, final
+from evaluation.relation_readings_1022 import family_of, verdicts
 from pipeline.calibration import calibrated_rate, isotonic_blocks
 
 BINS = 10                     # equal-width bins of the ECE and of the reliability diagram
@@ -104,14 +104,14 @@ def read(run_dir: Path, gold_dir: Path) -> tuple[list[Candidate], int, list[str]
 
 def apply_readings(found: list[Candidate], data: dict[str, Any]) -> tuple[list[Candidate], int]:
     """(the candidates with the readers' verdict in place of the gold's, how many are undecidable)."""
-    check(data)
-    verdicts = {(r["document"], tuple(r["triple"])): final(r)["verdict"] for r in data["relations"]}
+    verdict = verdicts(data)
     out = []
     for c in found:
-        if (c.document, c.triple) not in verdicts:
+        said = verdict(c)
+        if said is None:
             raise SystemExit(f"{c.document}: no reading of {c.triple}")
-        if verdicts[c.document, c.triple] != "undecidable":
-            out.append(replace(c, right=verdicts[c.document, c.triple] == "right"))
+        if said["verdict"] != "undecidable":
+            out.append(replace(c, right=said["verdict"] == "right"))
     return out, len(found) - len(out)
 
 
@@ -421,14 +421,19 @@ def drift(fitted_on: list[Candidate], applied_to: list[Candidate]) -> dict[str, 
     return out
 
 
-def concordance(first: list[Candidate], second: list[Candidate]) -> dict[str, Any]:
+def concordance(first: list[Candidate], second: list[Candidate], data: dict[str, Any] | None = None) -> dict[str, Any]:
     """Is a relationship that two runs both found right more often than one that a single run found?
 
-    Two runs of one model are not two sources: this measures how stable an answer is, as a sign that it is right."""
+    Two runs of one model are not two sources: this measures how stable an answer is, as a sign that it is right.
+    With the readings `data`, the readers say what is right; what they did not read or decide leaves both sides."""
+    verdict = verdicts(data) if data else None
     a, b = ({(c.document, c.triple): c for c in some} for some in (first, second))
     out = {}
     for scope in ("all", "stated"):
-        union = [c for key, c in (b | a).items() if scope == "all" or c.mode == scope]
+        union = [c for c in (b | a).values() if scope == "all" or c.mode == scope]
+        if verdict:
+            said = [(c, verdict(c)) for c in union]
+            union = [replace(c, right=v["verdict"] == "right") for c, v in said if v and v["verdict"] != "undecidable"]
         twice = [(c.document, c.triple) in a and (c.document, c.triple) in b for c in union]
 
         def gain(ids: Sequence[int], union: list[Candidate] = union, twice: list[bool] = twice) -> float:
@@ -452,6 +457,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--run", required=True, type=Path, action="append", help="an in-house run folder, repeatable")
     ap.add_argument("--gold-dir", type=Path, default=inhouse.ROOT)
     ap.add_argument("--readings", type=Path, help="the readers' verdicts, a second target for the run it names")
+    ap.add_argument("--concordance-readings", type=Path, help="verdicts on every --run, to judge what two runs share")
     ap.add_argument("--json", type=Path, help="write the result there instead of the standard output")
     args = ap.parse_args(argv)
     runs = {path.name: read(path, args.gold_dir) for path in args.run}
@@ -459,6 +465,10 @@ def main(argv: list[str] | None = None) -> int:
               "drift": {f"{a} -> {b}": drift(runs[a][0], runs[b][0]) for a in runs for b in runs if a != b},
               "concordance": {f"{a} + {b}": concordance(runs[a][0], runs[b][0])
                               for a, b in itertools.combinations(runs, 2)}}
+    if args.concordance_readings:
+        every = json.loads(args.concordance_readings.read_text(encoding="utf-8"))
+        result["concordance_read"] = {f"{a} + {b}": concordance(runs[a][0], runs[b][0], every)
+                                      for a, b in itertools.combinations(runs, 2)}
     if args.readings:
         data = json.loads(args.readings.read_text(encoding="utf-8"))
         if data["run"] not in runs:
