@@ -100,6 +100,7 @@ def test_a_wrong_entry_of_a_list_is_named(key, change):
     [found] = gf.problems(gold, "d")
     assert found.startswith(f"d: {key}[0] is not")
     assert gf.problems({key: "none"}, "d") == [f"d: {key} is not a list"]
+    assert gf.problems({key: ["words"]}, "d")[0].startswith(f"d: {key}[0] is not")
 
 
 def test_two_annotators_agree_on_the_part_and_not_on_the_words():
@@ -109,6 +110,8 @@ def test_two_annotators_agree_on_the_part_and_not_on_the_words():
     other["recommendations"][1]["action"] = "teach"
     assert gf.compare_lists(LISTS, other) == {"organisations": {"a": 2, "b": 2, "both": 1, "f1": 0.5},
                                               "recommendations": {"a": 2, "b": 2, "both": 2, "f1": 1.0}}
+    other["recommendations"][0]["target"] = "CVE-2024-0002"
+    assert gf.compare_lists(LISTS, other)["recommendations"]["both"] == 1
 
 
 @pytest.fixture()
@@ -144,6 +147,11 @@ def test_the_commands(root, monkeypatch, capsys):
     assert run("check", "--root", root).startswith("ok: 1 gold")
     assert json.loads(run("coverage", "--root", root))["doc"]["iocs.role"]["annotated"] == 1
     assert json.loads(run("compare", gold, gold))["iocs.role"]["agreement"] == 1.0
+    assert json.loads(run("coverage", "--root", root))["doc"]["organisations"] is None
+    assert json.loads(run("compare", gold, gold))["recommendations"] is None
+    gold.write_text(json.dumps(GOLD | LISTS), encoding="utf-8")
+    assert json.loads(run("coverage", "--root", root))["doc"]["organisations"] == 2
+    assert json.loads(run("compare", gold, gold))["recommendations"]["f1"] == 1.0
     gold.write_text(json.dumps({"iocs": [{"role": "bad"}]}), encoding="utf-8")
     for args in (("check", "--root", root), ("compare", gold, gold), ("check", "--root", root / "none")):
         with pytest.raises(SystemExit) as stop:

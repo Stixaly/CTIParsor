@@ -125,7 +125,7 @@ class Extra:
 LISTS = (
     Extra("organisations", _organisation, f"{{name, role, quote}}, role in {ORGANISATION_ROLES}", ("name", "role")),
     Extra("recommendations", _advice, f"{{action, kind, target, quote}}, kind in {ADVICE_KINDS}, target only with "
-          "explicit_target", ("quote", "kind")),
+          "explicit_target", ("quote", "kind", "target")),
 )
 
 

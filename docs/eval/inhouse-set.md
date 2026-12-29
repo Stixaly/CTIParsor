@@ -234,11 +234,11 @@ was not annotated.
 
 | Organisations, by part | Entries in the 12 reports |
 |---|--:|
-| targeted organisation, with a name | 27 |
-| targeted sector or kind of organisation | 62 |
-| targeted country or region | 40 |
-| author of the report | 15 |
-| vendor of a product | 35 |
+| targeted organisation, with a name | 26 |
+| targeted sector or kind of organisation | 63 |
+| targeted country or region | 39 |
+| author of the report | 13 |
+| vendor of a product | 34 |
 | other source | 27 |
 
 There are 26 pieces of advice, in 6 reports: 13 name what they are against and 13 are general. The other 6 reports give none.
@@ -247,7 +247,7 @@ No report cites a GHSA identifier, so the set cannot measure the pair GHSA–CVE
 **No person read these lists again.** Two AI models read each report without seeing the other's answer
 (`mistral-5-nano` by passages, Claude Haiku in whole), and a third one, Claude Opus, ruled on the differences. For the
 organisations they gave 205 and 162 entries, 105 of them the same (F1 0.57). Most differences are one name for several
-("Moldova and Romania"), a longer form of a name, or a vendor that only one of them saw. For the advice, 28 of Mistral's
+("country A and country B"), a longer form of a name, or a vendor that only one of them saw. For the advice, 28 of Mistral's
 44 sentences were also in Haiku's list, 23 of them with the same kind.
 
 ## What is missing

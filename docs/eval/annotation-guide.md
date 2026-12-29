@@ -204,7 +204,8 @@ python -m evaluation.gold_fields compare A.json B.json  # two annotators of one 
 
 They are keys of `gold.json` itself. **An absent list was not annotated. An empty one says that the report has none.**
 
-**`organisations`**: `{name, role, quote}`, one entry for each name and role.
+**`organisations`**: `{name, role, quote}`, one entry for each organisation and role. A longer or shorter
+form of the same name ("Lab Y", "Lab Y Research") is the same organisation.
 
 | `role` | Who |
 |---|---|
