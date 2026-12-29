@@ -232,7 +232,7 @@ An event can be on several lines. The set is concentrated:
 |---|---|--:|
 | Relationships | APT44 (124), GREYVIBE (115) | 239 of 391 (61 %) |
 | Entities | APT44 (99), GREYVIBE (80) | 179 of 305 (59 %) |
-| Techniques | GREYVIBE (127), Poland 2025 (89) | 216 of 469 (46 %) |
+| Techniques | GREYVIBE (126), Poland 2025 (89) | 215 of 467 (46 %) |
 | IoCs | `wiz` (74), GREYVIBE (70) | 144 of 368 (39 %) |
 
 So a micro score on relationships is mostly a score on two events: read the macro score and the intervals by event beside it.

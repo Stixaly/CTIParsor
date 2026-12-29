@@ -163,6 +163,9 @@ def problems(gold: dict, doc_id: str) -> list[str]:
     return [f"{doc_id}: {f.layer}[{i}].{f.key} is not {f.expected}"
             for f in FIELDS for i, row in enumerate(_entries(gold, f.layer))
             if f.key in row and not f.valid(row[f.key])] + [
+        f"{doc_id}: techniques[{i}].level.other is the id of the entry itself"
+        for i, row in enumerate(_entries(gold, "techniques"))
+        if isinstance(row.get("level"), dict) and row["level"].get("other") == row.get("id", "")] + [
         f"{doc_id}: {x.key} is not a list" for x in LISTS if x.key in gold and _list(gold, x) is None] + [
         f"{doc_id}: {x.key}[{i}] is not {x.expected}"
         for x in LISTS for i, row in enumerate(_list(gold, x) or []) if not x.valid(row)]

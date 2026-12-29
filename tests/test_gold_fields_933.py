@@ -45,6 +45,8 @@ def test_two_annotators_agree_on_a_level_only_with_the_same_other_technique():
     other["techniques"][0]["level"] = {"fit": "ambiguous", "other": "T1059"}
     assert gf.problems(one, "d") == [] and gf.compare(one, one)["techniques.level"]["agreement"] == 1.0
     assert gf.compare(one, other)["techniques.level"]["agreement"] == 0.0
+    one["techniques"][0]["level"]["other"] = "T1059.001"
+    assert gf.problems(one, "d") == ["d: techniques[0].level.other is the id of the entry itself"]
 
 
 def test_the_coverage_says_what_is_left_to_annotate():
