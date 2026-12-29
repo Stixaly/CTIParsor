@@ -32,9 +32,9 @@ report mentions a behaviour without saying it happened. See
   (case is ignored when scoring).
 * Include IoCs that sit in tables, appendices, figures and screenshots —
   those are exactly what ingestion loses.
-* Do **not** annotate legitimate infrastructure the report names as abused
-  or benign (`update.microsoft.com` used for a lookalike comparison); add it
-  to `negatives` if the pipeline is likely to pick it up.
+* An address of a legitimate service, or of a compromised site, that the attacker uses for the attack is an IoC, with
+  the role `legitimate_abused` (section 8). Do **not** annotate an address that the report only compares with, or calls
+  benign (`update.microsoft.com` beside its lookalike); add it to `negatives` if the pipeline is likely to pick it up.
 
 ### 2.1 Observables that are not IoCs (`observables`)
 
@@ -86,14 +86,15 @@ entry per real-world thing, not per mention.
 
 | The report shows | Annotate |
 |---|---|
-| a program written to attack, even one that anybody can download | `malware` |
+| a program written for malicious purposes | `malware` |
+| an offensive tool that security teams use too (Cobalt Strike, Mimikatz, Metasploit, Impacket) | `tool` |
 | a legitimate program that the attacker brings or runs (a remote access agent, an archiver) | `tool` |
 | a command of the system that the attacker runs | `tool` |
 | a service on the internet that the attacker abuses (a file sharing site, a messaging API) | `tool`; an address of it that the report gives is an IoC with the role `legitimate_abused` |
 | the same program, used by the victim or the defenders only | nothing |
 
 **One entry or two:** another spelling, a version or a short form of the name is an alias ("Nacre 2.0", « Nacre, aussi appelé
-Perle »). Another program made from the first, which the report names and describes apart, is a second entry, linked by
+Perle »), except for Industroyer and Industroyer2 (section 9). Another program made from the first, which the report names and describes apart, is a second entry, linked by
 `variant-of` when the report says so. "Similar to Nacre" is neither an alias nor a variant.
 
 ## 4. Techniques (`techniques`)
@@ -153,14 +154,20 @@ On a relation marked `negated`, a second field, `kind_detail`, says what the sen
 
 * `explicit_denial` — the report says that the link does not exist: "Orion did not use Nacre".
 * `inconclusive` — the report looks at the link and leaves it open: "the evidence is not enough to attribute it to Orion".
-* In French too, read what the negation bears on. « Orion n'a utilisé Nacre que sur les serveurs » and « Orion n'utilise pas
-  seulement Nacre » **state** the use: no negative case. « Orion n'a pas utilisé Nacre sur les serveurs » denies the servers,
-  not the use: no negative case for the relation. « Orion n'a pas utilisé Nacre » denies it.
 * no field — the relation has not been ruled on, or the report does not speak of the link.
 
 A person sets it after reading the sentence. `why: negated` never becomes a denial by itself, and the field changes no
 verdict: it says how to read one ([negative-relations-1407.md](negative-relations-1407.md)). A technique has none, because
 a STIX technique carries no polarity.
+
+**Partial negation, in French too:** read what the negation bears on.
+
+| Sentence | Negative case? |
+|---|---|
+| « Orion n'a pas utilisé Nacre » | yes: it denies the use |
+| « Orion n'a utilisé Nacre que sur les serveurs » | no: it states the use |
+| « Orion n'utilise pas seulement Nacre » | no: it states the use |
+| « Orion n'a pas utilisé Nacre sur les serveurs » | no when the report states the use elsewhere; without that, the sentence leaves it open: `inconclusive` |
 
 ## 7. Agreement
 
