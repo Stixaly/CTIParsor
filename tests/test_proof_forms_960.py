@@ -1,0 +1,41 @@
+"""The form of the sentence that proves a relationship (#960)."""
+from types import SimpleNamespace
+
+import pytest
+
+from evaluation import proof_forms_960 as pf
+from evaluation import verifier_bench as vb
+
+
+@pytest.mark.parametrize("quote, expected", [
+    ("Alder Wolf used Oldrat.", pf.FORMS[0]),
+    ("The Pack used Oldrat.", pf.FORMS[0]),                              # an alias
+    ("Alder Wolf was seen again. It used Oldrat.", pf.FORMS[1]),
+    ("The group used Oldrat.", pf.FORMS[2]),
+    ("Alder Wolf used a remote tool.", pf.FORMS[3]),
+    ("It used a remote tool.", pf.FORMS[4])])
+def test_the_form_follows_the_names_in_the_quote(quote, expected):
+    assert pf.form_of(quote, ["Alder Wolf", "The Pack"], ["Oldrat"]) == expected
+
+
+def test_the_share_kept_is_given_for_each_form():
+    gold = {"entities": [{"value": "Alder Wolf", "aliases": ["The Pack"]}, {"value": "Oldrat"}, {"value": "Newrat"}],
+            "relations": [
+                {"source": "Alder Wolf", "type": "uses", "target": "Oldrat", "quote": "The Pack used Oldrat."},
+                {"source": "Alder Wolf", "type": "uses", "target": "Newrat", "quote": "It used Newrat."},
+                {"source": "Oldrat", "type": "related-to", "target": "Newrat"}]}
+    found = pf.forms([SimpleNamespace(doc_id="a", gold=gold)])
+    assert sorted(found.values()) == sorted([pf.FORMS[0], pf.FORMS[2]])
+
+    def item(source, kind, target, verdict, category=vb.CATEGORIE_VRAIE):
+        return {"doc_id": "a", "source": source, "type": kind, "target": target, "categorie": category,
+                "verdicts": {"3b": vb.RETENU, "3d": verdict, "3e": vb.ERREUR}}
+    report = {"barrieres": {b: {"state": vb.MESUREE} for b in vb.BARRIERES}, "items": [
+        item("Alder Wolf", "uses", "Oldrat", vb.RETENU), item("Alder Wolf", "uses", "Newrat", vb.REJETE),
+        item("Oldrat", "related-to", "Newrat", vb.RETENU),
+        item("Oldrat", "uses", "Alder Wolf", vb.RETENU, "sens_inversé")]}
+    page = pf.table(found, report)
+    assert "| both names, one sentence | 1 | 1.000 | 1.000 | – |" in page
+    assert "| target only | 1 | 1.000 | 0.000 | – |" in page
+    assert "2 quotes. 1 judged relationships without a quote." in page
+    assert "Alder" not in page and "Kept by" not in pf.table(found)
