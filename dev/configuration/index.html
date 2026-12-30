@@ -7177,6 +7177,8 @@
       
         
       
+        
+      
     
     
     
@@ -9001,6 +9003,34 @@
     
   
     Per-Usage LLM Cost Accounting and 3doc Net Contribution (#1410)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../eval/llm-vllm-options-1436/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    top_p, top_k and the thinking budget on one server (#1436)
   
 
     
@@ -11900,8 +11930,9 @@ reported as <code>timeout</code>. A hosted provider is called by this test only 
 the default marking, and only because an administrator asked for it. An out-of-range value is one
 warning and the default.</p>
 <h3 id="administrable-llm-settings">Administrable LLM settings<a class="headerlink" href="#administrable-llm-settings" title="Permanent link">&para;</a></h3>
-<p>Eleven LLM settings (sampling, timeout, total retry time, parallelism, length and token budgets, JSON
-schema, vLLM thinking) can be replaced by a stored revision, from the <strong>LLM settings</strong> section of the Settings page
+<p>Fourteen LLM settings (sampling, timeout, total retry time, parallelism, length and token budgets, JSON
+schema, vLLM thinking and its budget, vLLM <code>top_p</code> and <code>top_k</code>) can be replaced by a stored revision, from
+the <strong>LLM settings</strong> section of the Settings page
 (<a href="../adr/0148-administrable-settings-registry/">ADR-0148</a>). Without a revision, the
 value of <code>.env</code> or the default applies, as before. An analysis keeps the revision
 that was active when it was submitted, and a rerun's own overrides win over it.
@@ -12025,6 +12056,45 @@ without returning JSON. The same server reads figures by default (<code>VISION_P
 <code>VLLM_API_KEY</code> is sent as a Bearer token when the server was started with a key
 (<code>vllm serve --api-key</code>). It applies to Stage 3 and to figures. Unset, Stage 3
 sends the placeholder <code>vllm</code>, and figure requests carry no <code>Authorization</code> header.</p>
+<p>Three optional fields can be added to the text calls. The figure reads and the other
+providers do not send them. Unset, the request does not change.</p>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Request field</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>VLLM_TOP_P</code></td>
+<td><code>top_p</code></td>
+<td>0.01 to 1</td>
+</tr>
+<tr>
+<td><code>VLLM_TOP_K</code></td>
+<td><code>top_k</code> (vLLM extension)</td>
+<td>1 to 1,000,000</td>
+</tr>
+<tr>
+<td><code>VLLM_THINKING_BUDGET_TOKENS</code></td>
+<td><code>thinking_token_budget</code></td>
+<td>0 to 1,000,000</td>
+</tr>
+</tbody>
+</table>
+<p>The budget needs a server started with <code>--reasoning-parser</code> and <code>--reasoning-config</code>.
+It is not sent when <code>VLLM_ENABLE_THINKING</code> is false, or when it is not below the output
+ceiling of the call: a call with a ceiling lower than <code>LLM_MAX_OUTPUT_TOKENS</code>, such as
+the technique selection, may then go without it. A value out of range is not sent
+either, and a warning says why. vLLM reads -1 as unlimited: leave the variable unset.</p>
+<p>The run config records each option that is set, under <code>vllm_options</code>, as <code>sent</code> or
+<code>not_sent</code> with the reason. <code>sent</code> says that the field goes with the text calls the run
+makes to vLLM. It does not say that a call was made: when Stage 3 is skipped, none is. The
+server does not say whether it followed the field: a server that answers in the OpenAI form
+but is not vLLM may follow <code>top_p</code> and <code>top_k</code> and ignore the budget without an error
+(<a href="../eval/llm-vllm-options-1436/">what one server did</a>).</p>
 <h3 id="ollama-local-free">Ollama (local, free)<a class="headerlink" href="#ollama-local-free" title="Permanent link">&para;</a></h3>
 <p><div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>LLM_PROVIDER=ollama
 <a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>OLLAMA_BASE_URL=http://localhost:11434
