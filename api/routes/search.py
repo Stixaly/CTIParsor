@@ -102,18 +102,32 @@ def _contains(text: str, needles: list[str]) -> bool:
 
 def _excerpt(text: str, needles: list[str], size: int = SNIPPET_CHARS) -> str:
     """A window of at most `size` characters of `text` around the first occurrence of any
-    needle (case-insensitive), `...` where text was dropped; the whole text when no needle
-    is found.  Plain text: no escaping happens here, the client does it."""
+    needle (case-insensitive), `...` where text was dropped (counted inside `size`); the
+    whole text when it fits.  Plain text: no escaping happens here, the client does it."""
+    if len(text) <= size:
+        return text
+    if size <= 3:
+        return text[:size]
     low = text.lower()
     pos = -1
     for n in needles:
-        found = low.find(n) if n else -1
+        found = low.find(n.lower()) if n else -1
         if found >= 0 and (pos < 0 or found < pos):
             pos = found
-    if pos < 0 or len(text) <= size:
-        return text[:size] + ("..." if len(text) > size else "")
-    start = max(0, min(pos - size // 3, len(text) - size))
-    end = start + size
+    if pos < 0:
+        return text[:size - 3] + "..."
+    pos = min(pos, len(text) - 1)
+    if size <= 6:
+        if pos < size - 3:
+            return text[:size - 3] + "..."
+        return "..." + text[len(text) - (size - 3):]
+    budget = size - 3
+    start = max(0, min(pos - budget // 3, len(text) - budget))
+    end = start + budget
+    if start > 0 and end < len(text):
+        budget = size - 6
+        start = max(0, min(pos - budget // 3, len(text) - budget))
+        end = start + budget
     return ("..." if start > 0 else "") + text[start:end] + ("..." if end < len(text) else "")
 
 
