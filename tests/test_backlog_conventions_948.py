@@ -116,8 +116,7 @@ def test_roadmap_names_the_projects_board_and_its_columns() -> None:
 
 
 def test_the_changelog_entry_exists_and_opens_with_a_bold_bullet() -> None:
+    # A release moves the entry from changelog.d/ to CHANGELOG.md.
     entry = ROOT / "changelog.d" / "948.md"
-    assert entry.is_file(), "changelog.d/948.md is missing"
-    text = entry.read_text(encoding="utf-8").strip()
-    assert text.startswith("- **"), "changelog.d/948.md must open with a bold bullet"
-    assert "(#948)" in text, "changelog.d/948.md must name its issue"
+    text = entry.read_text(encoding="utf-8") if entry.is_file() else _read(ROOT / "CHANGELOG.md")
+    assert re.search(r"^- \*\*[^*]*\(#948\)", text, re.MULTILINE), "no entry opens with a bold bullet that names #948"
