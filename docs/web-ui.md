@@ -79,6 +79,20 @@ Five view modes toggled at the top of the document pane:
 
 **Read in part.** When a bound made a stage read the document only in part (#940, ADR-0110 — spaCy's character cap, the document-level prompt ceiling, the figure cap, a candidate cap, GLiNER's token limit), an amber warning panel under the stage refusals lists each cut with its quantities ("Stage 2 — regex IoCs: spaCy NER read 100,000 of 412,300 characters (SPACY_MAX_TEXT_CHARS=100000)"). It is a warning, not an error: the stage ran, and an empty result at the end of the document may mean "nothing there", not "never read". Nothing is shown when no bound cut.
 
+**Passages to check.** A long report is read by the model passage by passage, and some passages are not (#1381). A bar lists them, counted by reason, and the Text view marks them, with a sign in the margin of their paragraph. **Previous** / **Next** (`Shift+N` / `N`) go from one to the next; the filter shows **Not read** (by default) or **Read, nothing found**. What a neighbouring passage did read is not counted as unread. The bar only reads: nothing is sent to the server, and no passage is read again.
+
+| Reason shown | Meaning |
+|---|---|
+| Too short to be sent to the model | the passage is under the size the model is asked about |
+| No indicator and no known name in it: not sent to the model | the filter before the model found nothing to ask about |
+| …: only techniques were looked for | not sent for indicators, names or relationships; the technique selection ran |
+| The model did not answer | the provider request failed |
+| The model's answer could not be used | an empty or unreadable answer |
+| Reading it stopped on an error | the passage raised an error |
+| Read, nothing found | the answer was read and nothing was kept from it: it held nothing, or the checks of Stage 3b removed all of it |
+
+When no passage was read in full, the bar says so once and marks nothing. A passage whose position was not recorded is counted, with no jump to it. A report analysed before this record says that it was not recorded, never that everything was read. A separate line gives the result of the whole-document pass (3doc): it can fail when every passage was read, and the reverse.
+
 **Run details.** One folded line under the warnings says how the run went: the stages skipped, the run configuration and the volumes of each stage. A click opens it and shows, in a panel that scrolls on its own, the reason of each skip, the recorded configuration (ADR-0112), and what each stage put out and removed (ADR-0109). What changes how the result is read stays in view without a click: no LLM, a failed, degraded or refused stage, a partial read, a removal without a recorded reason.
 
 **Relationships rail.** The rail at the bottom is folded to its header while the report has no relationship, so the report keeps the space; its arrow opens it, "New" works from the folded header, and it opens by itself when a first relationship is added. Once you fold or open it yourself, your choice stays.
@@ -98,6 +112,7 @@ Five view modes toggled at the top of the document pane:
 | `A` | Accept focused entity |
 | `R` | Reject focused entity |
 | `U` | Reset to pending |
+| `N` / `Shift+N` | Next / previous passage to check |
 | `G` | Open STIX graph |
 | `C` | Open the detection-coverage page |
 | `F` | Finalize the bundle — once the review is completed, download it |

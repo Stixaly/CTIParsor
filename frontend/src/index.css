@@ -621,6 +621,20 @@ html[data-font="sans"] .doc-para {
 html[data-font="sans"] .doc-para  { font-size: 14px; line-height: 1.55; }
 html[data-density="compact"] .doc-para { font-size: 14px; line-height: 1.50; }
 
+/* Passages the model did not read, or found nothing in (#1381).  Not by colour
+   alone: each piece has a title, and the margin sign is solid or dotted. */
+.doc span.passage-unread { background: color-mix(in oklab, var(--warn) 11%, transparent); }
+.doc span.passage-empty  { background: color-mix(in oklab, var(--ink-4) 12%, transparent); }
+.doc span.passage-current { background: color-mix(in oklab, var(--warn) 26%, transparent); }
+.doc mark.passage-current,
+.doc span.passage-current { text-decoration: underline dashed var(--ink-3); text-underline-offset: 4px; }
+.doc-para.has-passage { position: relative; }
+.doc-para.has-passage::before {
+  content: ''; position: absolute; left: -14px; top: 0; bottom: 0;
+  border-left: 3px solid color-mix(in oklab, var(--warn) 55%, transparent);
+}
+.doc-para.has-passage-empty::before { border-left: 3px dotted var(--ink-4); }
+
 mark.tok {
   background: transparent; color: inherit;
   padding: 1px 2px; margin: 0 -1px;

@@ -35,6 +35,8 @@ import StageRefusals from '../components/review/StageRefusals'
 import { LlmReportBanner } from '../components/LlmBanner'
 import LanguageNotice from '../components/review/LanguageNotice'
 import PartialReads from '../components/review/PartialReads'
+import PassagesToCheck from '../components/review/PassagesToCheck'
+import { filterOf, passageLabel, unreadPassages, type PassageFilter, type PassageMark } from '../components/review/unreadPassages'
 import RunDetails from '../components/review/RunDetails'
 import SourceInfo from '../components/review/SourceInfo'
 import { RemovalAudit } from '../components/review/StageVolumes'
@@ -987,6 +989,39 @@ export default function Review() {
     }
   }
 
+  // ── passages the model did not read, or found nothing in (#1381) ──────────
+  // Reads only: nothing is sent to the server.
+  const unread = useMemo(() => unreadPassages(job?.stages, job?.report_text ?? ''), [job?.stages, job?.report_text])
+  const [passageFilter, setPassageFilter] = useState<PassageFilter>('unread')
+  const [passageAt, setPassageAt] = useState<number | null>(null)
+  const [passageScroll, setPassageScroll] = useState<number | null>(null)
+  // Nothing is walked nor marked when no passage was read: the banner says it once.
+  const passageWalk = useMemo(() => typeof unread === 'string' || unread.noneRead
+    ? []
+    : unread.items.filter(p => p.ranges && filterOf(p.state) === passageFilter),
+  [unread, passageFilter])
+  const passageMarks = useMemo((): PassageMark[] | undefined => {
+    if (!passageWalk.length) return undefined
+    return passageWalk
+      .flatMap((p, key) => p.ranges!.map(([start, end]) =>
+        ({ start, end, key, kind: passageFilter, title: passageLabel(p.state, p.reason) })))
+      .sort((a, b) => a.start - b.start)
+  }, [passageWalk, passageFilter])
+
+  const stepPassage = useCallback((dir: 1 | -1) => {
+    const n = passageWalk.length
+    if (!n) return
+    const to = passageAt === null || passageAt >= n ? (dir === 1 ? 0 : n - 1) : (passageAt + dir + n) % n
+    setViewMode('text')
+    setPassageAt(to)
+    setPassageScroll(to)
+  }, [passageWalk, passageAt])
+  const passageShown = useCallback(() => setPassageScroll(null), [])
+  const filterPassages = (filter: PassageFilter) => {
+    setPassageFilter(filter)
+    setPassageAt(null)
+  }
+
   // ── keyboard navigation ───────────────────────────────────────────────────
   // J/K walk the entities on screen (docEntities, so the type filter applies),
   // in the order their value first appears in the text, whatever its case (#448).
@@ -1362,6 +1397,12 @@ export default function Review() {
       else if (e.key === 'Escape')                    { setKbdOpen(false); setFocusedId(null); setDrawer(null) }
       else if (e.key === 'j' || e.key === 'ArrowDown') { goNextPending(1); e.preventDefault() }
       else if (e.key === 'k' || e.key === 'ArrowUp')  { goNextPending(-1); e.preventDefault() }
+      else if (e.key === 'n' || e.key === 'N') {
+        // The jump scrolls the text: not behind an open window (#1381).
+        if (document.querySelector('[role="dialog"], dialog[open], .kbd-overlay, .rc-backdrop')) return
+        stepPassage(e.shiftKey ? -1 : 1)
+        e.preventDefault()
+      }
       // The keys that write are not taken by a reader (#707); the others read.
       // #1248: a write key repeated on the same entity before the re-render is
       // ignored (takeKeyDecision) — one PATCH per press, not two.
@@ -1375,7 +1416,7 @@ export default function Review() {
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
   }, [focusedId, orderedEntityIds, goNextPending, handleFinalize, handleDownload, reviewCompletedShown,
-      accept, reject, reset, navigate, jobId, readOnly, takeKeyDecision])
+      accept, reject, reset, navigate, jobId, readOnly, takeKeyDecision, stepPassage])
 
   // ── auto-finalize (debounced) ─────────────────────────────────────────────
   //
@@ -1599,6 +1640,17 @@ export default function Review() {
       {/* ── stages that read the document only in part (#940) ── */}
       <PartialReads stages={job?.stages} />
 
+      {/* ── passages the model did not read, or found nothing in (#1381) ── */}
+      <PassagesToCheck
+        stages={job?.stages}
+        unread={unread}
+        filter={passageFilter}
+        onFilter={filterPassages}
+        walk={passageWalk}
+        current={passageAt}
+        onStep={stepPassage}
+      />
+
       {/* ── removals without a recorded reason (ADR-0109): none should exist ── */}
       <RemovalAudit funnel={funnel} />
 
@@ -1802,6 +1854,10 @@ export default function Review() {
                 showRelArrows={relInDoc}
                 focusedRelId={focusedRelId}
                 onEntityNotInText={handleEntityNotInText}
+                passageMarks={passageMarks}
+                currentPassage={passageAt}
+                scrollToPassage={passageScroll}
+                onPassageShown={passageShown}
               />
             )}
 

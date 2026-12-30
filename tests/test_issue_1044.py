@@ -607,6 +607,6 @@ def test_opencti_taxii_push_ingestion_collection(opencti, tmp_path):
     finally:
         if col is not None:
             try:
-                _graphql(token, f'mutation {{ ingestionTaxiiCollectionDelete(id: "{col}") {{ id }} }}')
+                _graphql(token, f'mutation {{ ingestionTaxiiCollectionDelete(id: "{col}") }}')
             except (OSError, ValueError, RuntimeError):
                 pass
