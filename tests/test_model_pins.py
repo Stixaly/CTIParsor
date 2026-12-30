@@ -173,3 +173,10 @@ def test_the_indexes_are_built_with_the_checked_model(loads):
     assert build_indexes._encoder("all-MiniLM-L6-v2") == "SentenceTransformer"
     assert loads.fetched == ["all-MiniLM-L6-v2"]
     assert loads.loads == [("SentenceTransformer", "all-MiniLM-L6-v2", True)]
+
+
+def test_stage_2c_checks_a_model_it_downloads(loads):
+    from pipeline import stage2c_ttp_semantic
+    assert stage2c_ttp_semantic._open_model("all-MiniLM-L6-v2") == "SentenceTransformer"
+    assert loads.fetched == ["all-MiniLM-L6-v2"]
+    assert [local for _, _, local in loads.loads] == [True, True]          # the cache, then the checked files

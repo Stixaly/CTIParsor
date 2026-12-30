@@ -34,17 +34,16 @@ the SHA-256 of every file CTIParsor loads (`expected_sha256`). They were read on
 of the Hub that day.
 
 [pipeline/model_pins.py](../pipeline/model_pins.py) downloads those files alone, at that
-commit, and checks them before the model is loaded: at the bootstrap, in stages 2d and
-2e when the model is missing, and when the committed indexes are rebuilt. A file that
+commit, and checks them before the model is loaded: at the bootstrap, in stages 2c,
+2d and 2e when the model is missing, and when the committed indexes are rebuilt. A file that
 differs is deleted and downloaded once more; if it still differs, the model is not
-loaded. A complete cache is read without a request. Stages 2d and 2e load a model that is
+loaded. A complete cache is read without a request. Stages 2c, 2d and 2e load a model that is
 in the cache without checking it again: the bootstrap is what checks an existing cache.
 
 Not checked:
 
 - a model named by `TTP_EMBEDDING_MODEL`, `GLINER_MODEL` or `CYNER_MODEL` that the
   manifest does not list (a warning says so);
-- the embedding model when stage 2c downloads it itself, because the bootstrap did not run;
 - the two spaCy models, which no installation step downloads. Their revision and digests
   are empty, and `inventory` reports it in `metadata_warnings`.
 

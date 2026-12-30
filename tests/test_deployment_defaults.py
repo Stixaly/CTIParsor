@@ -36,6 +36,11 @@ def test_every_service_that_reads_env_can_take_its_keys_from_files():
             assert "./.secrets/env:/run/secrets/env:ro" in service["volumes"], name
 
 
+def test_the_opencti_check_does_not_mount_the_keys_of_the_checkout():
+    script = (ROOT / "scripts" / "check_opencti_candidate.sh").read_text(encoding="utf-8")
+    assert script.count('"$TMP/secrets/env:/run/secrets/env:ro"') == 2             # app and worker
+
+
 @pytest.fixture()
 def run_entrypoint(tmp_path):
     def run(files, **env):

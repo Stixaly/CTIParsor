@@ -295,10 +295,10 @@ With no API key the pipeline still produces valid STIX.
   packages as pull requests.
 - **Pinned models.** The default NLP models are downloaded at the commit that
   `requirements/nlp-models.toml` gives, and each file is checked against its SHA-256
-  (`pipeline/model_pins.py`): at the bootstrap, cache included, and in stages 2d and 2e when
+  (`pipeline/model_pins.py`): at the bootstrap, cache included, and in stages 2c, 2d and 2e when
   they download a missing model. A model already in the cache is not checked again at each
-  report. Not covered: a model the operator chose, and the embedding model when stage 2c
-  itself downloads it because the bootstrap did not run.
+  report. Not covered: a model the operator chose that
+  the manifest does not list.
 - **Not pinned: the detection corpora.** They are followed at the head of their upstream
   branch, because new rules are their purpose. Rules are parsed, never executed. A corpus
   published as a tarball can carry a `sha256` in `detection_corpora.yaml`.

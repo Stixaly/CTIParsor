@@ -82,6 +82,7 @@ def fallback(monkeypatch, clean):
     st = types.ModuleType("sentence_transformers")
     st.SentenceTransformer = _FakeSentenceTransformer
     monkeypatch.setitem(sys.modules, "sentence_transformers", st)
+    monkeypatch.setattr("pipeline.model_pins.fetch", lambda model_id: False)         # no download here
     monkeypatch.setitem(sys.modules, "transformers", None)     # the optional log silencing: skipped
     monkeypatch.setattr(s2c, "_SKIP_HEAVY", False)
     monkeypatch.setattr(s2c, "_TTP_EMBEDDING_MODEL", PRIMARY)
