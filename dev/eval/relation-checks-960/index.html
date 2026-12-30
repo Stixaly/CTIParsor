@@ -6676,6 +6676,8 @@
       
         
       
+        
+      
     
     
     
@@ -9522,6 +9524,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#after-the-correction-of-1835" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After the correction of #1835
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cost" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -9695,6 +9708,34 @@
     
   
     Which relationships should wait for review (#1364)
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../release-1.2.0/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    The measurement of 1.2.0 (2026-12-30)
   
 
     
@@ -11375,6 +11416,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#after-the-correction-of-1835" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        After the correction of #1835
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#cost" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -12165,6 +12217,119 @@ unclear were changed before the measure.</p>
 <li>These are plain sentences, alone on their page. A report is harder.</li>
 </ul>
 <p>An AI wrote the passages too, and six passages are examples, not a rate.</p>
+<h3 id="after-the-correction-of-1835">After the correction of #1835<a class="headerlink" href="#after-the-correction-of-1835" title="Permanent link">&para;</a></h3>
+<p>The table and the four remarks above describe the prompts of 2026-12-29. <a href="https://github.com/Stixaly/CTIParsor/issues/1835">#1835</a>
+then changed them, and added French words of time. On the same passages, with the same seeds: a use that is over is past
+35 times out of 36 (5 before), "may have" is hypothetical 36 times (8 before), and a denial is still a denial 36 times.</p>
+<p>The annotated reports were judged with the new prompts on 2026-12-29, then with the old ones in the following night,
+with the same server and the same seeds. The old prompts were run again because the scores of the tables above no longer
+came back. Without any change of the prompts, the recall of 3d went from 0.63 to 0.59 on the changed relationships, and
+from 0.80 to 0.69 on the judged ones. The cause is not known. The comparison below is with the second run.</p>
+<table>
+<thead>
+<tr>
+<th>Six runs: three seeds, #670's option off and on</th>
+<th>Prompts</th>
+<th style="text-align: right;">Kept, as if true</th>
+<th style="text-align: right;">Marked denied or uncertain</th>
+<th style="text-align: right;">To review</th>
+<th style="text-align: right;">Refused</th>
+<th style="text-align: right;">No answer</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>383 right relationships (2,298 answers)</td>
+<td>old</td>
+<td style="text-align: right;">1,342</td>
+<td style="text-align: right;">1</td>
+<td style="text-align: right;">558</td>
+<td style="text-align: right;">358</td>
+<td style="text-align: right;">39</td>
+</tr>
+<tr>
+<td></td>
+<td>new</td>
+<td style="text-align: right;">1,313</td>
+<td style="text-align: right;">44</td>
+<td style="text-align: right;">556</td>
+<td style="text-align: right;">346</td>
+<td style="text-align: right;">39</td>
+</tr>
+<tr>
+<td>14 relationships not supported by the text (84 answers)</td>
+<td>old</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">10</td>
+<td style="text-align: right;">28</td>
+<td style="text-align: right;">33</td>
+<td style="text-align: right;">1</td>
+</tr>
+<tr>
+<td></td>
+<td>new</td>
+<td style="text-align: right;">15</td>
+<td style="text-align: right;">12</td>
+<td style="text-align: right;">9</td>
+<td style="text-align: right;">47</td>
+<td style="text-align: right;">1</td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>3d alone, one run</th>
+<th>Prompts</th>
+<th style="text-align: right;">Precision</th>
+<th style="text-align: right;">Recall</th>
+<th style="text-align: right;">To review</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Judged relationships (312)</td>
+<td>old</td>
+<td style="text-align: right;">0.776</td>
+<td style="text-align: right;">0.693</td>
+<td style="text-align: right;">0.122</td>
+</tr>
+<tr>
+<td></td>
+<td>new</td>
+<td style="text-align: right;">0.760</td>
+<td style="text-align: right;">0.679</td>
+<td style="text-align: right;">0.160</td>
+</tr>
+<tr>
+<td>Changed relationships</td>
+<td>old</td>
+<td style="text-align: right;">0.523</td>
+<td style="text-align: right;">0.585</td>
+<td style="text-align: right;">0.094</td>
+</tr>
+<tr>
+<td></td>
+<td>new</td>
+<td style="text-align: right;">0.523</td>
+<td style="text-align: right;">0.537</td>
+<td style="text-align: right;">0.090</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li><strong>Fewer right relationships are kept as if true.</strong> On the 376 right ones that both runs answered, 202 are kept with the
+  new prompts and 221 with the old ones: 47 are lost and 28 gained (sign test, p = 0.04).</li>
+<li><strong>Seven of the lost ones are marked, not refused.</strong> All seven come from one sentence that says what a downloader is
+  able to do, and the annotation calls them hypothetical. The bench does not record which mark 3d gave. Without them, a
+  choice made after reading the results, 40 are lost and 28 gained (p = 0.18).</li>
+<li><strong>The unsupported ones do not get better.</strong> 15 answers of 84 keep them as if true, and 12 did before. Fewer go to
+  review and more are refused. Fourteen relationships are too few to tell such a difference from chance.</li>
+<li><strong>The rule of #670 was not told about ended uses.</strong> When <code>STIX_VERIFY_HOLD_NON_STATEMENT</code> is on, the model also says
+  what the sentence is, and "denied" there still wins. The passages above were judged with that option off.</li>
+<li>The words of time were widened after these runs. They only decide whether an answer "past" is kept.</li>
+<li>One call of the run with the new prompts gave no readable answer: its 40 relationships are left out of its line.</li>
+</ul>
 <h3 id="cost">Cost<a class="headerlink" href="#cost" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -12234,7 +12399,7 @@ the cases below, which are invented and in the repository, and from the choices 
 <tr>
 <td>states the link</td>
 <td>keep</td>
-<td>keeps 0.63 of the right ones</td>
+<td>kept 0.63 of the right ones, then 0.54 with the prompts of #1835 (0.59 with the old ones, the same night)</td>
 </tr>
 <tr>
 <td>denies it</td>
@@ -12244,12 +12409,12 @@ the cases below, which are invented and in the repository, and from the choices 
 <tr>
 <td>"may have", "possibly"</td>
 <td>mark hypothetical</td>
-<td>says probable: to correct</td>
+<td>right on the passages since #1835</td>
 </tr>
 <tr>
 <td>says that the use is over</td>
 <td>keep, marked past</td>
-<td>marks denied: to correct (<a href="https://github.com/Stixaly/CTIParsor/issues/1835">#1835</a>)</td>
+<td>right on the passages since <a href="https://github.com/Stixaly/CTIParsor/issues/1835">#1835</a>, 35 times out of 36</td>
 </tr>
 <tr>
 <td>a third party says it</td>
