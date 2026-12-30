@@ -12,7 +12,7 @@ theme.
 
 ## [1.2.0] - 2026-12-30
 
-CTIParsor 1.2.0 gathers everything merged on `main` since 1.1.0 (241 pull requests). `contract/` at v1.1.0 and
+CTIParsor 1.2.0 gathers everything merged on `main` since 1.1.0 (245 pull requests). `contract/` at v1.1.0 and
 at this release differ by 568 entries: 566 classed `compatible` by `scripts/contract.py`, 2 `default`, none
 `breaking`; one change of object id is not seen by that comparison, see the upgrade notes. Highlights: an administrator
 can preview, test, save, compare and restore the LLM settings from the Settings page (ADR-0149, ADR-0150, ADR-0152);
@@ -73,9 +73,41 @@ annotation. The runs do not separate the release from the model: 1.1.0 ran Qwen4
 
 **Known limits.** Rebuilding a bundle gives new ids to its relationships and to its Report. OpenCTI 7.261215.0 added no
 relationship when it received the rebuilt bundle, but added a second Report when the source has no publication date;
-a server that knows an object only by its id keeps both copies (#1848). A relationship that the report says is over
-can be written as one that the report denies (#1835). The published images carry no spaCy model, as 1.1.0 did not.
+a server that knows an object only by its id keeps both copies (#1848). The check of relationships changed after the
+measurement above (#1835): an ended use is now past, no longer denied, but on 376 right relationships of annotated
+reports, judged by this check alone, 202 are kept as if true where 221 were (p = 0.04). The published images carry no spaCy model, as 1.1.0 did not.
 
+- **A use that is over is no longer taken for a denial (#1835).** When a report says that a
+  group stopped using a tool, or has since replaced it, the relationship ships as true and
+  past, where the check of relationships marked it as denied. "May have" and "possibly" now
+  give `hypothetical`, no longer `probable`. `past` is also kept when the quote places it in
+  time in French ("autrefois", "jusqu'en 2022", "n'utilise plus").
+- **Offline contextualized IoC feedback evaluation harness (#702).** Added
+  `evaluation/ioc_contextual_feedback_eval.py`,
+  `scripts/eval_ioc_contextual_feedback.py`,
+  `docs/eval/ioc-contextual-feedback-702.md`, and `tests/test_issue_702.py`
+  using Python stdlib only with zero network or LLM calls. Models strict
+  separation across `sighting`, `analyst_judgment`, and `global_decision`
+  layers, verifies deduplication, opposing-context preservation, role and
+  multi-context authorization gates, expiration distinct from Indicator
+  `valid_until` (#698), non-destructive reversals, ADR-0090 baseline
+  immutability, and input-order invariance, while keeping automatic pipeline
+  feedback disabled (`auto_pipeline_feedback_enabled=False`) and marking live
+  impact metrics `not_measured`.
+- **Offline multi-report CTI dossier evaluation harness (#1426).** Added the
+  standalone pure-stdlib `evaluation/multi_report_dossier_eval.py` module,
+  executable CLI (`scripts/eval_multi_report_dossier.py`), evaluation document
+  (`docs/eval/multi-report-dossier-1426.md`), and tests
+  (`tests/test_issue_1426.py`). Evaluates read-only grouping of independent,
+  copied, translated, and contradictory reports across `naive_count`,
+  `documentary_dedup`, and `claim_origin_grouping` modes while keeping distinct
+  `event_date` and `publication_date`, per-source polarity, TLP markings, and
+  lineage classes (`documented_lineage`, `probable_repost`,
+  `independent_observation`, `unknown_origin`). Verifies common-name
+  non-merging, zero copy/translation inflation, zero unknown-origin
+  confirmations, zero co-presence relations, contradiction preservation, zero
+  orphaned evidence after report removal, live TLP access/export re-checks, and
+  ADR-0090 baseline immutability. No live pipeline code or defaults changed.
 - **Economic LLM verification modes and unverified-claim accounting (#668).**
   Added `pipeline/verification_budget.py` (with `full` retained as the default,
   opt-in `deterministic_sample` and `impact_priority` selection modes, strict
