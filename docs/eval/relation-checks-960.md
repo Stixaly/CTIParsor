@@ -303,6 +303,43 @@ unclear were changed before the measure.
 
 An AI wrote the passages too, and six passages are examples, not a rate.
 
+### After the correction of #1835
+
+The table and the four remarks above describe the prompts of 2026-12-29. [#1835](https://github.com/Stixaly/CTIParsor/issues/1835)
+then changed them, and added French words of time. On the same passages, with the same seeds: a use that is over is past
+35 times out of 36 (5 before), "may have" is hypothetical 36 times (8 before), and a denial is still a denial 36 times.
+
+The annotated reports were judged with the new prompts on 2026-12-29, then with the old ones in the following night,
+with the same server and the same seeds. The old prompts were run again because the scores of the tables above no longer
+came back. Without any change of the prompts, the recall of 3d went from 0.63 to 0.59 on the changed relationships, and
+from 0.80 to 0.69 on the judged ones. The cause is not known. The comparison below is with the second run.
+
+| Six runs: three seeds, #670's option off and on | Prompts | Kept, as if true | Marked denied or uncertain | To review | Refused | No answer |
+|---|---|--:|--:|--:|--:|--:|
+| 383 right relationships (2,298 answers) | old | 1,342 | 1 | 558 | 358 | 39 |
+| | new | 1,313 | 44 | 556 | 346 | 39 |
+| 14 relationships not supported by the text (84 answers) | old | 12 | 10 | 28 | 33 | 1 |
+| | new | 15 | 12 | 9 | 47 | 1 |
+
+| 3d alone, one run | Prompts | Precision | Recall | To review |
+|---|---|--:|--:|--:|
+| Judged relationships (312) | old | 0.776 | 0.693 | 0.122 |
+| | new | 0.760 | 0.679 | 0.160 |
+| Changed relationships | old | 0.523 | 0.585 | 0.094 |
+| | new | 0.523 | 0.537 | 0.090 |
+
+- **Fewer right relationships are kept as if true.** On the 376 right ones that both runs answered, 202 are kept with the
+  new prompts and 221 with the old ones: 47 are lost and 28 gained (sign test, p = 0.04).
+- **Seven of the lost ones are marked, not refused.** All seven come from one sentence that says what a downloader is
+  able to do, and the annotation calls them hypothetical. The bench does not record which mark 3d gave. Without them, a
+  choice made after reading the results, 40 are lost and 28 gained (p = 0.18).
+- **The unsupported ones do not get better.** 15 answers of 84 keep them as if true, and 12 did before. Fewer go to
+  review and more are refused. Fourteen relationships are too few to tell such a difference from chance.
+- **The rule of #670 was not told about ended uses.** When `STIX_VERIFY_HOLD_NON_STATEMENT` is on, the model also says
+  what the sentence is, and "denied" there still wins. The passages above were judged with that option off.
+- The words of time were widened after these runs. They only decide whether an answer "past" is kept.
+- One call of the run with the new prompts gave no readable answer: its 40 relationships are left out of its line.
+
 ### Cost
 
 | Check | Calls, changed | Seconds | Calls, judged | Seconds |
@@ -323,10 +360,10 @@ the cases below, which are invented and in the repository, and from the choices 
 
 | What the text does | What the check must answer | What 3d does today |
 |---|---|---|
-| states the link | keep | keeps 0.63 of the right ones |
+| states the link | keep | kept 0.63 of the right ones, then 0.54 with the prompts of #1835 (0.59 with the old ones, the same night) |
 | denies it | mark denied, never as true | right on the passages |
-| "may have", "possibly" | mark hypothetical | says probable: to correct |
-| says that the use is over | keep, marked past | marks denied: to correct ([#1835](https://github.com/Stixaly/CTIParsor/issues/1835)) |
+| "may have", "possibly" | mark hypothetical | right on the passages since #1835 |
+| says that the use is over | keep, marked past | right on the passages since [#1835](https://github.com/Stixaly/CTIParsor/issues/1835), 35 times out of 36 |
 | a third party says it | keep, with its source | right on the passages |
 | only names the two together | refuse | keeps 0.26: the weakest point |
 | gives the link in several sentences | keep, with all of them | must be shown more than the sentences near the quote |
