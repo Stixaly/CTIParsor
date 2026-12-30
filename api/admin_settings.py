@@ -94,6 +94,10 @@ REGISTRY: tuple[SettingSpec, ...] = (
                 "Sampling temperature. Unset: the provider's own sampling is kept.", when_refused=0.0),
     SettingSpec("LLM_SEED", "int", None, "", "llm.sampling", frozenset({"ollama", "lmstudio", "vllm"}),
                 "Sampling seed. Unset: not sent. Sent only to the providers that accept one.", when_refused=0),
+    SettingSpec("VLLM_TOP_P", "float", None, "", "llm.sampling", frozenset({"vllm"}),
+                "Nucleus sampling of the text calls, above 0 up to 1. Unset: not sent."),
+    SettingSpec("VLLM_TOP_K", "int", None, "", "llm.sampling", frozenset({"vllm"}),
+                "Top-k sampling of the text calls, a vLLM extension. Unset: not sent."),
     SettingSpec("LLM_TIMEOUT", "int", 120, "s", "llm.limits", None,
                 "Timeout of one call to the model, in seconds."),
     SettingSpec("LLM_RETRY_MAX_DELAY", "int", 360, "s", "llm.limits", None,
@@ -113,6 +117,9 @@ REGISTRY: tuple[SettingSpec, ...] = (
                 "Constrain answers to a JSON schema where the provider supports it."),
     SettingSpec("VLLM_ENABLE_THINKING", "bool", False, "", "llm.output", frozenset({"vllm"}),
                 "Let a Qwen3-family model served by vLLM reason before it answers."),
+    SettingSpec("VLLM_THINKING_BUDGET_TOKENS", "int", None, "tokens", "llm.budgets", frozenset({"vllm"}),
+                "Ceiling on the reasoning tokens of one text call. Unset: not sent. Needs VLLM_ENABLE_THINKING, a "
+                "value below the output ceiling, and a server started with --reasoning-parser and --reasoning-config."),
     SettingSpec("VISION_TIMEOUT_S", "float", 120, "s", "vision.limits", None,
                 "Timeout of one call to the vision model, in seconds. Stage 1f's figure reads only.",
                 reads="vision"),
@@ -618,6 +625,13 @@ def _warnings(clean: Mapping[str, str], now: Mapping[str, dict[str, Any]],
         out.append({"key": "VLLM_ENABLE_THINKING",
                     "message": f"reasoning shares the LLM_MAX_OUTPUT_TOKENS budget, below {_THINKING_MIN_TOKENS} "
                                "tokens: the answer may get no room"})
+    budget = now["VLLM_THINKING_BUDGET_TOKENS"]["value"]
+    if budget is not None and _has_effect(_BY_KEY["VLLM_THINKING_BUDGET_TOKENS"], env) \
+            and (touched or "VLLM_THINKING_BUDGET_TOKENS" in clean):
+        why = ("VLLM_ENABLE_THINKING is off" if now["VLLM_ENABLE_THINKING"]["value"] is not True
+               else "it is not below LLM_MAX_OUTPUT_TOKENS" if budget >= now["LLM_MAX_OUTPUT_TOKENS"]["value"] else "")
+        if why:
+            out.append({"key": "VLLM_THINKING_BUDGET_TOKENS", "message": f"is not sent: {why}"})
     if "LLM_RETRY_MAX_DELAY" in clean or "LLM_TIMEOUT" in clean:
         total, job_timeout = now["LLM_RETRY_MAX_DELAY"]["value"], _worker_job_timeout(env)
         if total <= now["LLM_TIMEOUT"]["value"]:

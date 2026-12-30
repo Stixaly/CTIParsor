@@ -41,6 +41,7 @@ RERUN_OVERRIDABLE_ENV: frozenset[str] = frozenset({
     # LLM sampling and bounds (Stage 3)
     "LLM_TEMPERATURE", "LLM_SEED", "LLM_PARALLELISM", "LLM_MAX_OUTPUT_TOKENS",
     "LLM_TIMEOUT", "LLM_MAX_PROMPT_LENGTH", "LLM_MAX_RESPONSE_LENGTH",
+    "VLLM_TOP_P", "VLLM_TOP_K", "VLLM_THINKING_BUDGET_TOKENS",
     # Chunking and checkpointing
     "CHECKPOINT_EVERY", "CHUNK_MAX_CHARS", "CHUNK_OVERLAP",
     # NER stages 2d/2e and their filters

@@ -1,6 +1,7 @@
 # First trial of the review with a person: the rules, fixed beforehand (issue #946)
 
-Written on 2026-12-28, before any session. The results go to another page. A change to these rules after the first
+Written on 2026-12-28, before any session. The results are in
+[review-pilot-results-946.md](review-pilot-results-946.md). A change to these rules after the first
 session is written here with its date and its reason.
 
 ## What the trial answers
