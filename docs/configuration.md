@@ -128,8 +128,9 @@ warning and the default.
 
 ### Administrable LLM settings
 
-Eleven LLM settings (sampling, timeout, total retry time, parallelism, length and token budgets, JSON
-schema, vLLM thinking) can be replaced by a stored revision, from the **LLM settings** section of the Settings page
+Fourteen LLM settings (sampling, timeout, total retry time, parallelism, length and token budgets, JSON
+schema, vLLM thinking and its budget, vLLM `top_p` and `top_k`) can be replaced by a stored revision, from
+the **LLM settings** section of the Settings page
 ([ADR-0148](adr/0148-administrable-settings-registry.md)). Without a revision, the
 value of `.env` or the default applies, as before. An analysis keeps the revision
 that was active when it was submitted, and a rerun's own overrides win over it.
@@ -277,6 +278,28 @@ without returning JSON. The same server reads figures by default (`VISION_PROVID
 `VLLM_API_KEY` is sent as a Bearer token when the server was started with a key
 (`vllm serve --api-key`). It applies to Stage 3 and to figures. Unset, Stage 3
 sends the placeholder `vllm`, and figure requests carry no `Authorization` header.
+
+Three optional fields can be added to the text calls. The figure reads and the other
+providers do not send them. Unset, the request does not change.
+
+| Variable | Request field | Values |
+| --- | --- | --- |
+| `VLLM_TOP_P` | `top_p` | 0.01 to 1 |
+| `VLLM_TOP_K` | `top_k` (vLLM extension) | 1 to 1,000,000 |
+| `VLLM_THINKING_BUDGET_TOKENS` | `thinking_token_budget` | 0 to 1,000,000 |
+
+The budget needs a server started with `--reasoning-parser` and `--reasoning-config`.
+It is not sent when `VLLM_ENABLE_THINKING` is false, or when it is not below the output
+ceiling of the call: a call with a ceiling lower than `LLM_MAX_OUTPUT_TOKENS`, such as
+the technique selection, may then go without it. A value out of range is not sent
+either, and a warning says why. vLLM reads -1 as unlimited: leave the variable unset.
+
+The run config records each option that is set, under `vllm_options`, as `sent` or
+`not_sent` with the reason. `sent` says that the field goes with the text calls the run
+makes to vLLM. It does not say that a call was made: when Stage 3 is skipped, none is. The
+server does not say whether it followed the field: a server that answers in the OpenAI form
+but is not vLLM may follow `top_p` and `top_k` and ignore the budget without an error
+([what one server did](eval/llm-vllm-options-1436.md)).
 
 ### Ollama (local, free)
 ```env
