@@ -10,6 +10,39 @@ theme.
 
 ## [Unreleased]
 
+## [1.2.2] - 2026-12-30
+
+**Read this before upgrading: a default changes.** The HTTPS proxy is now published on `127.0.0.1` only. If you enabled
+the proxy by hand and open it from other machines, add `CTI_TLS_BIND=0.0.0.0`, or one address of the host, to `.env`
+before you start this version. An installation made with `setup.sh --https` already has this line. A changed default
+normally goes into a minor version (`docs/support-policy.md`); this one ships in a patch version, as an exception, so
+that every 1.2 installation receives these fixes now.
+
+CTIParsor 1.2.2 is a maintenance release of 1.2.1, and every 1.2 installation should take it. It holds safer defaults
+for the Docker stack, provider keys in files, and a check of the downloaded NLP models. The LLM and its prompts, the
+versions of the NLP models, the exported bundle and the API do not change.
+
+**Upgrade notes.** There is no database migration. Follow
+[docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next), which lists the three changed defaults of
+`compose.yaml`, and take the digests of the two images, `CTI_IMAGE` and `CTI_WORKER_IMAGE`, from these notes.
+Ollama no longer runs as root: its model volume is handed over at the first start, and an override that mounts another
+model directory must be adapted. A Grafana of yours that read `http://app:9090` must use `http://prometheus:9090`.
+An installation still on 1.1.0 reads the upgrade notes of 1.2.0 first.
+
+### Changes
+
+- **The Docker stack publishes and shares less by default.** The HTTPS proxy is
+  published on `127.0.0.1` until `CTI_TLS_BIND` names another address: an install that
+  enabled the proxy by hand and is used from other machines must add
+  `CTI_TLS_BIND=0.0.0.0` to `.env` (`setup.sh --https` already writes it). Ollama runs
+  as uid 1001 instead of root, and keeps its existing model volume. Prometheus answers
+  to Grafana only, at `http://prometheus:9090`.
+- **Provider keys can be given as files.** A file named after its variable in
+  `.secrets/env/` replaces the value of `.env`, which `docker inspect` shows. An
+  existing `.env` keeps working ("Keys in files" in `docs/docker.md`).
+- **The default NLP models are pinned.** The bootstrap downloads them at a fixed
+  revision and checks the SHA-256 of each file (`requirements/nlp-models.toml`).
+
 ## [1.2.1] - 2026-12-30
 
 CTIParsor 1.2.1 is a maintenance release of 1.2.0, and every 1.2.0 installation should take it. It holds three fixes:
