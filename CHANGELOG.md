@@ -12,8 +12,8 @@ theme.
 
 ## [1.2.0] - 2026-12-30
 
-CTIParsor 1.2.0 gathers everything merged on `main` since 1.1.0 (238 pull requests). `contract/` at v1.1.0 and
-at this release differ by 565 entries: 563 classed `compatible` by `scripts/contract.py`, 2 `default`, none
+CTIParsor 1.2.0 gathers everything merged on `main` since 1.1.0 (241 pull requests). `contract/` at v1.1.0 and
+at this release differ by 568 entries: 566 classed `compatible` by `scripts/contract.py`, 2 `default`, none
 `breaking`; one change of object id is not seen by that comparison, see the upgrade notes. Highlights: an administrator
 can preview, test, save, compare and restore the LLM settings from the Settings page (ADR-0149, ADR-0150, ADR-0152);
 the qualified model is now Mistral 5 Nano on a local server (ADR-0159); exports can be signed (#692); a drop folder
@@ -61,16 +61,15 @@ new one are in [docs/configuration.md](docs/configuration.md#qualified-for-10).
 **Stored bundles are marked stale**; a finalize rebuilds them. If you build your own images from a checkout that held
 nested `.env` files or `.secrets` directories, rebuild them and renew what those files contained.
 
-**Measurement.** The in-house gold set (8 reports), scored from the exported bundle against the same annotation: 1.1.0, then
-Mistral 5 Nano with seeds 13 and 14 (precision / recall / F1). IoCs 0.502 / 0.639 / 0.562, then 0.516 / 0.727 / 0.603
-twice. ATT&CK techniques 0.914 / 0.557 / 0.693, then 0.846 / 0.682 / 0.755 and 0.840 / 0.672 / 0.747. Stated
-relationships 0.229 / 0.429 / 0.298, then 0.317 / 0.281 / 0.298 and 0.340 / 0.336 / 0.338. Threat actors F1 0.408, then
-0.447 and 0.412; malware 0.367, then 0.350 and 0.346; tools 0.576, then 0.576 and 0.540; campaigns 0, then 0.143 and
-0.118. What gets worse: fewer correct relationships are found (148, then 97 and 116 of 345), techniques lose
-precision, and malware names stay over-reported. The runs do not separate the release from the model: 1.1.0 ran Qwen4
-35B-A3B. They used commit `1cae1991`, not the released commit, a development environment, and settings the
-images do not all ship. [The page of these runs](docs/eval/mistral-5-nano-2026-12.md) gives other figures, because it
-scores them against the earlier annotation of 2026-11-07.
+**Measurement.** The in-house gold set (the 8 reports measured for 1.1.0), scored from the exported bundle against the
+same annotation: 1.1.0, then 1.2.0 with seeds 13 and 14 (precision / recall / F1). IoCs 0.502 / 0.639 / 0.562, then
+0.516 / 0.727 / 0.603 twice. ATT&CK techniques 0.914 / 0.557 / 0.692, then 0.861 / 0.630 / 0.727 and 0.837 / 0.672 /
+0.745. Stated relationships 0.229 / 0.429 / 0.298, then 0.377 / 0.336 / 0.355 and 0.368 / 0.362 / 0.365. Threat actors
+F1 0.408, then 0.447 and 0.412; malware 0.367, then 0.350 and 0.341; tools 0.576, then 0.590 and 0.549; campaigns 0,
+then 0.133 and 0.118. What gets worse: fewer right relationships are found (148 of 345, then 116 and 125; the false ones
+go from 499 to 192 and 215), techniques lose precision, and three malware names out of four are still not in the
+annotation. The runs do not separate the release from the model: 1.1.0 ran Qwen4 35B-A3B, 1.2.0 Mistral 5 Nano.
+[The measurement](docs/eval/release-1.2.0.md) gives each report, six newer files, the settings and the limits.
 
 **Known limits.** Rebuilding a bundle gives new ids to its relationships and to its Report. OpenCTI 7.261215.0 added no
 relationship when it received the rebuilt bundle, but added a second Report when the source has no publication date;
@@ -106,6 +105,22 @@ can be written as one that the report denies (#1835). The published images carry
   handoffs to #672, and enforces ADR-0060 split discipline (refusing to fit on
   `internal`). No real GLiNER/LLM runs were executed and no pipeline defaults
   changed.
+- **Indicator suppression reason evaluation harness (#673).** Added the
+  standalone pure-stdlib `evaluation/indicator_suppression_reason_eval.py`
+  evaluator, executable CLI (`scripts/eval_indicator_suppression_reason.py`),
+  offline report documentation (`docs/eval/indicator-suppression-reason-673.md`),
+  and unit/CLI tests (`tests/test_issue_673.py`). Defines seven structured
+  suppression reason codes (`benign_allowlisted`, `non_representable_pattern`,
+  `non_benign_suppressed`, `uncertain_role`, `technical_filter`,
+  `human_refusal`, `missing_historical_provenance`), prevents non-benign and
+  non-representable suppressions from claiming global benignity, flags legacy
+  `no_ioc_type:*` conflations under `no_indicator="benign"`, separates
+  diverging-role citations (#1400) without leaking chronology or #698 validity
+  duration, checks reconstruction stability, volatile-timestamp invariance, and
+  ADR-0090 baseline immutability, and audits OpenCTI `x_*` property retention
+  without assuming custom fields survive import. Runs deterministically offline
+  (`live_opencti_executed=false`, `real_llm_executed=false`) with no changes to
+  pipeline defaults.
 - **Reviewed enrichment proposals for legitimate observables (#674).** Adds
   `pipeline/benign_candidates.py` and `scripts/propose_legitimate_observables.py`
   to turn analyst refusal logs into review-only, versioned proposals with
@@ -188,6 +203,16 @@ can be written as one that the report denies (#1835). The published images carry
   deposit protocols, multi-worker `os.replace` claiming, `fcntl.flock` SHA-256
   deduplication, crash recovery before and after enqueue, strict `.tlp` sidecar
   validation, symlink/hostile-file quarantine, and disk-full deferral.
+- **Offline Indicator validity vs. revocation evaluation harness (#698).**
+  Added standalone pure-stdlib evaluation module
+  `evaluation/indicator_validity_revocation_eval.py`, CLI runner
+  `scripts/eval_indicator_validity_revocation.py`, report
+  `docs/eval/indicator-validity-revocation-698.md`, and regression tests
+  `tests/test_issue_698.py` to test `off`, `baseline_preserve`, and
+  `explicit_fixed_duration_by_kind` policies while verifying that expiration
+  never implies revocation, TLP markings never determine duration, baseline
+  temporality stays verbatim, IoC and rule indicators are reported separately,
+  and no live OpenCTI behavior or default duration is claimed.
 - **Read-only multi-worker model inventory and lifecycle guard (#699).** Added
   a standalone pure-stdlib module (`pipeline/worker_model_inventory.py`) and
   inspection CLI (`scripts/inspect_worker_models.py`) to report per-worker
@@ -1169,6 +1194,11 @@ can be written as one that the report denies (#1835). The published images carry
   ADR-0097 TLP egress checks, secret redaction, isolated per-variant outputs,
   and separated quality, performance, and delta tables without modifying any
   application defaults.
+- **Three optional vLLM request settings for the text calls (#1436).** `VLLM_TOP_P`,
+  `VLLM_TOP_K` and `VLLM_THINKING_BUDGET_TOKENS` add `top_p`, `top_k` and
+  `thinking_token_budget` to the requests sent to vLLM. Unset, the requests do not change.
+  The run config records each one that is set as `sent` or `not_sent` with the reason;
+  whether the server followed it is not known.
 - **Automate HTTPS setup with the built-in Nginx proxy (#1440).**
   `bash setup.sh --https` configures the Compose `proxy` profile and
   `docker/nginx/default.conf` in one step: it validates or generates an
