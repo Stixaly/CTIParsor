@@ -70,9 +70,12 @@ def test_a_new_timeout_warns_about_the_total_time_it_gives(temp_db, values, envi
 
 # ── What the active provider ignores ─────────────────────────────────────────────
 
+_VLLM_ONLY = {"VLLM_ENABLE_THINKING", "VLLM_TOP_P", "VLLM_TOP_K", "VLLM_THINKING_BUDGET_TOKENS"}
+
+
 @pytest.mark.parametrize("provider, ignored", [
-    ("anthropic", {"LLM_SEED", "VLLM_ENABLE_THINKING"}), ("gemini", {"LLM_SEED", "VLLM_ENABLE_THINKING"}),
-    ("ollama", {"VLLM_ENABLE_THINKING"}), ("vLLM", set()),
+    ("anthropic", {"LLM_SEED", *_VLLM_ONLY}), ("gemini", {"LLM_SEED", *_VLLM_ONLY}),
+    ("ollama", _VLLM_ONLY), ("vLLM", set()),
 ])
 def test_a_setting_the_provider_ignores_says_so(provider, ignored):
     items = _shown(LLM_PROVIDER=provider)

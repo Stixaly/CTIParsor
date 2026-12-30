@@ -82,7 +82,8 @@ def _sample_spec(**overrides: Any) -> MatrixSpec:
 
 def test_allowed_parameters_constant() -> None:
     assert ALLOWED_PARAMETERS == frozenset(
-        {"temperature", "seed", "concurrency", "max_output_tokens", "max_chars"}
+        {"temperature", "seed", "concurrency", "max_output_tokens", "max_chars",
+         "top_p", "top_k", "thinking_token_budget"}
     )
 
 
@@ -117,7 +118,7 @@ def test_ofat_validator_rejects_unknown_param_multifactor_mixed_modality_and_bud
 
     # Unknown parameter
     with pytest.raises(MatrixValidationError, match="Unsupported parameter"):
-        plan_matrix(_sample_spec(variants=[VariantSpec("bad", {"top_p": 0.9})]), docs)
+        plan_matrix(_sample_spec(variants=[VariantSpec("bad", {"min_p": 0.1})]), docs)
 
     # Multi-factor change when allow_multi_factor=False
     with pytest.raises(MatrixValidationError, match="multiple factors"):

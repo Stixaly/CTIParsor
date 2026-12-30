@@ -30,6 +30,7 @@ from evaluation.llm_inference_bench import (
     ProviderResponse,
     check_tlp_egress,
 )
+from pipeline.env_flags import env_bool, env_bounded_int
 
 _BASE_URL_VAR = {"vllm": "VLLM_BASE_URL", "ollama": "OLLAMA_BASE_URL", "lmstudio": "LMSTUDIO_BASE_URL"}
 #: The gold layers this step can be scored on.
@@ -38,7 +39,10 @@ _MODELS_TIMEOUT = 60
 #: What each parameter may be.  Out of these, Stage 3 would replace the value (a temperature
 #: above 2) or cut the prompt or the answer by characters, with the asked value in the report.
 _RANGES = {"temperature": (0, 2), "seed": (0, 2**31 - 1), "concurrency": (1, 32),
-           "max_output_tokens": (16, 12_000), "max_chars": (200, 12_000)}
+           "max_output_tokens": (16, 12_000), "max_chars": (200, 12_000),
+           "top_p": (0.01, 1), "top_k": (1, 1_000_000), "thinking_token_budget": (0, 1_000_000)}
+#: The parameters only vLLM is sent, with their variable (#1436).
+_VLLM_ONLY = {"top_p": "VLLM_TOP_P", "top_k": "VLLM_TOP_K", "thinking_token_budget": "VLLM_THINKING_BUDGET_TOKENS"}
 #: The settings that change the request and that no parameter sets, with their default.
 _AMBIENT = {"LLM_JSON_SCHEMA": "true", "VLLM_ENABLE_THINKING": "false", "COREF_RESOLUTION": "off",
             "LLM_TIMEOUT": "120", "LLM_MAX_PROMPT_LENGTH": "32000"}
@@ -72,8 +76,22 @@ def check_params(params: Mapping[str, Any], label: str) -> None:
         low, high = _RANGES[name]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
             raise MatrixValidationError(f"{label}: {name} must be between {low} and {high}, not {value!r}")
-        if name != "temperature" and not isinstance(value, int):
+        if name not in ("temperature", "top_p") and not isinstance(value, int):
             raise MatrixValidationError(f"{label}: {name} must be a whole number, not {value!r}")
+
+
+def check_vllm_params(params: Mapping[str, Any], provider: str, label: str) -> None:
+    """Refuse an option that Stage 3 would leave out of the request (#1436).  `params`: baseline and variant."""
+    named = sorted(set(params) & set(_VLLM_ONLY))
+    if named and provider != "vllm":
+        raise MatrixValidationError(f"{label}: {named} are sent to vllm only, not to {provider!r}")
+    if "thinking_token_budget" not in params:
+        return
+    if not env_bool("VLLM_ENABLE_THINKING"):
+        raise MatrixValidationError(f"{label}: thinking_token_budget needs VLLM_ENABLE_THINKING=true")
+    ceiling = params.get("max_output_tokens") or env_bounded_int("LLM_MAX_OUTPUT_TOKENS", default=8192)
+    if params["thinking_token_budget"] >= ceiling:
+        raise MatrixValidationError(f"{label}: thinking_token_budget must be below the output ceiling of {ceiling}")
 
 
 def served_model(endpoint: str, model: str) -> str:
@@ -108,8 +126,10 @@ class LocalStage3:
         if not check_tlp_egress(spec, docs)["local"]:
             raise MatrixValidationError(f"{spec.endpoint!r} is not on a loopback or private host")
         check_params(spec.baseline_params, "baseline_params")
+        check_vllm_params(spec.baseline_params, provider, "baseline_params")
         for variant in spec.variants:
             check_params(variant.params, variant.variant_id)
+            check_vllm_params({**spec.baseline_params, **variant.params}, provider, variant.variant_id)
         self.server_version = served_model(spec.endpoint, spec.model)
         import openai
 
@@ -140,7 +160,7 @@ class LocalStage3:
         self.settings["warm-up call"] = first.error or f"{first.duration_s:.1f} s, not in the tables"
 
     def _apply(self, params: Mapping[str, Any]) -> None:
-        for name, var in (("temperature", "LLM_TEMPERATURE"), ("seed", "LLM_SEED")):
+        for name, var in (("temperature", "LLM_TEMPERATURE"), ("seed", "LLM_SEED"), *_VLLM_ONLY.items()):
             if params.get(name) is None:
                 os.environ.pop(var, None)
             else:

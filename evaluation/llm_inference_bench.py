@@ -47,6 +47,10 @@ ALLOWED_PARAMETERS: frozenset[str] = frozenset({
     "concurrency",
     "max_output_tokens",
     "max_chars",
+    # vLLM only (#1436).
+    "top_p",
+    "top_k",
+    "thinking_token_budget",
 })
 
 ALLOWED_MODALITIES: frozenset[str] = frozenset({"text", "vision"})

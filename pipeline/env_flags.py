@@ -72,6 +72,11 @@ ENV_NUMBER_BOUNDS: dict[str, NumberBound] = {
     "LLM_MAX_OUTPUT_TOKENS": NumberBound(1, 1_000_000, integer=True),
     "LLM_TEMPERATURE": NumberBound(0.0, 2.0),
     "LLM_SEED": NumberBound(0, 2**31 - 1, integer=True),
+    # Options of the vLLM text calls (#1436).  top_p is above 0: a range has no excluded end, so 0.01 is its low
+    # end.  vLLM reads a budget of -1 as unlimited: here that is the variable left unset.
+    "VLLM_TOP_P": NumberBound(0.01, 1.0),
+    "VLLM_TOP_K": NumberBound(1, 1_000_000, integer=True),
+    "VLLM_THINKING_BUDGET_TOKENS": NumberBound(0, 1_000_000, integer=True),
     "CHECKPOINT_EVERY": NumberBound(1, 1_000, integer=True),
     "CHUNK_MAX_CHARS": NumberBound(500, 20_000, integer=True),
     "CHUNK_OVERLAP": NumberBound(0, 5_000, integer=True),
