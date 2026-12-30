@@ -10978,8 +10978,8 @@
 <h1 id="the-measurement-of-120-2026-12-30">The measurement of 1.2.0 (2026-12-30)<a class="headerlink" href="#the-measurement-of-120-2026-12-30" title="Permanent link">&para;</a></h1>
 <p>What the notes of the release 1.2.0 rest on. Two runs of the in-house set with the qualified configuration
 (<a href="../../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration/">ADR-0159</a>), figures read, seeds 13 and 14, ATT&amp;CK 19.2, on commit
-<code>75914cf3</code> of the release branch. The commits added after it bring notes, evaluation tools and the optional vLLM settings of</p>
-<h1 id="1436-which-are-not-set-by-default-no-report-failed-and-stage-5-validated-the-14-bundles-of-each-run">1436, which are not set by default. No report failed, and Stage 5 validated the 14 bundles of each run.<a class="headerlink" href="#1436-which-are-not-set-by-default-no-report-failed-and-stage-5-validated-the-14-bundles-of-each-run" title="Permanent link">&para;</a></h1>
+<code>75914cf3</code> of the release branch. The commits added after it bring notes, evaluation tools, the optional vLLM settings of</p>
+<h1 id="1436-which-are-not-set-by-default-and-one-change-of-what-is-exported-1835-see-the-limits-no-report-failed-and-stage-5-validated-the-14-bundles-of-each-run">1436, which are not set by default, and one change of what is exported, #1835 (see the limits). No report failed, and Stage 5 validated the 14 bundles of each run.<a class="headerlink" href="#1436-which-are-not-set-by-default-and-one-change-of-what-is-exported-1835-see-the-limits-no-report-failed-and-stage-5-validated-the-14-bundles-of-each-run" title="Permanent link">&para;</a></h1>
 <p>Each cell is precision / recall / F1, scored from the exported bundle.</p>
 <h2 id="the-8-reports-measured-for-110">The 8 reports measured for 1.1.0<a class="headerlink" href="#the-8-reports-measured-for-110" title="Permanent link">&para;</a></h2>
 <p>The three columns are scored against the same annotation, with the same code. The 1.1.0 run is the one its notes
@@ -11185,6 +11185,8 @@ published; its figures differ from those notes, for the techniques most of all, 
   (<a href="../mistral-5-nano-2026-12/">mistral-5-nano-2026-12.md</a>), and a second reading would spend it for nothing.</li>
 <li><strong>The annotation was prepared with an AI</strong> and arbitrated by one person.</li>
 <li>Two runs give a first idea of the spread, not its bounds.</li>
+<li><strong>The check of relationships changed after these runs</strong> (#1835), and the whole set was not run again. The effect of that
+  change on this check alone is in <a href="../relation-checks-960/#after-the-correction-of-1835">relation-checks-960.md</a>.</li>
 </ul>
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">LLM_SEED</span><span class="o">=</span><span class="m">13</span><span class="w"> </span>python<span class="w"> </span>-m<span class="w"> </span>evaluation<span class="w"> </span>inhouse-run<span class="w"> </span>--name<span class="w"> </span>inhouse-rel-1.2.0-75914cf3-s13<span class="w">      </span><span class="c1"># then 14</span>

@@ -11553,7 +11553,7 @@ turns those and <code>[Unreleased]</code> into the release's section
 theme.</p>
 <h2 id="unreleased">[Unreleased]<a class="headerlink" href="#unreleased" title="Permanent link">&para;</a></h2>
 <h2 id="120---2026-12-30">[1.2.0] - 2026-12-30<a class="headerlink" href="#120---2026-12-30" title="Permanent link">&para;</a></h2>
-<p>CTIParsor 1.2.0 gathers everything merged on <code>main</code> since 1.1.0 (241 pull requests). <code>contract/</code> at v1.1.0 and
+<p>CTIParsor 1.2.0 gathers everything merged on <code>main</code> since 1.1.0 (245 pull requests). <code>contract/</code> at v1.1.0 and
 at this release differ by 568 entries: 566 classed <code>compatible</code> by <code>scripts/contract.py</code>, 2 <code>default</code>, none
 <code>breaking</code>; one change of object id is not seen by that comparison, see the upgrade notes. Highlights: an administrator
 can preview, test, save, compare and restore the LLM settings from the Settings page (ADR-0149, ADR-0150, ADR-0152);
@@ -11603,9 +11603,41 @@ annotation. The runs do not separate the release from the model: 1.1.0 ran Qwen4
 <a href="../../eval/release-1.2.0/">The measurement</a> gives each report, six newer files, the settings and the limits.</p>
 <p><strong>Known limits.</strong> Rebuilding a bundle gives new ids to its relationships and to its Report. OpenCTI 7.261215.0 added no
 relationship when it received the rebuilt bundle, but added a second Report when the source has no publication date;
-a server that knows an object only by its id keeps both copies (#1848). A relationship that the report says is over
-can be written as one that the report denies (#1835). The published images carry no spaCy model, as 1.1.0 did not.</p>
+a server that knows an object only by its id keeps both copies (#1848). The check of relationships changed after the
+measurement above (#1835): an ended use is now past, no longer denied, but on 376 right relationships of annotated
+reports, judged by this check alone, 202 are kept as if true where 221 were (p = 0.04). The published images carry no spaCy model, as 1.1.0 did not.</p>
 <ul>
+<li><strong>A use that is over is no longer taken for a denial (#1835).</strong> When a report says that a
+  group stopped using a tool, or has since replaced it, the relationship ships as true and
+  past, where the check of relationships marked it as denied. "May have" and "possibly" now
+  give <code>hypothetical</code>, no longer <code>probable</code>. <code>past</code> is also kept when the quote places it in
+  time in French ("autrefois", "jusqu'en 2022", "n'utilise plus").</li>
+<li><strong>Offline contextualized IoC feedback evaluation harness (#702).</strong> Added
+  <code>evaluation/ioc_contextual_feedback_eval.py</code>,
+  <code>scripts/eval_ioc_contextual_feedback.py</code>,
+  <code>docs/eval/ioc-contextual-feedback-702.md</code>, and <code>tests/test_issue_702.py</code>
+  using Python stdlib only with zero network or LLM calls. Models strict
+  separation across <code>sighting</code>, <code>analyst_judgment</code>, and <code>global_decision</code>
+  layers, verifies deduplication, opposing-context preservation, role and
+  multi-context authorization gates, expiration distinct from Indicator
+  <code>valid_until</code> (#698), non-destructive reversals, ADR-0090 baseline
+  immutability, and input-order invariance, while keeping automatic pipeline
+  feedback disabled (<code>auto_pipeline_feedback_enabled=False</code>) and marking live
+  impact metrics <code>not_measured</code>.</li>
+<li><strong>Offline multi-report CTI dossier evaluation harness (#1426).</strong> Added the
+  standalone pure-stdlib <code>evaluation/multi_report_dossier_eval.py</code> module,
+  executable CLI (<code>scripts/eval_multi_report_dossier.py</code>), evaluation document
+  (<code>docs/eval/multi-report-dossier-1426.md</code>), and tests
+  (<code>tests/test_issue_1426.py</code>). Evaluates read-only grouping of independent,
+  copied, translated, and contradictory reports across <code>naive_count</code>,
+  <code>documentary_dedup</code>, and <code>claim_origin_grouping</code> modes while keeping distinct
+  <code>event_date</code> and <code>publication_date</code>, per-source polarity, TLP markings, and
+  lineage classes (<code>documented_lineage</code>, <code>probable_repost</code>,
+  <code>independent_observation</code>, <code>unknown_origin</code>). Verifies common-name
+  non-merging, zero copy/translation inflation, zero unknown-origin
+  confirmations, zero co-presence relations, contradiction preservation, zero
+  orphaned evidence after report removal, live TLP access/export re-checks, and
+  ADR-0090 baseline immutability. No live pipeline code or defaults changed.</li>
 <li><strong>Economic LLM verification modes and unverified-claim accounting (#668).</strong>
   Added <code>pipeline/verification_budget.py</code> (with <code>full</code> retained as the default,
   opt-in <code>deterministic_sample</code> and <code>impact_priority</code> selection modes, strict
