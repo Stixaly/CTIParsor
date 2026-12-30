@@ -27,8 +27,8 @@ from scripts import clean_install_journey as journey
 ROOT = Path(__file__).resolve().parent.parent
 CHECK = ROOT / "scripts" / "check_clean_install.sh"
 RELEASES = "https://github.com/Stixaly/CTIParsor/releases/download/"
-DIGEST_1_2_0 = "sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858"
-WORKER_DIGEST_1_2_0 = "sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999"
+DIGEST_1_2_1 = "sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba"
+WORKER_DIGEST_1_2_1 = "sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7"
 CANDIDATE = "ghcr.io/stixaly/ctiparsor@sha256:" + "0" * 64
 TOOLS = ("bash", "curl", "git", "tar", "sha256sum", "free", "df", "python3")
 
@@ -81,7 +81,7 @@ def test_a_missing_or_doubled_block_stops_the_check(tmp_path):
                       encoding="utf-8")
     with pytest.raises(journey.Refused, match="2 block"):
         journey.read_blocks(tmp_path)
-    readme.write_text(text.replace("version=1.2.0 digest=", "version=1.2.0 hash="), encoding="utf-8")
+    readme.write_text(text.replace("version=1.2.1 digest=", "version=1.2.1 hash="), encoding="utf-8")
     with pytest.raises(journey.Refused, match="values line"):
         journey.read_blocks(tmp_path)
 
@@ -91,17 +91,17 @@ def test_the_values_lines_name_the_latest_release_and_its_digests():
     install = dict(w.split("=", 1) for w in blocks["INSTALL_FILES"][0].split())
     upgrade = dict(w.split("=", 1) for w in blocks["UPGRADE_COMMANDS"][0].split())
     # The README installs the latest release; the upgrade's example moves to it.
-    assert install == {"version": "1.2.0", "digest": DIGEST_1_2_0}
-    assert upgrade == {"old": "1.1.0", "new": install["version"], "digest": install["digest"]}
+    assert install == {"version": "1.2.1", "digest": DIGEST_1_2_1}
+    assert upgrade == {"old": "1.2.0", "new": install["version"], "digest": install["digest"]}
     # The second values line carries the worker image's digest (#1207); 1.1.0 is the
     # first release with two images (#1067).
-    assert blocks["INSTALL_FILES"][1] == f"worker_digest={WORKER_DIGEST_1_2_0}"
-    assert blocks["UPGRADE_COMMANDS"][1] == f"worker_digest={WORKER_DIGEST_1_2_0}"
+    assert blocks["INSTALL_FILES"][1] == f"worker_digest={WORKER_DIGEST_1_2_1}"
+    assert blocks["UPGRADE_COMMANDS"][1] == f"worker_digest={WORKER_DIGEST_1_2_1}"
     # docker.md names the same digests for that release.
     docker = (ROOT / "docs" / "docker.md").read_text(encoding="utf-8")
-    assert (f"1.2.0, the latest release, is the image of commit cc65127, digest\n`{DIGEST_1_2_0}`, "
-            f"and its worker image\n`{WORKER_DIGEST_1_2_0}`") in docker
-    assert f"CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@{WORKER_DIGEST_1_2_0}" in docker
+    assert (f"1.2.1, the latest release, is the image of commit 3aa3c51, digest\n`{DIGEST_1_2_1}`, "
+            f"and its worker image\n`{WORKER_DIGEST_1_2_1}`") in docker
+    assert f"CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@{WORKER_DIGEST_1_2_1}" in docker
 
 
 #: What no block may do: delete data, name a project (`-p X`, `-pX`, `-p=X`), run as root, or bypass the

@@ -45,12 +45,20 @@ image pass the commands of [Verifying a release](#verifying-a-release) (checked
 2026-10-23). It is not an immutable Release: immutability was turned on after
 it was published (see [One-time repository settings](#one-time-repository-settings)).
 
-The latest, [1.2.0](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.0),
-was published on 2026-12-30 and is marked Latest. Its tag `v1.2.0` is annotated
+The latest, [1.2.1](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.1),
+was published on 2026-12-30 and is marked Latest. Its tag `v1.2.1` is annotated
+and names commit 3aa3c51, the merge of the release pull request (#1888). On GHCR, `1.2.1`,
+`1.2` and `sha-3aa3c51…` name
+`sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba` for `ctiparsor` and
+`sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7` for
+`ctiparsor-worker`; the Release is immutable (read on 2026-12-30).
+
+[1.2.0](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.0)
+was published on 2026-12-30. Its tag `v1.2.0` is annotated
 and names commit cc65127, the merge of #1872: four pull requests were merged just
 before the release pull request (#1871), and #1872 brought three of their entries
-into its section; the entry of #672 waits for the next release. On GHCR, `1.2.0`,
-`1.2` and `sha-cc65127…` name
+into its section; the entry of #672 is still in `changelog.d/`. On GHCR, `1.2.0` and
+`sha-cc65127…` name
 `sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858` for `ctiparsor` and
 `sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999` for
 `ctiparsor-worker`; the Release is immutable (read on 2026-12-30).
