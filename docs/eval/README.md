@@ -451,6 +451,7 @@ Measurement pages that the sections above do not link:
 - [bundle-lint-963.md](bundle-lint-963.md) — what the consistency checks find on 15 stored bundles, rule by rule, and why none of them blocks an export
 - [llm-inference-live-2026-12.md](llm-inference-live-2026-12.md) — one real run of the inference settings comparison on three synthetic texts (2026-12-26): an example of the tool, no setting recommended.
 - [llm-inference-settings-dev-2026-12.md](llm-inference-settings-dev-2026-12.md) — passage size, answer ceiling and parallel calls on the 16 AnnoCTR dev reports, extraction alone (2026-12-27); no default changed (#1435)
+- [llm-vllm-options-1436.md](llm-vllm-options-1436.md) — what one server does with `top_p`, `top_k` and the thinking budget, and the first two on the 16 AnnoCTR dev reports (2026-12-30): no more effect than another seed, no default changed (#1436)
 - [encoder-trial-2026-12.md](encoder-trial-2026-12.md) — ATTACK-BERT and SecureBERT 2.0 against MiniLM as the ATT&CK retrieval encoder, on AnnoCTR train and dev, no LLM (2026-12-22): not adopted, MiniLM stays.
 - [type-citations-949.md](type-citations-949.md) — does the sentence that keeps an entity type justify it: 86 of 258 right types kept with such a sentence, 157 lost, and one name in four uses; the check stays off
 - [coref-review-951.md](coref-review-951.md) — "the group" and "it" resolved for the verification of the relationships, before and after on the 8 in-house reports: almost no effect
