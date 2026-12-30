@@ -12738,7 +12738,7 @@ anything inference produces, so completion never contradicts an explicit choice.
 <tr>
 <td><code>alias</code></td>
 <td><code>false</code></td>
-<td><strong>Fallback</strong> post-hoc merge of same-object SDOs, rewiring their edges onto one node. Off because <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/pipeline/aliases.py"><code>pipeline/aliases.py</code></a> (ADR-0012) already canonicalises MITRE-known aliases at SDO-creation time — this only adds value for names <em>absent from the gazetteer</em>, and it is the one destructive engine. Never merges IOC-shaped names.</td>
+<td><strong>Fallback</strong> post-hoc merge of same-object SDOs, rewiring their edges onto one node. Off because <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/aliases.py"><code>pipeline/aliases.py</code></a> (ADR-0012) already canonicalises MITRE-known aliases at SDO-creation time — this only adds value for names <em>absent from the gazetteer</em>, and it is the one destructive engine. Never merges IOC-shaped names.</td>
 </tr>
 <tr>
 <td><code>reference</code></td>

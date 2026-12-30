@@ -13008,10 +13008,10 @@ from the Turla and Uroburos mappings. An excluded mapping is not a claim that th
 mention is benign.</p>
 <h2 id="confidence-acceptance-and-export">Confidence, acceptance and export<a class="headerlink" href="#confidence-acceptance-and-export" title="Permanent link">&para;</a></h2>
 <p>The current matcher assigns <strong>0.92</strong> to canonical matches and <strong>0.88</strong> to alias matches
-(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/pipeline/stage2b_gazetteer.py">Stage 2b</a>). These are nominal source scores, not
+(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/stage2b_gazetteer.py">Stage 2b</a>). These are nominal source scores, not
 measured probabilities for the ambiguous forms. The current server-side auto-accept
 threshold is <strong>0.90</strong>, subject to its eligibility checks and control sample
-(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/pipeline/decisions.py">decision policy</a>). Thus canonical status can cross the
+(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/decisions.py">decision policy</a>). Thus canonical status can cross the
 automatic threshold even when the match is an ordinary word.</p>
 <p>The proposed policy must treat three questions separately: did the occurrence pass
 matching, may its identity be accepted automatically, and may the entity be exported?</p>

@@ -11426,7 +11426,7 @@ Docker Compose — the only supported way to do any of the three (ADR-0054).
 <code>setup.sh</code> only prepares the environment (<code>.env</code>, secrets, a Docker check);
 everything here happens through <code>docker compose</code>. Air-gapped installs are
 also Docker-based now (ADR-0054 redesigned ADR-0040's bundle around
-<code>docker save</code>/<code>load</code> — see the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#offline-air-gapped-installation">README's offline section</a>
+<code>docker save</code>/<code>load</code> — see the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#offline-air-gapped-installation">README's offline section</a>
 and <code>scripts/package_offline_docker.sh</code>). See ADR-0044 for the architectural
 decisions behind the containerization itself.</p>
 <h2 id="what-you-get">What you get<a class="headerlink" href="#what-you-get" title="Permanent link">&para;</a></h2>
@@ -11541,7 +11541,7 @@ decisions behind the containerization itself.</p>
 when enabled, nginx (<code>proxy</code>), Ollama (<code>ollama</code>), Prometheus and Grafana
 (<code>monitoring</code>). The build needs access
 to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
-for Ollama. <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/docker/patched/Dockerfile">The Dockerfile</a> pins the base
+for Ollama. <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docker/patched/Dockerfile">The Dockerfile</a> pins the base
 images by digest and checks the minimum versions of <code>krb5-libs</code> in PostgreSQL,
 <code>zlib</code> in nginx and <code>perl-base</code>, <code>libc6</code>, <code>libc-bin</code> and <code>libexpat1</code> in Ollama. The backup
 services share the PostgreSQL image.</p>
@@ -11566,9 +11566,9 @@ both monitoring images, enable <code>monitoring</code> in <code>COMPOSE_PROFILES
 packaging host and on the target. Use the supplied profile for this bundle.
 Prepare the Grafana password file on the target before starting it. Transfer the
 bundle and the source tree from the same commit, then follow the
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#offline-air-gapped-installation">offline installation steps</a>.</p>
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#offline-air-gapped-installation">offline installation steps</a>.</p>
 <h2 id="pulling-a-pre-built-image-adr-0047">Pulling a pre-built image (ADR-0047)<a class="headerlink" href="#pulling-a-pre-built-image-adr-0047" title="Permanent link">&para;</a></h2>
-<p>The <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#quick-start">README quick start</a> pins the release's API
+<p>The <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README quick start</a> pins the release's API
 and worker images by digest in <code>.env</code>. <code>docker compose pull</code> fetches both.
 Since #1067/ADR-0133 there are two images,
 both built from the same commit by CI and published under two GHCR packages,
@@ -11594,14 +11594,18 @@ names a released image: the same digest as the <code>sha-</code> tag of the rele
 commit, with nothing rebuilt (ADR-0085). <code>X.Y</code> is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
 cannot change, so the Release notes give the digests, and <code>.env</code> pins them, as
-above (see <a href="../releasing/">releasing.md</a>); for 1.1.0:</p>
+above (see <a href="../releasing/">releasing.md</a>); for 1.2.0:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a># .env
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999
 </code></pre></div>
 <p>(1.0.0 and earlier predate #1067: they shipped one image, so they have no
 <code>CTI_WORKER_IMAGE</code> to pin.)</p>
-<p>1.1.0, the latest release, is the image of commit 5ce8d9e, digest
+<p>1.2.0, the latest release, is the image of commit cc65127, digest
+<code>sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858</code>, and its worker image
+<code>sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999</code>; on 2026-12-30 the names <code>1.2.0</code>, <code>1.2</code>, <code>latest</code> and
+<code>sha-cc65127c28e37a62d70e4d54c25686067fde4de2</code> all pointed to them.
+1.1.0 is the image of commit 5ce8d9e, digest
 <code>sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1</code>, and its worker image
 <code>sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27</code>; on 2026-12-21 the names <code>1.1.0</code>, <code>1.1</code>, <code>latest</code> and
 <code>sha-5ce8d9ea3a4dbc0e7bb22d8464f3356fd8f138c8</code> all pointed to them.
@@ -11646,7 +11650,7 @@ settings (Package settings → Change visibility) — nothing in the workflow
 does this for you.</p>
 <h2 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
 <p>Installing a release, its archive and its image by digest, is the
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#quick-start">README's quick start</a>; it also shows how to build
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README's quick start</a>; it also shows how to build
 from source at a release tag. Either way, once <code>setup.sh</code> has written <code>.env</code>,
 the stack starts the same:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w">            </span><span class="c1"># http://127.0.0.1:8000</span>
@@ -11672,7 +11676,7 @@ option</code>). With <code>--strict</code> it exits 1
 when a model does not download, when the models do not load from the cache with
 the network off (<code>HF_HUB_OFFLINE=1</code>, <code>TRANSFORMERS_OFFLINE=1</code>), or when a corpus
 does not sync. The air-gap packager runs it with <code>--strict</code>
-(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#offline-air-gapped-installation">offline section of the README</a>).</p>
+(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#offline-air-gapped-installation">offline section of the README</a>).</p>
 <h2 id="development">Development<a class="headerlink" href="#development" title="Permanent link">&para;</a></h2>
 <p>Two <code>profiles: [dev]</code> services replace the old venv-based dev loop (ADR-0054)
 — neither starts with a plain <code>docker compose up -d</code>:</p>

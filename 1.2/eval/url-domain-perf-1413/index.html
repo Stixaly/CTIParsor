@@ -11300,15 +11300,15 @@
 <p>This document describes the pure-Python <code>N</code> vs <code>4N</code> growth benchmark and functional parity harness introduced for issue <code>#1413</code> to characterize the domain-with-path scanning loop in Stage 2 without modifying production extraction code.</p>
 <h2 id="scope">Scope<a class="headerlink" href="#scope" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Benchmark module: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/evaluation/url_domain_perf_bench.py">evaluation/url_domain_perf_bench.py</a></li>
-<li>CLI entry point: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/scripts/bench_url_domain_scan.py">scripts/bench_url_domain_scan.py</a></li>
-<li>Unit tests: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/tests/test_issue_1413.py">tests/test_issue_1413.py</a></li>
-<li>Production code modified: <strong>none</strong> (<code>pipeline_modified=False</code>; <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/pipeline/stage2_extraction.py">pipeline/stage2_extraction.py</a> is read-only)</li>
+<li>Benchmark module: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/evaluation/url_domain_perf_bench.py">evaluation/url_domain_perf_bench.py</a></li>
+<li>CLI entry point: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/bench_url_domain_scan.py">scripts/bench_url_domain_scan.py</a></li>
+<li>Unit tests: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/tests/test_issue_1413.py">tests/test_issue_1413.py</a></li>
+<li>Production code modified: <strong>none</strong> (<code>pipeline_modified=False</code>; <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/stage2_extraction.py">pipeline/stage2_extraction.py</a> is read-only)</li>
 <li>LLM calls executed: <strong>none</strong> (<code>real_llm_executed=False</code>)</li>
 <li>CI regression threshold added: <strong>none</strong> (diagnostic measurement harness only)</li>
 </ul>
 <h2 id="stage-2-scan-hotspot-read-only-analysis">Stage 2 Scan Hotspot (Read-Only Analysis)<a class="headerlink" href="#stage-2-scan-hotspot-read-only-analysis" title="Permanent link">&para;</a></h2>
-<p>In the schemeless domain-with-path pass of <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/pipeline/stage2_extraction.py">pipeline/stage2_extraction.py</a>, three operations inside the <code>_DOMAIN_PATTERN.finditer(text)</code> loop govern asymptotic growth on large single passages containing many domains or URLs:</p>
+<p>In the schemeless domain-with-path pass of <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/stage2_extraction.py">pipeline/stage2_extraction.py</a>, three operations inside the <code>_DOMAIN_PATTERN.finditer(text)</code> loop govern asymptotic growth on large single passages containing many domains or URLs:</p>
 <ol>
 <li><strong>Linear URL-span membership test:</strong> <code>any(s &lt;= start &lt; e for s, e in url_spans)</code> scans all URL spans for every domain match instead of bisecting sorted disjoint intervals with <code>bisect_right</code> (which the same module already uses in <code>_in_spans()</code> for <code>email_spans</code>).</li>
 <li><strong>Unconditional full-suffix slicing:</strong> <code>tail = text[end:]</code> copies the entire remaining document suffix for every candidate domain before checking whether the next character is <code>:</code> (optional port) or <code>/</code> (path).</li>
@@ -11785,7 +11785,7 @@
 <li>The candidate strategies benchmark a pure-Python mirror of Stage 2's domain-with-path hotspot with pre-extracted anchor spans; they do not time RE2/<code>re</code> regex compilation, hash extraction, spaCy NER, or database persistence.</li>
 <li><code>tracemalloc</code> peak bytes are measured on a separate pass so allocator instrumentation does not skew CPU timings.</li>
 <li>Live Stage 2 parity checks are compact smoke tests covering <code>#1390</code>–<code>#1393</code> with <code>host_artifacts=False</code>; they do not replace the full pipeline test suite.</li>
-<li>This change does not modify <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/pipeline/stage2_extraction.py">pipeline/stage2_extraction.py</a> and does not introduce a CI timing gate.</li>
+<li>This change does not modify <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/stage2_extraction.py">pipeline/stage2_extraction.py</a> and does not introduce a CI timing gate.</li>
 </ul>
 
 

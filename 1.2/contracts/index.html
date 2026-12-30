@@ -11234,31 +11234,31 @@ difference, a compatible one included, so a file always equals the code
 </thead>
 <tbody>
 <tr>
-<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/openapi.json"><code>contract/openapi.json</code></a></td>
+<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/openapi.json"><code>contract/openapi.json</code></a></td>
 <td>each operation of the API schema: parameters, request body, responses, field by field</td>
 <td>1372</td>
 <td>the schema the app publishes at <code>/openapi.json</code></td>
 </tr>
 <tr>
-<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/cli.json"><code>contract/cli.json</code></a></td>
+<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/cli.json"><code>contract/cli.json</code></a></td>
 <td>the arguments of <code>main.py</code>, the stage ids, the container commands, <code>make db-upgrade</code></td>
 <td>36</td>
 <td><code>build_parser()</code>, <code>docker/entrypoint.sh</code>, the Makefile</td>
 </tr>
 <tr>
-<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/config.json"><code>contract/config.json</code></a></td>
+<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/config.json"><code>contract/config.json</code></a></td>
 <td>the variables of <code>.env.example</code> (set or shown, and their values), the Compose project, services with their profiles, named volumes</td>
 <td>181 (166 variables, 9 services, 5 volumes, 1 project)</td>
 <td><code>.env.example</code>, <code>compose.yaml</code></td>
 </tr>
 <tr>
-<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/stix.json"><code>contract/stix.json</code></a></td>
+<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/stix.json"><code>contract/stix.json</code></a></td>
 <td>the custom STIX properties with their JSON types, and the deterministic ids of the reference bundles' objects</td>
 <td>103 (13 properties, 90 ids)</td>
 <td>the Stage 4 reference bundles, <code>tests/fixtures/stage4_reference/expected/</code></td>
 </tr>
 <tr>
-<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/formats.json"><code>contract/formats.json</code></a></td>
+<td><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/formats.json"><code>contract/formats.json</code></a></td>
 <td>the SSE event names, the layout of the detection export ZIP, and the accepted input extensions with their MIME types</td>
 <td>21</td>
 <td><code>api/routes/progress.py</code>, <code>api/routes/coverage.py</code>, <code>api/routes/upload.py</code></td>
@@ -11288,7 +11288,7 @@ The mapping ledger records <code>published_basis</code> on the Report and a
 outside <code>contract/stix.json</code> (<a href="../adr/0120-report-published-is-the-source-date/">ADR-0120</a>).</p>
 <h2 id="reading-a-bundle-the-custom-properties">Reading a bundle: the custom properties<a class="headerlink" href="#reading-a-bundle-the-custom-properties" title="Permanent link">&para;</a></h2>
 <p>The bundle follows STIX 2.1. CTIParsor adds properties whose name starts with
-<code>x_</code>. <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/stix.json"><code>contract/stix.json</code></a> records 17, each under the
+<code>x_</code>. <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/stix.json"><code>contract/stix.json</code></a> records 17, each under the
 object type where the reference bundles carry it, with its JSON type. Their
 meaning is documented in <a href="../stix-output/">stix-output.md</a>.</p>
 <table>
@@ -11525,8 +11525,8 @@ check the <code>X-Bundle-Validation</code> header (<code>validated</code>, <code
 bundle Stage 5 refuses is answered with 409 and not served
 (<a href="../support-policy/#http-api">support-policy.md</a>).</p>
 <h2 id="reading-the-configuration-contract">Reading the configuration contract<a class="headerlink" href="#reading-the-configuration-contract" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/contract/config.json"><code>contract/config.json</code></a> has one entry per variable of
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.env.example"><code>.env.example</code></a>: <code>set</code> is true when a line sets the variable
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/contract/config.json"><code>contract/config.json</code></a> has one entry per variable of
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.env.example"><code>.env.example</code></a>: <code>set</code> is true when a line sets the variable
 and false when the file only shows it commented, and <code>values</code> lists the values
 as written. From the file:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">"env AUTH_MODE"</span><span class="p">:</span><span class="w">    </span><span class="p">{</span><span class="nt">"set"</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">"values"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"off"</span><span class="p">]}</span>
@@ -11659,7 +11659,7 @@ limit, not a recommendation to leave it: a host install, a Python package and
 <tr>
 <td>What you run</td>
 <td><code>ghcr.io/stixaly/ctiparsor</code> by digest, built once by <code>ci.yml</code> and published as the image CI tested (<a href="../releasing/#the-image-mains-ci-publishes">releasing.md</a>)</td>
-<td>an image built with <code>docker compose build</code> from a clone (<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#quick-start">README</a>: at a release tag, with no <code>CTI_IMAGE</code> in <code>.env</code>)</td>
+<td>an image built with <code>docker compose build</code> from a clone (<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README</a>: at a release tag, with no <code>CTI_IMAGE</code> in <code>.env</code>)</td>
 </tr>
 <tr>
 <td>Provenance</td>

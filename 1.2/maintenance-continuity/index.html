@@ -11275,7 +11275,7 @@ An installed copy can still be operated and restored by its operator.</p>
 </ol>
 <h2 id="workflow-secrets">Workflow secrets<a class="headerlink" href="#workflow-secrets" title="Permanent link">&para;</a></h2>
 <p>This table inventories the secrets named in
-<a href="https://github.com/Stixaly/CTIParsor/tree/v1.2.0/.github/workflows"><code>.github/workflows</code></a> (<code>secrets.NAME</code> or <code>secrets['NAME']</code>). It holds names and locations only.</p>
+<a href="https://github.com/Stixaly/CTIParsor/tree/v1.2.1/.github/workflows"><code>.github/workflows</code></a> (<code>secrets.NAME</code> or <code>secrets['NAME']</code>). It holds names and locations only.</p>
 <table>
 <thead>
 <tr>
@@ -11288,13 +11288,13 @@ An installed copy can still be operated and restored by its operator.</p>
 <tbody>
 <tr>
 <td><code>GITHUB_TOKEN</code></td>
-<td>Per-job Actions token; used for GHCR login in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/ci.yml"><code>ci.yml</code></a> and <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/release.yml"><code>release.yml</code></a>. Shell steps use the same job token through <code>github.token</code> as <code>GH_TOKEN</code>, including the weekly <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/opencti-qualification.yml">OpenCTI check</a>.</td>
+<td>Per-job Actions token; used for GHCR login in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/ci.yml"><code>ci.yml</code></a> and <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/release.yml"><code>release.yml</code></a>. Shell steps use the same job token through <code>github.token</code> as <code>GH_TOKEN</code>, including the weekly <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/opencti-qualification.yml">OpenCTI check</a>.</td>
 <td>The affected CI, registry or release step cannot authenticate or perform a required operation.</td>
 <td>No standing token to recover. Have an authorized maintainer check the job permissions and repository/package access; a subsequent authorized run receives its own token. Use <a href="../releasing/#when-the-workflow-fails">the failure procedure</a> if publication already started.</td>
 </tr>
 <tr>
 <td><code>ANTHROPIC_API_KEY</code></td>
-<td>Actions secret supplied to <code>model-tests</code> in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/ci.yml"><code>ci.yml</code></a>. It is used for live Anthropic calls, outside the release gates.</td>
+<td>Actions secret supplied to <code>model-tests</code> in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/ci.yml"><code>ci.yml</code></a>. It is used for live Anthropic calls, outside the release gates.</td>
 <td>The job cannot exercise authenticated Anthropic inference.</td>
 <td>The provider account holder issues a replacement and an authorized project admin updates the Actions secret at its configured scope. Revoke the old key and check the next eligible model-test run without printing the credential.</td>
 </tr>
@@ -11345,7 +11345,7 @@ because the containers read it under their own user ids. Keep it that way.</p>
 </tr>
 <tr>
 <td><code>HF_TOKEN</code></td>
-<td>Optional Hugging Face credential in the operator's <code>.env</code>, for model downloads (see <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.env.example"><code>.env.example</code></a>).</td>
+<td>Optional Hugging Face credential in the operator's <code>.env</code>, for model downloads (see <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.env.example"><code>.env.example</code></a>).</td>
 <td>Downloads that require the operator's access cannot use it.</td>
 <td>Replace it through the operator's Hugging Face account and update <code>.env</code>.</td>
 </tr>
@@ -11397,7 +11397,7 @@ because the containers read it under their own user ids. Keep it that way.</p>
    <a href="../upgrading/#from-one-release-to-the-next">Upgrading</a>. No upstream access is
    needed for a restore with the necessary local artifacts and operator access.</li>
 <li><strong>Build or fix locally.</strong> Clone the public source or use a fork, record the
-   source commit, and follow the source-build path in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/README.md#quick-start">Quick start</a>.
+   source commit, and follow the source-build path in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">Quick start</a>.
    Use a separate Compose project and test data for the build. Without
    upstream access a contributor cannot merge the fix, start an official
    tag release, publish to the official package, or administer its settings.</li>
@@ -11489,13 +11489,13 @@ WSL does not receive <code>GH_CONFIG_DIR</code>.</p>
 </tbody>
 </table>
 <h2 id="consolidated-dependency-check-dashboard-1468">Consolidated dependency check dashboard (#1468)<a class="headerlink" href="#consolidated-dependency-check-dashboard-1468" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/scripts/dependency_dashboard.py"><code>scripts/dependency_dashboard.py</code></a>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/dependency_dashboard.py"><code>scripts/dependency_dashboard.py</code></a>
 consolidates dependency check coverage, freshness SLAs, expiring exceptions,
 and cross-file advisories across the six supply-chain ecosystems introduced in</p>
 <h1 id="14591467-it-uses-only-the-python-312-standard-library-and-pyyaml-runs">1459–#1467. It uses only the Python 3.12+ standard library and PyYAML, runs<a class="headerlink" href="#14591467-it-uses-only-the-python-312-standard-library-and-pyyaml-runs" title="Permanent link">&para;</a></h1>
 <p>fully offline (honoring <code>--offline</code>, <code>CTIPARSOR_OFFLINE</code>, <code>HF_HUB_OFFLINE</code>, and
 <code>TRANSFORMERS_OFFLINE</code>), and makes no network calls. When each check last ran comes from
-a file: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/scripts/dependency_snapshot.py"><code>scripts/dependency_snapshot.py</code></a> reads it from
+a file: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/dependency_snapshot.py"><code>scripts/dependency_snapshot.py</code></a> reads it from
 the GitHub Actions API and writes the JSON that <code>--github-snapshot</code> takes.</p>
 <table>
 <thead>
@@ -11547,37 +11547,37 @@ Dependabot does not manage its locks.</p>
 <tbody>
 <tr>
 <td><code>python</code></td>
-<td><code>requirements/requirements*.lock.txt</code>, <code>requirements/audit-exceptions.toml</code>, <code>requirements/osv-scanner.toml</code>, <code>requirements/dependency-graph-exceptions.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/python-locks-maintenance.yml"><code>.github/workflows/python-locks-maintenance.yml</code></a>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/dependency-graph.yml"><code>.github/workflows/dependency-graph.yml</code></a></td>
+<td><code>requirements/requirements*.lock.txt</code>, <code>requirements/audit-exceptions.toml</code>, <code>requirements/osv-scanner.toml</code>, <code>requirements/dependency-graph-exceptions.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/python-locks-maintenance.yml"><code>.github/workflows/python-locks-maintenance.yml</code></a>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/dependency-graph.yml"><code>.github/workflows/dependency-graph.yml</code></a></td>
 <td>Weekly audit (<code>8</code> days SLA) / quarterly lock maintenance (<code>95</code> days)</td>
 </tr>
 <tr>
 <td><code>frontend</code></td>
-<td><code>frontend/package-lock.json</code>, <code>frontend/osv-scanner.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/dependabot.yml"><code>.github/dependabot.yml</code></a></td>
+<td><code>frontend/package-lock.json</code>, <code>frontend/osv-scanner.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/dependabot.yml"><code>.github/dependabot.yml</code></a></td>
 <td>Weekly (<code>8</code> days SLA)</td>
 </tr>
 <tr>
 <td><code>container-images</code></td>
-<td><code>compose.yaml</code>, <code>docker/*/compose.yaml</code>, <code>.grype.yaml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/third-party-image-scans.yml"><code>.github/workflows/third-party-image-scans.yml</code></a></td>
+<td><code>compose.yaml</code>, <code>docker/*/compose.yaml</code>, <code>.grype.yaml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/third-party-image-scans.yml"><code>.github/workflows/third-party-image-scans.yml</code></a></td>
 <td>Weekly (<code>8</code> days SLA)</td>
 </tr>
 <tr>
 <td><code>github-actions</code></td>
-<td><code>.github/workflows/*.yml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/dependabot.yml"><code>.github/dependabot.yml</code></a></td>
+<td><code>.github/workflows/*.yml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/dependabot.yml"><code>.github/dependabot.yml</code></a></td>
 <td>Weekly (<code>8</code> days SLA)</td>
 </tr>
 <tr>
 <td><code>nlp-models</code></td>
-<td><code>requirements/nlp-models.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/nlp-models-check.yml"><code>.github/workflows/nlp-models-check.yml</code></a></td>
+<td><code>requirements/nlp-models.toml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/nlp-models-check.yml"><code>.github/workflows/nlp-models-check.yml</code></a></td>
 <td>Weekly (<code>8</code> days SLA)</td>
 </tr>
 <tr>
 <td><code>cti-corpora</code></td>
-<td><code>pipeline/data/attack_manifest.json</code>, <code>pipeline/data/attack/*/attack_manifest.json</code>, <code>detection_corpora.yaml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/cti-corpora-integrity.yml"><code>.github/workflows/cti-corpora-integrity.yml</code></a></td>
+<td><code>pipeline/data/attack_manifest.json</code>, <code>pipeline/data/attack/*/attack_manifest.json</code>, <code>detection_corpora.yaml</code>, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/cti-corpora-integrity.yml"><code>.github/workflows/cti-corpora-integrity.yml</code></a></td>
 <td>Weekly (<code>8</code> days SLA)</td>
 </tr>
 </tbody>
 </table>
-<p>The read-only <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.0/.github/workflows/dependency-dashboard.yml"><code>Dependency Check Dashboard</code></a>
+<p>The read-only <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/dependency-dashboard.yml"><code>Dependency Check Dashboard</code></a>
 workflow runs weekly on Mondays (<code>11 7 * * 1</code> UTC) and on changes to the
 dashboard script, workflow, or exception/model manifests. It emits only the
 <code>public</code> summary and uses no repository secrets: the workflow's own token, with
