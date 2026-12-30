@@ -389,8 +389,13 @@ _UI_CSP = (
 # Pages that must NOT carry the UI policy: the API's own answers (the source and
 # summary routes set their own, stricter CSP — api/routes/jobs.py) and the
 # Swagger/ReDoc pages, whose assets FastAPI loads from a CDN by default and which
-# a 'self'-only script policy would break.
-_CSP_EXEMPT_PATH_PREFIXES = ("/api", "/docs", "/redoc")
+# a 'self'-only script policy would break.  Whole paths: `/docs/x` or `/apix` is no
+# route, so it gets the SPA's page, with the policy.
+_CSP_EXEMPT_PATHS = frozenset({"/api", "/docs", "/docs/oauth2-redirect", "/redoc"})
+
+
+def _csp_exempt(path: str) -> bool:
+    return path in _CSP_EXEMPT_PATHS or path.startswith("/api/")
 
 
 @app.middleware("http")
@@ -400,7 +405,7 @@ async def content_security_policy_on_ui_pages(request: Request, call_next):
     notice.  A response that already carries a policy keeps it (a stricter one
     wins over this default)."""
     response = await call_next(request)
-    if request.url.path.startswith(_CSP_EXEMPT_PATH_PREFIXES):
+    if _csp_exempt(request.scope["path"]):        # not `url.path`, which ends at a decoded `?` or `#`
         return response
     if "text/html" not in response.headers.get("content-type", "").lower():
         return response

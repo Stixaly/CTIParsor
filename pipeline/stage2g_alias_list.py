@@ -449,6 +449,7 @@ def extract_alias_list_entities(text: str) -> list[RawEntity]:
     seen: set[str] = set()
     results: list[RawEntity] = []
     masked = _masked(text)
+    folded = _fold_fr_for_match(text)          # once: it reads the whole text
 
     for pattern in (_PAREN_PATTERN, _INLINE_PATTERN):
         # google-re2's span() takes a group's number, not its name
@@ -461,7 +462,7 @@ def extract_alias_list_entities(text: str) -> list[RawEntity]:
             if anchor is None or not aliases:
                 continue
 
-            entity_type = _infer_entity_type(_prefix_for_type(_fold_fr_for_match(text), a))
+            entity_type = _infer_entity_type(_prefix_for_type(folded, a))
             ctx_start = max(0, m.start() - 30)
             ctx_end = min(len(text), m.end() + 30)
             context = text[ctx_start:ctx_end].strip()
@@ -481,7 +482,6 @@ def extract_alias_list_entities(text: str) -> list[RawEntity]:
 
     # Dedicated French matching pass using 1-to-1 accent folding so English
     # _masked() semantics (e.g. "áka" must not read "aka") remain untouched.
-    folded = _fold_fr_for_match(text)
     for pattern in (_FR_PAREN_PATTERN, _FR_INLINE_PATTERN):
         anchor_group, aliases_group = pattern.groupindex["anchor"], pattern.groupindex["aliases"]
         for m in pattern.finditer(folded):
