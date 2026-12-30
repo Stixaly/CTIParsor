@@ -28,8 +28,10 @@ _ROOT = Path(__file__).parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
-from api.db import get_conn, init_db  # noqa: E402
+from api import migrate  # noqa: E402
+from api.db import get_conn  # noqa: E402
 from api.db_backend import DBConnection  # noqa: E402
+from api.migrations import table_exists  # noqa: E402
 from models.schemas import EntityType, RawEntity  # noqa: E402
 from pipeline.decisions import SHIPS  # noqa: E402
 from pipeline.generic_relations import GenericReview  # noqa: E402
@@ -239,6 +241,59 @@ def _parse_pin(spec: str) -> dict:
     }
 
 
+_REQUIRED_TABLES = ("jobs", "entities")
+
+
+def _check_schema_ready(conn: DBConnection) -> str | None:
+    """Return None when the database schema is at this code's version, else an error message."""
+    st = migrate.status(conn)
+    current = st["current"]
+    target = st["target"]
+    pending = st["pending"]
+    newer = st["newer_than_code"]
+    edited = st["edited"]
+    problems: list[str] = []
+    remedies: list[str] = []
+
+    if st["unversioned"]:
+        problems.append("database is unversioned (no schema_migrations history)")
+        remedies.append("run 'python -m api.migrate up' explicitly")
+    elif current == 0 and pending:
+        problems.append("schema_migrations table is missing or empty")
+        remedies.append("run 'python -m api.migrate up' explicitly")
+    if pending:
+        problems.append(f"pending migration(s): {', '.join(str(v) for v in pending)}")
+        if "run 'python -m api.migrate up' explicitly" not in remedies:
+            remedies.append("run 'python -m api.migrate up' explicitly")
+    if newer:
+        problems.append(
+            f"database schema version is ahead of this code (newer version(s): {', '.join(str(v) for v in newer)})"
+        )
+        remedies.append("deploy code matching the database schema or restore a backup")
+    if edited:
+        problems.append(f"applied migration checksum mismatch for version(s): {', '.join(str(v) for v in edited)}")
+        remedies.append("restore the edited migration file(s)")
+    if not problems and current != target:
+        problems.append(f"schema version {current} != expected {target}")
+        remedies.append("inspect the database with 'python -m api.migrate status'")
+
+    if problems:
+        return (
+            f"error: database schema is not ready for this read-only script "
+            f"(current={current}, target={target}): {'; '.join(problems)}. "
+            f"Remediation: {'; '.join(remedies)}."
+        )
+
+    missing = [table for table in _REQUIRED_TABLES if not table_exists(conn, table)]
+    if missing:
+        return (
+            f"error: required table(s) missing despite schema version {current}/{target}: "
+            f"{', '.join(missing)}. Remediation: inspect the database with 'python -m api.migrate status' "
+            f"or run 'python -m api.migrate up' explicitly."
+        )
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
         description="Rebuild a STIX bundle in memory and audit edge provenance."
@@ -263,8 +318,22 @@ def main() -> int:
         "rules": rules,
     }
 
-    init_db()
-    conn = get_conn()
+    try:
+        conn = get_conn()
+        schema_error = _check_schema_ready(conn)
+    except Exception as exc:
+        sqlstate = getattr(exc, "sqlstate", None)
+        detail = f"{sqlstate} {type(exc).__name__}" if isinstance(sqlstate, str) and sqlstate else type(exc).__name__
+        print(
+            f"error: could not connect or check database schema ({detail}). "
+            "Check DATABASE_URL and database availability.",
+            file=sys.stderr,
+        )
+        return 2
+    if schema_error is not None:
+        print(schema_error, file=sys.stderr)
+        return 2
+
     loaded = _load_job(conn, args.job)
     if loaded is None:
         print(
