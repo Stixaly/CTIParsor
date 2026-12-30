@@ -37,6 +37,7 @@ from collections.abc import Callable
 from typing import Any
 
 from pipeline.env_flags import env_bounded_float
+from pipeline.redact import redact
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern
 
@@ -68,8 +69,9 @@ RESULT_SCHEMA = 1
 #: keeps to ASCII — both engines read the same blanks.
 _CREDENTIAL_PATTERNS = (
     compile_pattern(r"(?i)bearer[" + _WS + r"]+[^" + _WS + r"]+"),
-    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)"
+    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)[\"']?"
                     r"[" + _WS + r"]*[:=][" + _WS + r"]*[\"']?"
+                    r"(?:(?:basic|bearer|token|digest|apikey)[" + _WS + r"]+)?"       # the scheme, then the value
                     r"[^" + _WS + r"\"',;}]+"),
     compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@" + _WS + r"]+@"),
 )
@@ -83,7 +85,7 @@ _REDACT_MAX_CHARS = 2_000
 def _redact(text: str) -> str:
     """`text`, cut to `_REDACT_MAX_CHARS`, with anything that looks like a
     credential replaced."""
-    text = text[:_REDACT_MAX_CHARS]
+    text = redact(text, _REDACT_MAX_CHARS)
     for pat in _CREDENTIAL_PATTERNS:
         text = pat.sub("<redacted>", text)
     return text
