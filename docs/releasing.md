@@ -45,8 +45,18 @@ image pass the commands of [Verifying a release](#verifying-a-release) (checked
 2026-10-23). It is not an immutable Release: immutability was turned on after
 it was published (see [One-time repository settings](#one-time-repository-settings)).
 
-The latest, [1.1.0](https://github.com/Stixaly/CTIParsor/releases/tag/v1.1.0),
-was published on 2026-12-21 and is marked Latest. Its tag `v1.1.0` is annotated
+The latest, [1.2.0](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.0),
+was published on 2026-12-30 and is marked Latest. Its tag `v1.2.0` is annotated
+and names commit cc65127, the merge of #1872: four pull requests were merged just
+before the release pull request (#1871), and #1872 brought three of their entries
+into its section; the entry of #672 waits for the next release. On GHCR, `1.2.0`,
+`1.2` and `sha-cc65127…` name
+`sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858` for `ctiparsor` and
+`sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999` for
+`ctiparsor-worker`; the Release is immutable (read on 2026-12-30).
+
+[1.1.0](https://github.com/Stixaly/CTIParsor/releases/tag/v1.1.0)
+was published on 2026-12-21. Its tag `v1.1.0` is annotated
 and names commit 5ce8d9e, the merge of #1367: three fixes found by the pre-tag
 checks (#1362, #1363, #1367) landed after the release pull request (#1359), and
 their entries were folded into its section before the tag. It is the first
