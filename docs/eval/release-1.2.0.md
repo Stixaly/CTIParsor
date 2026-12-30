@@ -2,8 +2,8 @@
 
 What the notes of the release 1.2.0 rest on. Two runs of the in-house set with the qualified configuration
 ([ADR-0159](../adr/0159-mistral-5-nano-is-the-qualified-llm-configuration.md)), figures read, seeds 13 and 14, ATT&CK 19.2, on commit
-`75914cf3` of the release branch. The commits added after it bring notes, evaluation tools and the optional vLLM settings of
-#1436, which are not set by default. No report failed, and Stage 5 validated the 14 bundles of each run.
+`75914cf3` of the release branch. The commits added after it bring notes, evaluation tools, the optional vLLM settings of
+#1436, which are not set by default, and one change of what is exported, #1835 (see the limits). No report failed, and Stage 5 validated the 14 bundles of each run.
 
 Each cell is precision / recall / F1, scored from the exported bundle.
 
@@ -70,6 +70,8 @@ The set has six more files since version 3 ([inhouse-set.md](inhouse-set.md)). 1
   ([mistral-5-nano-2026-12.md](mistral-5-nano-2026-12.md)), and a second reading would spend it for nothing.
 - **The annotation was prepared with an AI** and arbitrated by one person.
 - Two runs give a first idea of the spread, not its bounds.
+- **The check of relationships changed after these runs** (#1835), and the whole set was not run again. The effect of that
+  change on this check alone is in [relation-checks-960.md](relation-checks-960.md#after-the-correction-of-1835).
 
 ## Commands
 
