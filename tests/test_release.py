@@ -153,12 +153,22 @@ def test_the_json_files_are_in_the_format_prepare_writes(rel):
     assert json.dumps(json.loads(text), indent=2, ensure_ascii=False) + "\n" == text
 
 
-def test_the_next_minor_version_can_be_prepared_checked_and_noted_from_the_real_files(tmp_path, cli):
+def copy_the_real_files(tmp_path):
+    """The real files.  An empty [Unreleased] gets the entries of the latest release: the entries wait in changelog.d/,
+    so the section is empty most of the time."""
     for rel in FILES:
         put(tmp_path / rel, (ROOT / rel).read_text(encoding="utf-8"))
-    unreleased = changelog_sections(tmp_path)[0]
+    unreleased, latest = changelog_sections(tmp_path)[:2]
     if not unreleased.body:
-        pytest.skip("[Unreleased] is empty: right after a release there is nothing to prepare")
+        entries = latest.body[latest.body.index("- **"):]
+        text = (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8")
+        put(tmp_path / "CHANGELOG.md", text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n{entries}\n", 1))
+
+
+def test_the_next_minor_version_can_be_prepared_checked_and_noted_from_the_real_files(tmp_path, cli):
+    copy_the_real_files(tmp_path)
+    unreleased = changelog_sections(tmp_path)[0]
+    assert unreleased.body
     version = next_version(read_version(tmp_path), "minor")
 
     assert cli(tmp_path, "prepare", version, "--date", "2026-10-17")[0] == 0
@@ -768,12 +778,10 @@ def test_bullets_with_a_bold_title_are_entries_of_the_list(tmp_path):
 
 def test_the_real_unreleased_entries_still_make_notes_past_the_limit(tmp_path, cli):
     # The real section is near the limit: the release must not be the first time the list is made from it.
-    for rel in FILES:
-        put(tmp_path / rel, (ROOT / rel).read_text(encoding="utf-8"))
+    copy_the_real_files(tmp_path)
     body = changelog_sections(tmp_path)[0].body
-    if not body:
-        pytest.skip("[Unreleased] is empty: right after a release there is nothing to list")
-    padded = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").replace(
+    assert body
+    padded = (tmp_path / "CHANGELOG.md").read_text(encoding="utf-8").replace(
         body, body + "\n- **Padding (#0).** " + "Words. " * (DEFAULT_MAX_CHARS // 7), 1)
     put(tmp_path / "CHANGELOG.md", padded)
     version = next_version(read_version(tmp_path), "minor")

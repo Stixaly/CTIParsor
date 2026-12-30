@@ -1,1 +1,0 @@
-- **`SECURITY.md` describes the current memory limit of a URL capture (#1201).**

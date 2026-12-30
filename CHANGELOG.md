@@ -10,6 +10,1870 @@ theme.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-30
+
+CTIParsor 1.2.0 gathers everything merged on `main` since 1.1.0 (241 pull requests). `contract/` at v1.1.0 and
+at this release differ by 568 entries: 566 classed `compatible` by `scripts/contract.py`, 2 `default`, none
+`breaking`; one change of object id is not seen by that comparison, see the upgrade notes. Highlights: an administrator
+can preview, test, save, compare and restore the LLM settings from the Settings page (ADR-0149, ADR-0150, ADR-0152);
+the qualified model is now Mistral 5 Nano on a local server (ADR-0159); exports can be signed (#692); a drop folder
+can create reports (#693); webhooks announce a change of status (#684); urgent reports go first in the queue (#683);
+a known group ships as an `intrusion-set`, and one report can give several campaigns (ADR-0142); an object that
+comes from a review row is exported with a `confidence` (ADR-0144); a vague `related-to` waits for review (ADR-0146); an OpenCTI export can target a
+draft workspace (ADR-0143) and has a PAP ceiling (#677); a third export keeps only what an analyst accepted; the
+Report names its publisher, address and reliability (#978); hardened images and stricter defaults; and more than a
+hundred fixes in the review page, the queue, the extraction and the exports.
+
+**Upgrade notes.** Stop the workers and back up first: migrations v0034 to v0044 run at the first start, and 1.1.0 then refuses to start
+on the database. Follow [docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next) and take the digests of
+the two images, `CTI_IMAGE` and `CTI_WORKER_IMAGE`, from these notes.
+
+**The service images are now built on your machine.** PostgreSQL, nginx, Ollama, Prometheus and Grafana get
+package fixes that way, and `docker compose pull` does not fetch them: run `bash scripts/rebuild_service_images.sh`
+before `docker compose up -d`. It builds an optional service only when `COMPOSE_PROFILES` in `.env` names its profile.
+It needs the network; an air-gap install takes the images from its bundle.
+
+**A group that ATT&CK knows changes type and id** (ADR-0142): it was a `threat-actor`, it is an `intrusion-set`.
+A consumer that stored the former id sees a new object. OpenCTI files it with ATT&CK's own group, and does not
+delete the `threat-actor` of an earlier import. A group ATT&CK does not know keeps its type and id.
+
+**Two defaults change the exported bundle.** GLiNER also looks for infrastructure, but a `.env` made by 1.1.0
+sets the former value and keeps it: write `GLINER_ENTITY_TYPES=identity,location,infrastructure` there to get the new
+behaviour. The object properties drawn from a sentence (`malware_types`, `tool_types`,
+`indicator_types`, `primary_motivation` and the others of ADR-0139) are no longer written, because their precision
+is not published: bring one back with `OBJECT_PROPERTY_<NAME>=true`.
+
+**A PAP:RED report no longer leaves for OpenCTI by default** (#677). The destinations already registered get the
+ceiling AMBER. To let such reports through, delete the destination and register it again with `max_pap` RED.
+
+**An undecided generic `related-to` goes back to review**, also when an earlier report is rebuilt (ADR-0146).
+
+**Stricter settings.** An OIDC account, and its API tokens, must have signed in during the last 24 hours
+(`OIDC_ROLE_MAX_AGE_HOURS`). A new password or role ends the sessions or tokens granted before.
+`TAXII_TLS_VERIFY=false` needs `TAXII_CERT_SHA256` or `TAXII_ALLOW_INSECURE_TLS=1`. A name in `LLM_LOCAL_HOSTS` must
+resolve to a private address. An air-gap install needs a proof of its bundle: `OFFLINE_BUNDLE_DIGEST`,
+`OFFLINE_ALLOWED_SIGNERS`, or `OFFLINE_ALLOW_UNVERIFIED=1` to go without. The `proxy`
+profile limits the request rate.
+
+**Your LLM settings are kept.** The model qualified for 1.1.0 is no longer the qualified one; the settings of the
+new one are in [docs/configuration.md](docs/configuration.md#qualified-for-10).
+
+**Stored bundles are marked stale**; a finalize rebuilds them. If you build your own images from a checkout that held
+nested `.env` files or `.secrets` directories, rebuild them and renew what those files contained.
+
+**Measurement.** The in-house gold set (the 8 reports measured for 1.1.0), scored from the exported bundle against the
+same annotation: 1.1.0, then 1.2.0 with seeds 13 and 14 (precision / recall / F1). IoCs 0.502 / 0.639 / 0.562, then
+0.516 / 0.727 / 0.603 twice. ATT&CK techniques 0.914 / 0.557 / 0.692, then 0.861 / 0.630 / 0.727 and 0.837 / 0.672 /
+0.745. Stated relationships 0.229 / 0.429 / 0.298, then 0.377 / 0.336 / 0.355 and 0.368 / 0.362 / 0.365. Threat actors
+F1 0.408, then 0.447 and 0.412; malware 0.367, then 0.350 and 0.341; tools 0.576, then 0.590 and 0.549; campaigns 0,
+then 0.133 and 0.118. What gets worse: fewer right relationships are found (148 of 345, then 116 and 125; the false ones
+go from 499 to 192 and 215), techniques lose precision, and three malware names out of four are still not in the
+annotation. The runs do not separate the release from the model: 1.1.0 ran Qwen4 35B-A3B, 1.2.0 Mistral 5 Nano.
+[The measurement](docs/eval/release-1.2.0.md) gives each report, six newer files, the settings and the limits.
+
+**Known limits.** Rebuilding a bundle gives new ids to its relationships and to its Report. OpenCTI 7.261215.0 added no
+relationship when it received the rebuilt bundle, but added a second Report when the source has no publication date;
+a server that knows an object only by its id keeps both copies (#1848). A relationship that the report says is over
+can be written as one that the report denies (#1835). The published images carry no spaCy model, as 1.1.0 did not.
+
+- **Economic LLM verification modes and unverified-claim accounting (#668).**
+  Added `pipeline/verification_budget.py` (with `full` retained as the default,
+  opt-in `deterministic_sample` and `impact_priority` selection modes, strict
+  non-promotion of unverified claims, and explicit export dispositions), the
+  synthetic offline comparison harness in `evaluation/verification_budget_eval.py`,
+  the CLI script `scripts/eval_verification_budget.py`, and the offline report
+  `docs/eval/economic-verification-668.md`. Stage 3 and Stage 3d runtime wiring
+  are unchanged until real-LLM bundle comparisons are measured.
+- **Bounded, isolated, and invalidatable LLM response cache library (#669).**
+  Added `pipeline/llm_cache.py`, `scripts/inspect_llm_cache.py`, and
+  `docs/eval/llm-cache-669.md` with canonical 11-field SHA-256 keys, TTL and
+  byte/entry LRU quotas, targeted purge, opt-out and eval bypass, rejection of
+  truncated or error responses, graceful storage error fallback, strict
+  separation from resume checkpoints, and distinct cache hit, checkpoint
+  restore, and live call counters. Not yet wired into `pipeline/stage3_llm.py`
+  or `pipeline/orchestrator.py`.
+- **GLiNER per-label calibration harness (#671).** Added the pure-stdlib
+  `evaluation/gliner_calibration.py` module, CLI runner
+  (`scripts/eval_gliner_calibration.py`), offline synthetic report
+  (`docs/eval/gliner-calibration-671.md`), and unit tests
+  (`tests/test_issue_671.py`). Mirrors `pipeline/stage2e_gliner.py` settings
+  read-only (`identity,location,infrastructure` default alongside the 1.1.0
+  `identity,location` reference), enforces strict one-prediction-one-mention
+  matching and cross-window overlap deduplication (#1711), isolates legacy char
+  vs token windowing (#1245/#1341) and `gliner_only` vs `stix_bundle` fusion
+  scopes, reports before/after PR curves with explicit `no_defensible_threshold`
+  handoffs to #672, and enforces ADR-0060 split discipline (refusing to fit on
+  `internal`). No real GLiNER/LLM runs were executed and no pipeline defaults
+  changed.
+- **Indicator suppression reason evaluation harness (#673).** Added the
+  standalone pure-stdlib `evaluation/indicator_suppression_reason_eval.py`
+  evaluator, executable CLI (`scripts/eval_indicator_suppression_reason.py`),
+  offline report documentation (`docs/eval/indicator-suppression-reason-673.md`),
+  and unit/CLI tests (`tests/test_issue_673.py`). Defines seven structured
+  suppression reason codes (`benign_allowlisted`, `non_representable_pattern`,
+  `non_benign_suppressed`, `uncertain_role`, `technical_filter`,
+  `human_refusal`, `missing_historical_provenance`), prevents non-benign and
+  non-representable suppressions from claiming global benignity, flags legacy
+  `no_ioc_type:*` conflations under `no_indicator="benign"`, separates
+  diverging-role citations (#1400) without leaking chronology or #698 validity
+  duration, checks reconstruction stability, volatile-timestamp invariance, and
+  ADR-0090 baseline immutability, and audits OpenCTI `x_*` property retention
+  without assuming custom fields survive import. Runs deterministically offline
+  (`live_opencti_executed=false`, `real_llm_executed=false`) with no changes to
+  pipeline defaults.
+- **Reviewed enrichment proposals for legitimate observables (#674).** Adds
+  `pipeline/benign_candidates.py` and `scripts/propose_legitimate_observables.py`
+  to turn analyst refusal logs into review-only, versioned proposals with
+  provenance, `never_listed` protection, multi-report corroboration, unified
+  diffs, and in-memory non-regression checks, without modifying
+  `pipeline/data/legitimate_observables.json` or auto-applying changes.
+- **The scanner exception for diskcache is gone (#677).** It was due to expire on 2027-01-04. Version 5.6.4 is not in
+  the advisory PYSEC-2026-2447. The package is still in no lock and not in the image.
+- **An OpenCTI destination has a PAP ceiling (#677).** A report whose PAP is above `max_pap` is refused, for the preview,
+  the direct export and the draft. Before, a PAP:RED report left without a word. The destinations already registered get
+  AMBER (migration 40, applied at the next start): to let PAP:RED reports through, delete the destination and register it
+  again with `max_pap` RED. The PAP is still not checked by the TAXII push.
+- **Office and input format qualification harness (#678).** Added the
+  standalone pure-stdlib `evaluation/office_format_qualification.py` harness,
+  executable CLI (`scripts/qualify_office_formats.py`), offline documentation
+  (`docs/eval/office-format-qualification-678.md`), and unit/CLI tests
+  (`tests/test_issue_678.py`). Adds a weighted prioritization rubric across
+  `xlsx`, `pptx`, `eml`, and `image` (recommending `xlsx` first among live
+  ADR-0113 parsers and `eml` first among unimplemented formats), read-only AST
+  verification of `pipeline/stage1_ingestion.py` guard constants, deterministic
+  in-memory fidelity and hostile-input checks (zip bomb, path traversal, VBA
+  macro refusal, XML entity blocking, nested archive depth-1 refusal, corrupt
+  headers, timeout budget, non-recursive email attachments, and PNG pixel-bomb
+  guards), structured loss accounting, CLI/API/UI parity matrix, and offline
+  dependency inventory. No live pipeline code or defaults changed.
+- **Multilingual OCR qualification model and offline harness (#679).** Added
+  `pipeline/ocr_qualification.py`, `scripts/qualify_multilingual_ocr.py`,
+  `docs/eval/multilingual-ocr-679.md`, and `tests/test_issue_679.py` to provide
+  offline CER, WER, IoC recall, and Tesseract pack-footprint scoring,
+  deterministic resolution diagnostics (missing engine, partial/complete missing
+  packs, mixed-script warnings, and gated auto language fallback), and synthetic
+  offline fixture provenance without modifying `OCR_LANG_DEFAULT` or running
+  real scanned PDF benchmarks.
+- **An urgent report can go first in the queue (#683).** A waiting report has a priority, low, normal or high, that an
+  analyst sets on its dashboard card or with `PUT /api/jobs/{id}/priority`. A level is a head start of
+  `QUEUE_PRIORITY_HEAD_START_MIN` minutes (240), so a flow of urgent reports never holds the others back for longer. A
+  report that has started is not stopped. The change is in the audit log, and `GET /api/queue/status` and `/metrics`
+  give the waits by priority. Migration v0041.
+- **Webhooks: another tool hears when a report changes status (#684).** An administrator registers an address with
+  `POST /api/webhooks`. Each change of status is written in the database with the change itself, so a restart loses no
+  event, and the workers send it, signed, until the receiver answers. The message holds the ids of the event and of the
+  report, the status and the time, and nothing of the report. A receiver on a private network has to be named in
+  `WEBHOOK_PRIVATE_HOSTS`. Nothing is sent while no webhook is registered. The module of the first version, which
+  nothing called, is gone. Migration v0042.
+- **The language of a report is detected at each analysis (#685).** The detector existed and nothing called it. Stage 1 now
+  records the language, or `mixed` or `unknown`, with its confidence, the method and the passages in another language
+  (as offsets of the text). The review page shows a warning when the report is outside the qualified English, or when
+  5 % of its letters or more are in another language. The analysis always runs, also when the detector fails, and
+  nothing leaves the machine.
+- **Offline language detection and extraction-scope warnings (#685).** Added
+  `pipeline/language.py`, `evaluation/language_bench.py`,
+  `scripts/benchmark_language_detection.py`, and
+  `docs/eval/language-detection-685.md` to detect global and per-segment
+  languages with exact source offsets, flag short or poor-OCR passages, emit
+  English-only scope warnings without refusing reports or mutating text, and
+  benchmark built-in backends offline while leaving STIX 2.1 bundles unchanged.
+- **Service benchmark (#686).** `scripts/service_bench.py run` times job claim, finalize, bundle delivery
+  and bundle rebuild on a synthetic dataset, in a scratch PostgreSQL schema that it drops afterwards, and
+  `compare` judges two results of the same machine and dataset. It makes no LLM or network call, and it never
+  reads `DATABASE_URL`: it needs `CTIPARSOR_BENCH_DATABASE_URL`.
+- **A second rerun of a report is refused while the first is active (#690).** Two quick
+  requests no longer create two identical reruns; the second answers 409.
+- **An export can be signed (#692).** With a signing key configured (`EXPORT_SIGNING_KEY_FILE`), the review page offers a
+  signed download: a ZIP with the STIX bundle and its Ed25519 signature, which a recipient checks with
+  `scripts/verify_export_signature.py`. Without a key, nothing changes.
+- **Standalone Ed25519 export signing and key lifecycle (#692).** Adds
+  `pipeline/export_signing.py`, the independent CLI
+  `scripts/verify_export_signature.py`, and the specification in
+  `docs/eval/export-signing-692.md` for domain-separated signing of exact raw
+  export bytes bound to `key_id` and `consumer_id`, with explicit key
+  provisioning, encrypted private-key backups, rotation, revocation, and secret
+  hygiene guards. Keys are never created implicitly, and existing API, UI, and
+  export contracts are unchanged.
+- **A drop folder can create reports (#693).** `python -m api.inbox`, or `compose.inbox.yaml` with Docker, imports the
+  files deposited in a directory. It is off by default. A service stopped at any point neither loses a file nor
+  creates a report twice.
+- **Atomic drop-folder inbox and quarantine contract (#693).** Added
+  `pipeline/inbox_drop.py`, `scripts/inbox_drop_worker.py`, and
+  `docs/eval/inbox-drop-693.md` defining atomic-rename and `.ready` marker
+  deposit protocols, multi-worker `os.replace` claiming, `fcntl.flock` SHA-256
+  deduplication, crash recovery before and after enqueue, strict `.tlp` sidecar
+  validation, symlink/hostile-file quarantine, and disk-full deferral.
+- **Offline Indicator validity vs. revocation evaluation harness (#698).**
+  Added standalone pure-stdlib evaluation module
+  `evaluation/indicator_validity_revocation_eval.py`, CLI runner
+  `scripts/eval_indicator_validity_revocation.py`, report
+  `docs/eval/indicator-validity-revocation-698.md`, and regression tests
+  `tests/test_issue_698.py` to test `off`, `baseline_preserve`, and
+  `explicit_fixed_duration_by_kind` policies while verifying that expiration
+  never implies revocation, TLP markings never determine duration, baseline
+  temporality stays verbatim, IoC and rule indicators are reported separately,
+  and no live OpenCTI behavior or default duration is claimed.
+- **Read-only multi-worker model inventory and lifecycle guard (#699).** Added
+  a standalone pure-stdlib module (`pipeline/worker_model_inventory.py`) and
+  inspection CLI (`scripts/inspect_worker_models.py`) to report per-worker
+  configured, cached, and loaded models across fresh, stale, and restarted
+  workers with shared cache accounting, disk quota status, unknown-version
+  warnings, and sensitive metadata stripping, separated from an admin-gated
+  lifecycle guard for `reload`, `pull`, and `evict` that applies only to new
+  runs without changing `api/worker.py` or HTTP routes.
+- **Qualified evaluation summary policy, validator, and CLI (#700).** Adds
+  `evaluation/qualified_summary.py` (stdlib-only schema `qualified-eval-summary/1`,
+  ADR-0060 tier separation, explicit mock/simulated LLM rejection, secret and
+  private-data leak scanner, report-link check, ATT&CK script AnnoCTR guard,
+  freshness badge evaluator, and Markdown renderer),
+  `scripts/publish_eval_summary.py`, documentation in
+  `docs/eval/qualified-summary.md`, and tests in `tests/test_issue_700.py`.
+- **Read-only TAXII 2.1 conformance prototype and study (#701).** Added the pure-stdlib
+  in-memory read-only TAXII 2.1 server model and deployment assessment in
+  `pipeline/taxii_readonly.py`, the CLI conformance and `api/taxii_client.py`
+  interoperability checker in `scripts/check_taxii_conformance.py`, and the
+  architecture study in `docs/eval/taxii-readonly-701.md`. No HTTP API routes,
+  contracts, or existing push-client behavior (`#1023`) were changed.
+- **An OpenCTI export checks the marking written in the bundle (#713).** Only the marking of the report was
+  read. A report without one, finalized as AMBER and exported after `STIX_TLP` became GREEN, was accepted by
+  a destination limited to GREEN. The export now takes the more restrictive of the two, as the TAXII push does,
+  and refuses a bundle whose marking is unknown.
+- **`scripts/probe_vlm_figures.py` follows the TLP rule (#713).** It sent pages of a report to a hosted model
+  whatever the marking. It now takes `--tlp`, refuses when the marking (AMBER by default) forbids the provider,
+  and follows no redirect.
+- **A cached embedding model is loaded without a request to Hugging Face (#713).** Stage 2c contacted the hub at
+  each load. A model that is not in the cache is still downloaded.
+- **Grafana no longer contacts grafana.com on its own (#713).** It checked for updates, loaded a news feed, and
+  downloaded plugins the dashboard does not use at each start. `compose.yaml` turns the three off.
+- **Each outbound network flow is described (#713),** in `docs/network-egress.md`: who starts it, what is sent
+  and to whom, the TLP rule, and what a refusal or an outage does.
+- **SECURITY.md lists the OpenCTI export and the TAXII push among the outbound calls (#713).**
+  Each has its trigger, its setting and its TLP rule, as do the corpora downloaded as a
+  tarball.
+- **Offline portable STIX 2.1 §2.9 ID profile evaluation harness (#931).** Added
+  `evaluation/portable_stix_id_profile_eval.py`,
+  `scripts/eval_portable_stix_id_profile.py`,
+  `docs/eval/portable-stix-id-profile-931.md`, and `tests/test_issue_931.py`
+  using Python stdlib only with zero network or LLM calls. Inspects
+  `pipeline/stix_ids.py` read-only via AST, compares `opencti` against
+  candidate `portable_uuidv5` and `portable_uuidv4` profiles, provides a
+  standalone STIX 2.1 §2.9 bundle verifier (SCO-namespace misuse, cross-type
+  UUID suffix sharing, format/version validity, duplicates, and validator
+  `{103}` warnings), verifies determinism across re-exports, and checks
+  ADR-0090 baseline ID preservation verbatim. Default `opencti` behavior
+  remains unchanged.
+- **A second annotation of three in-house reports, made by an AI, is compared with
+  the first (#933).** They agree on most IoCs (F1 0.933) and on fewer
+  relationships (F1 0.639). It is a provisional measure: the second person that
+  the issue asks for is still missing. Version 3 of the annotation guide holds the
+  rulings that came out of it, and those of November that it did not contain.
+- **The in-house gold can say who is targeted and what the report advises (#933).** Two optional lists beside the layers:
+  the organisations with their part (targeted, author, vendor, source), and the advice to defenders, aimed at a named
+  threat or general. `python -m evaluation.gold_fields` checks, counts and compares them. Twelve reports have them, read by
+  AI models only. No score changes.
+- **The in-house gold can carry more fields, all optional (#933).** The role of an indicator or of a named entity, dates,
+  the status of a relation, the sentence that gives a type, and a relation stated through "the group" or "it".
+  `python -m evaluation.gold_fields` checks them, says what is left to annotate and compares two annotators. A field that
+  nobody annotated has no score, never zero.
+- **How to rebuild the in-house set on another machine (#933):** the fingerprint of each source, what may not be shared,
+  and a check of the files.
+- **`inhouse-score --from bundle` gives a score to each optional field (#933)**, under `fields`: the four words of the status
+  of a relationship, its dates, and whether an IoC becomes an Indicator as its role says. Beside it, what the
+  usual value alone would get. A field that nobody annotated, or that the bundle does not hold, has a null score and the reason.
+- **A gold that an AI prepared is no longer called `human` by `python -m evaluation agreement` (#933)**, once it says
+  `"prepared_by": "ai"`: its side reads `ai-assisted`.
+- **The in-house evaluation set moves to version 3: 14 files, 10 events (#933).** Two reports in French, a scan, an
+  industrial attack and a cloud report join it, under the four rules of version 3 of the guide. Scores on the set of
+  2026-11-07 do not compare with scores on this one. The reports on the attacks of October 2026 in France are no longer grouped with the
+  attack of December 2025 in Poland.
+- **The in-house gold says how well a quote supports its ATT&CK technique (#933).** New optional field `level`: supported,
+  ambiguous with the other technique, or listed only in the table of the report. The 426 techniques of the 12 distinct reports have
+  it, and eleven ids were corrected. The published scores do not move at two decimals. Read by AI models only.
+- **The in-house gold keeps the role and the date of an indicator at each place that cites it (#933).** New optional field
+  `places`, written for the 69 indicators cited several times. On 66 passages drawn at random, the gold misses about one
+  relationship in five. The guide has new cases: tool or malware, alias or second program, partial negation in French. No
+  score moves. Read by AI models only.
+- **The study of the relationship score holds with another model (#934).** On two runs of Mistral 5 Nano, no estimator
+  is shown to sort the relationships better than the shipped score. For most of them, the sign of the difference changes
+  from one run to the other. The annotation holds one relationship of the 41 scored below 80. The scores and the defaults do not change.
+  What does sort them is the agreement of two different models: 60 and 63 % of the stated relationships that both found
+  are in the annotation, against 24 and 14 % of those that only one found.
+- **No estimator is shown to sort the relationships better than the shipped score (#934).**
+  `python -m evaluation.selective_export_934` compares the score with Platt, isotonic and logistic fits on events they
+  never saw, and simulates export, review and rejection. Read by two AI models, 80 % of the relationships scored 90 or
+  more are right, 63 % from 80 to 89, and nearly none below. With the shipped score, an aim of 90 % exports 4
+  relationships of 346, 2 of them right. The scores and the defaults do not change.
+  `docs/eval/selective-export-934.md` gives the reliability, the intervals and the number of reports each promise would
+  take.
+- **The fallback to the parent technique stays off, now with the reason (#935).** It gains 0.108 of exact F1 on
+  AnnoCTR, which annotates no sub-technique, and loses 0.065 on the bundles of the in-house set, where it removes
+  21 right sub-techniques for one right parent.
+- **The candidates of the technique selection stay as they are (#981).** A sentence that tells a technique from its
+  neighbours, fewer candidates with their whole definition, and an ideal order were measured on three draws: none
+  gives a gain that can be shown.
+- **Two measurement tools:** `evaluation.llm_replay_proxy` gives both sides of a comparison the same answers of the
+  model, and `evaluation.ttp_select_variants` compares the exact ATT&CK ids over several draws.
+- **Both ATT&CK scores are in the README, side by side (#935).** F1 at the parent and at the exact id: 0.690 and 0.415
+  on AnnoCTR test, 0.714 and 0.629 on the in-house set, with another model.
+- **Two corrections for false malware names, checked on other reports (#936).** `campaign_fp_936 --annoctr-run`
+  applies them, unchanged, to an AnnoCTR dev run. The CyNER threshold brings nothing there and is not adopted.
+  Dropping the malware that only spaCy proposes removes 25 false names and no right one; it is not switched on yet.
+- **Offline Sigma synthesis evaluation harness (#938).** Added a pure-stdlib,
+  read-only evaluation module (`evaluation/sigma_synthesis_eval.py`), CLI
+  (`scripts/eval_sigma_synthesis.py`), documentation
+  (`docs/eval/sigma-synthesis-938.md`), and tests (`tests/test_issue_938.py`)
+  to audit `synthesize_sigma` call sites, validate Sigma draft governance and
+  OpenCTI import-safety checks against synthetic scenarios, and compare wiring
+  behind an explicit analyst opt-in against retiring the unused module. No
+  production pipeline, API, database, or UI behavior changed.
+- **The stage report says when two-pass relations did not ask about every pair (#940).** Beyond `TWO_PASS_PAIR_CAP`
+  pairs of names in one passage, the rest was dropped without a word. The report page now shows how many pairs were
+  asked about, out of how many, and in how many passages.
+- **Présentation du dépôt (#942)** : badges dynamiques CI (main) et dernière release dans le README, capture d'accueil en tête de page, section « Measured limits » vers `docs/eval/`, et image d'aperçu social 1280×640 versionnée (`docs/social-preview.png`). La description, les topics et l'aperçu social côté réglages GitHub restent des actions mainteneur (payload préparé dans `_coord/vague4/admin-actions-942.md`).
+- **Another local model can be measured before it is qualified (#944).** `scripts/measure_default_provider.py --candidate
+  MODEL` runs it twice on the in-house set, never on AnnoCTR test, and records its thinking, temperature and limits. The
+  measurement of the qualified model now also refuses a `VISION_MODEL` that would have the figures read by another model.
+- **The qualified LLM configuration is now a local server of `mistral-5-nano` (#944, ADR-0159).** It replaces
+  `Inferact/Qwen3.8-27B-NVFP4`, whose server is gone. The settings to copy are in `docs/configuration.md` and on the
+  Installation page: thinking on, temperature 0.6, longer answers, four calls at a time. An installation that uses
+  another model keeps its settings.
+- **The tutorial has an expected bundle with an LLM (#944).** It comes from one run of this configuration on the sample
+  report.
+- **`scripts/measure_default_provider.py` measures this configuration (#944).** The second run of each set takes another
+  seed, its runs are named after the model, and the summary records the seeds and the limits.
+- **The two runs of a candidate model no longer share their seed (#944).** Above temperature 0, a server that is given the
+  same seed gives the same answers again, and the spread between the two runs said nothing. The summary gives both seeds.
+- **A guided first run in ten minutes, with a sample report and its expected bundle (#944).**
+  `docs/tutorial/first-report.md` walks from a machine with only Docker to an
+  exported STIX 2.1 bundle, using a redistributable CISA advisory
+  (`docs/tutorial/sample-report.txt`, a U.S. Government work under CC0-1.0) and the
+  frozen no-LLM bundle (`docs/tutorial/expected-bundle.no-llm.json`);
+  `tests/test_tutorial_944.py` re-runs the sample report without an LLM in CI and
+  fails if the bundle's object counts drift.
+- **The review-effort report says what the analyst did, and in what order (#946).** It gives the corrections by type, the cards
+  decided one by one or only in bulk, and the entities added with or without a passage of the report. The number of cards read
+  is declared as not measurable. Accepting or rejecting a card is no longer counted a second time as an edit.
+- **First review sessions with a person, before and after (#946).** One reviewer went through three reports, from the shortest to the
+  longest in 4.8, 7.2 and 18.4 minutes of active time. The review removes most of the wrong names. It adds nothing that is missing, leaves nearly
+  all the wrong techniques that were accepted automatically, and accepts most of the relationships the page holds back.
+  The results page gives the figures per report, what is left and the limits.
+- **The review effort command also scores an exported bundle (#946).** `python -m evaluation review-effort --bundle
+  FILE --doc ID` compares it with the annotation of the report: indicators, entities, techniques, relationships. An
+  export made before the review and one made after it give the quality on both sides. A report loaded under the name
+  `source.pdf` is no longer scored against an unrelated annotation. The rules of the first trial with a person are fixed
+  beforehand.
+- **Mesure initiale de l'effort de revue (#946).** Nouvelle commande
+  `python -m evaluation review-effort --db <url>` : un tableau par rapport (durée de
+  revue active/pauses, actions accept/refus/reset, part décidée en lot, ajouts
+  manuels, précision/rappel du bundle après revue contre le gold) lu en lecture
+  seule dans le journal des décisions (`review_decisions`), sans migration.
+  Doc `docs/eval/review-effort.md`, tests `tests/test_review_effort_946.py`.
+  Tranche 1.2 seulement : le pilote avant/après revue (1.3) reste à faire.
+- **Backlog conventions documented in CONTRIBUTING.md and ROADMAP.md (#948).** `CONTRIBUTING.md` now defines
+  the labels set at triage — `P0`–`P3` (urgency, not the order of work; every `P0`/`P1` carries a milestone or
+  says why it does not), the nine `area:*`, `needs-adr`, `needs-eval`, `blocked` — the French-language convention
+  for new issues, the exceptions that publish outside any milestone (#1156, #932, #672) and the reservation of
+  `v1-required` / `v1-quality-review` to the closed 1.0 tickets. `ROADMAP.md` links each planned version to its
+  GitHub milestone (1.2, 1.3, 1.4, 1.5, 2.0, Plus tard) and names the Projects board columns (À trier, Prêt,
+  En cours, En revue, Fait). Creating the board and any missing labels on GitHub is listed in the pull request
+  description, not done from the repository.
+- **A named entity whose type was checked keeps its proof (#949).** Only the entities held for review had their quote. The
+  ones Stage 3t keeps now have it too: in the mapping ledger, under `type_checks`, on the stored row, and on the review
+  card ("Type checked"). The quote survives a rebuild. It is cleared when an analyst changes the name or the type.
+- **The sentences that the type check gives can be read again (#949).** `python -m evaluation entity-type-citation
+  --quotes FILE` writes them to a local file; the published report never holds them. `docs/eval/type-citations-949.md`
+  says how many of them really give the type.
+- **The type check is measured on one name in four uses (#949).** `python -m evaluation.type_context_949` uses an everyday
+  word as that word, a legitimate tool, a malware and a cited vendor, in 24 short texts. No word, vendor or legitimate
+  tool leaves as a malware (36 claims of 36). A malware claimed as a tool is corrected in 4 cases of 6. The check stays
+  off by default. The figures are in `docs/eval/type-citations-949.md`.
+- **Offline external KB entity-linking evaluation harness (#950).** Adds
+  `evaluation/external_kb_linking_eval.py`, `scripts/eval_external_kb_linking.py`,
+  `docs/eval/external-kb-linking-950.md`, and `tests/test_issue_950.py` to
+  benchmark extending MITRE ATT&CK alias linking with pinned, license- and
+  SHA-256-verified Malpedia and MISP-galaxy entries offline. The harness enforces
+  fail-closed manifest checks, routes cross-KB type conflicts and shared
+  ambiguous aliases to review with zero silent wrong merges, preserves merged
+  `external_references`, and checks order invariance without modifying live
+  pipeline or API behavior.
+- **Measured: resolved references change the verification very little (#951).** On the eight in-house reports, one more relationship
+  waits for review instead of being lost, and the number of right ones in sentences with a reference does not move.
+- **A reference such as "the group" is also read in French (#951).** With `COREF_RESOLUTION` on, "ce groupe", "le
+  maliciel" and "il" are resolved, and "the group", when the model leaves it out between two possible names, is kept as
+  ambiguous. An empty "it" ("it is reported that") no longer sends a relationship to review. The option stays off by
+  default: a test on 68 annotated relationships shows no gain.
+- **The verification of relationships knows who "the group" is (#951).** With `COREF_RESOLUTION` on, the Stage 3d prompt
+  lists the resolved expressions that mean an end of the relationships it checks; without any, the prompt does not
+  change. A relationship whose quote relies on an expression that can mean two entities waits for review, with the
+  reason "quote does not say which entity it refers to". `COREF_RESOLUTION` stays off by default.
+- **Subject vs. cited mention evaluation harness (#952).** Added the standalone
+  pure-stdlib `evaluation/subject_vs_cited_eval.py` harness, executable CLI
+  (`scripts/eval_subject_vs_cited.py`), offline evaluation note
+  (`docs/eval/subject-vs-cited-952.md`), and unit/CLI tests
+  (`tests/test_issue_952.py`). Evaluates deterministic 3-way entity role
+  classification (`report_subject`, `secondary_actor`, `cited_mention`) using
+  mention frequency, section dispersion, title/summary presence, asserted
+  relation participation, bilingual (English and French) local-clause cues, and
+  optional `#965` section-type tags with an explicit with-vs-without ablation.
+  Compares `baseline_flat_rank`, `keep_with_role_metadata`, and
+  `omit_cited_from_bundle` conventions for bundle precision/recall, entity
+  coverage, spurious co-mention and graph-completion relation elimination, and
+  Stage 4 multi-actor guard false triggers while remaining strictly isolated
+  from `#971` chunk filtering. No real LLM calls were executed and no live
+  pipeline code or defaults changed.
+- **A link is marked as past only when its quote gives a time (#954).** The model gave `x_assertion_epoch=past` to any
+  verb in the past tense, and the description then said "the report places it in the past". The mark now needs a year
+  or a word such as "previously" in the quoted sentence; without one, the link ships as current. On five archived runs
+  this removes 105 wrong marks and 9 right ones, out of 270 compared; 128 wrong ones stay, because the year in the
+  sentence is often that of something else.
+- **A relationship is "past" when the report says that it was over (#954).** The prompts of the extraction and of the
+  verification now define the word: an earlier campaign, a former member, a tool since replaced. A verb in the past
+  tense, or the date of the activity that the report describes, is not enough.
+- **The status of a claim is checked from the sentence to the import (#954).** A test follows
+  seven links, denied, doubtful, past, attributed to a third party or plain, through the
+  verification, the review API and two rebuilds. `docs/eval/assertion-status-readback-2026-12.md`
+  says what OpenCTI 7.261215.0 keeps of them (the description, not the `x_assertion_*`
+  properties), and records a limit: a true sentence that says nothing of the link is accepted
+  when the model calls the link verified.
+- **The status of a claim has a first measure of its accuracy (#954).** `python -m evaluation.assertion_accuracy`
+  compares the statuses of an exported bundle with the annotated ones. On five archived runs, 37 of the 270 claims
+  shipped as "past" are annotated so: the model takes the past tense for the past. The behaviour does not change yet.
+- **A relationship the report does not plainly affirm says so in its description (#954).**
+  A `Claim:` line tells when the report denies the link, gives it as probable or as a
+  hypothesis, places it in the past or attributes it to a third party. OpenCTI drops the
+  `x_assertion_*` properties at import, so a denied link read there as an affirmed one. The
+  review card also shows the past and the third party.
+- **The effect of the JSON schema on the model's answers is measured, and it stays on (#955, ADR-0153).** On a local
+  server, 8 in-house reports and the 16 of AnnoCTR dev, every extraction answer is valid with `LLM_JSON_SCHEMA` on,
+  against 79 to 85 % without it. The relationships and the time per report do not change measurably, the
+  techniques move by 0.016 of F1 at most, and tools score 0.02 to 0.05 lower. Hosted providers were not measured. No default changes.
+  `python -m evaluation.llm_schema_955` has the commands of the comparison: `run` (`--annoctr dev` for AnnoCTR),
+  `report` and `repairs`.
+- **Few-shot example selector, control arms, and leakage guard (#956).** Added
+  `pipeline/fewshot_selector.py` (pure stdlib) with TF-IDF proximity selection,
+  seeded random and entity-type overlap controls, explicit annotation-guidelines
+  and hybrid arms across `k` in `(1, 2, 4)`, closest-last ordering, multi-report
+  diversity capping, prompt-token displacement accounting that never truncates
+  instructions, and a fail-closed ADR-0060 SHA-256 document-leakage guard, plus
+  the offline synthetic evaluation script `scripts/eval_fewshot_selection.py`.
+  No runtime default changed and `pipeline/stage3_llm.py` is untouched.
+- **Offline non-relation temporal evaluation harness (#957).** Added
+  `evaluation/temporal_non_relation_eval.py`,
+  `scripts/eval_temporal_non_relations.py`,
+  `docs/eval/temporal-non-relations-957.md`, and `tests/test_issue_957.py`
+  using Python stdlib only with zero network or LLM calls. Covers object-level
+  `first_seen` / `last_seen` bounds, ADR-0061-guarded report-stated sightings
+  (rejecting implied mentions and processing-time wrappers), vulnerability
+  `disclosure_date` / `patch_date` / `exploited_in_wild_date` dates, strict
+  ADR-0063 EDTF precision preservation without padding, English and French
+  date phrasing, relative anchoring, negation suppression, publication-date
+  separation, inverted-bound anomaly detection, and 3-dimension end-to-end
+  scoring beyond `evaluation/annoctr_time.py`. Live pipeline behavior remains
+  unchanged.
+- **The role of an observable, the commands and the properties of the objects have a first measure (#958, #974, #975).**
+  `python -m evaluation.annotated_fields` runs each rule alone against the optional annotations of the in-house
+  reports. The annotations are provisional, decided by an AI and read by a person on a sample. No default changes: no
+  property reaches the precision of 0.80 that ADR-0139 asks for, and 3 commands out of 46 are found.
+- **The review card says why an observable has no Indicator (#958).** The role the report gives
+  it (a victim, a reference, a seized host...) or the benign list it is on, with the passage,
+  as recorded in the last bundle. It was shown on the Graph page only.
+- **The path from an observable to its Indicator is measured on archived runs (#958).**
+  `python -m evaluation.ioc_promotion_958 RUN` counts the expected IoCs with an Indicator, without one or
+  missing, the benign observables promoted, and the links to a named object, each with its denominator.
+  `docs/eval/ioc-promotion-958.md` gives the figures of three runs. The bundle does not change.
+- **Stage 3f has its bench (#960).** `python -m evaluation.ttp_barrier_bench` gives the ATT&CK check true and
+  false techniques on the same passages and counts what it keeps, by kind of error. First table on the in-house
+  set: the selector stops more than 90 % of the near techniques, and refuses about one true pair in four.
+  On version 3 of the annotation, with another model, it is about one in five.
+- **The checks of a relationship are measured together, and a failed call is no longer counted as a refusal (#960).**
+  `python -m evaluation.verifier_arms_960` compares no check, each check alone and the checks one after the other, on
+  the same candidates, with the calls and the time. The candidates can also be the relationships of a run that readers
+  judged. In `verifier-bench`, an answer that is missing or unreadable is shown as an error, and a relationship
+  that Stage 3d marks denied or hypothetical no longer counts as kept.
+  First figures in `docs/eval/relation-checks-960.md`: on judged relationships no check, alone or with
+  the others, is shown to raise the precision.
+  The check 3b of the bench now finds an address that the report writes "evil[.]com", as the product does.
+  The bench also sent the prompts of long reports cut at 32,000 characters, without the question; it no longer does.
+- **A bench changes one thing in a sentence and looks at what Stage 3d makes of it (#960).**
+  `python -m evaluation.assertion_changes_960` changes the date, the certainty, the source or the group that a sentence
+  names, and leaves the relationship as it is. Stage 3d sees denials, sources and "the latter", but it takes a use that is
+  over for a denial. Figures in `docs/eval/relation-checks-960.md`.
+  A test now follows a relationship that rests on "the group" from the text to the rebuilt bundle (#951, #1332).
+- **Where the other name is, when a quote holds only one (#960).** `python -m evaluation.proof_forms_960 --distance` counts
+  how many sentences back the missing name was last written. The whole sentence of the quote and the three before it hold
+  it in 113 cases out of 260. Figures in `docs/eval/relation-checks-960.md`.
+- **What it takes to prove a relationship whose quote lacks a name (#960).** Two AI models marked the shortest proof of 205
+  relationships. The quoted sentence and the three before it hold all of it for about one in three. Figures in
+  `docs/eval/relation-checks-960.md`.
+- **What the proof of a relationship looks like is counted (#960).** `python -m evaluation.proof_forms_960` sorts the
+  annotated quotes by the names they hold: 260 of 383 do not hold both. `negative_cases --llm auto` asked a real
+  model about the negative cases of #670: the gain of `STIX_VERIFY_HOLD_NON_STATEMENT`, simulated before, is not found.
+- **Standalone offline NLI second-opinion evaluation harness (#961).**
+  Added `evaluation/nli_second_opinion_eval.py`,
+  `scripts/eval_nli_second_opinion.py`, and
+  `docs/eval/nli-second-opinion-961.md` using Python stdlib only. Compares
+  `stage3d_self_verify_only`, `stage3e_full_second_llm`,
+  `nli_second_opinion_all`, and `nli_second_opinion_selective` on a
+  deterministic 24-case synthetic claim-passage benchmark
+  (`real_model_executed=False`) covering correlated false positives, direction
+  reversals, negations, neutral passages, multi-entity ambiguity, fail-closed
+  `model_unavailable_abstain` handling, and rare supported claims. No pipeline
+  stage or default verification behavior is changed.
+- **The consistency report of a bundle is stored with it, and counted (#963).** `/metrics` gives the number of findings per
+  rule (`ctiparsor_bundle_lint_findings`), without any name from a report. A bundle stored before this version gets its report
+  when someone asks for it, and is counted once it is rebuilt.
+- **Document structure and section-aware chunking evaluation harness (#965).**
+  Added the standalone pure-stdlib `evaluation/doc_structure_section_eval.py`
+  harness, executable CLI (`scripts/eval_doc_structure_section.py`), offline
+  documentation (`docs/eval/doc-structure-section-965.md`), and unit/CLI tests
+  (`tests/test_issue_965.py`). Detects Markdown ATX/setext, HTML `<h1>`-`<h6>`,
+  numbered, uppercase, and simulated PDF font-size headings into nested heading
+  paths, classifies sections into an eight-type bilingual EN/FR taxonomy,
+  compares continuous fixed-size chunking (`max_chars=3000`, `overlap=400`)
+  against section-aware table-preserving chunking with `#971` reference-skip
+  savings and `#958`/`#952` downstream signal counts, and scaffolds an offline
+  `pdfplumber` vs Docling layout-reader comparison with air-gap and dependency
+  notes. No real LLM calls or live PDF readers were executed, and no live
+  pipeline code or defaults changed.
+- Every occurrence of a name found by CyNER or GLiNER is now recorded, not only those the model tagged.
+  An occurrence written like the ordinary word of the same letters is left out. When the sentence a
+  model quoted for a name does not contain that name, the review card says so. `STIX_MENTIONS=false`
+  leaves the positions (`x_ctiparsor_mentions`) out of the bundle; they stay in it by default (#966).
+- An object that ships under another name than the report writes (Cozy Bear, shipped as APT29) now
+  carries the positions of the name in the report. Two rows of one name no longer give a position twice (#966).
+- **Chunk signal filter evaluation harness (#971).** Added a standalone,
+  pure-stdlib evaluation module (`evaluation/chunk_signal_filter.py`), CLI
+  runner (`scripts/eval_chunk_signal_filter.py`), offline synthetic benchmark
+  note (`docs/eval/chunk-signal-filter-971.md`), and unit tests
+  (`tests/test_issue_971.py`) comparing five `chunk_has_signals` selection
+  variants (`baseline_length_first`, `signals_before_length`, `domain_triggers`,
+  `section_aware_965`, and `threat_activity_scorer`). Computes dropped-chunk
+  share, extra LLM calls versus baseline, document-scoped exclusive loss for
+  gold entities, relations, and techniques, and a full visible
+  `discarded_ledger` for downstream work (#1148, #1381). No real LLM calls
+  were executed and no live pipeline code or defaults were changed.
+- **The context of an observable is checked up to the rebuilt bundle (#974, #958, #975).** A test follows a value given in
+  two tables through the deduplication, the storage and a rebuild: both rows stay, each under its own header. The pages on
+  roles, commands and properties now say what is measured, what is not, and what stays off for that reason.
+- **A mutex or a command line found in a table keeps the header of the table and its whole row (#974).** The same value in
+  two tables keeps both. Only with `EXTRACT_HOST_ARTIFACTS`, still off by default.
+- **More mutex names are read (#974):** after "mutex value" or "with the name", under the quoted key `"Mutex"` of a
+  configuration, and at the end of a line that closes with a no-break space. A longer key such as `'Use a mutex'` no
+  longer gives a false name.
+- **A property of a STIX object is written by default only when its precision was measured (#975, ADR-0139 amended).** None
+  has a published measure yet, so new bundles carry no `malware_types`, `primary_motivation`, `tool_types`,
+  `indicator_types` or other governed property. `is_family` stays `true`, because STIX requires it.
+  `OBJECT_PROPERTY_<NAME>=true` brings one back, with its citation.
+- **A technique that ships without a tactic says why (#976).** The mapping ledger, the graph and the consistency check
+  (new rule L09) give the reason: no ATT&CK id, an id that the loaded release does not hold, or a release that gives no tactic.
+- **A malware, group, tool or campaign is no longer also an `infrastructure` of the same name (#977).** GLiNER gives
+  the `infrastructure` label to names the other stages already type. Two objects shipped under one name, and the
+  relationships that cite it were dropped as `ambiguous_name`. The name now keeps its other type (ADR-0092); an
+  infrastructure the analyst adds or accepts stays.
+- **Intrusion-set, infrastructure and multiple campaigns per report (#977, ADR-0142).** A group recognized by the
+  ATT&CK gazetteer (id `G…`) now ships as `intrusion-set`; an unknown group stays `threat-actor`. **Breaking change
+  on the object id** (ADR-0066: threat-actor hashes `{name, opencti_type}`, intrusion-set hashes the name) — recorded
+  in `BUNDLE_AFFECTING`; in enrich mode the received type is kept but the merge still meets the object (same `actor`
+  family, ADR-0090). `infrastructure` is produced when GLiNER is asked for it (new default
+  `GLINER_ENTITY_TYPES=identity,location,infrastructure`) and keeps `consists-of` / `beacons-to` / `exfiltrates-to`
+  typed; without an infrastructure object those verbs fall back to `communicates-with` toward the observable, never
+  `related-to` when STIX allows it. A report can now yield several `campaign`s: the LLM answers a list with the
+  naming sentence, chunks merge by normalized name (no more vote), and Stage 4 stamps one Campaign per name.
+  Relationships downgraded to `related-to` are counted per (source type, verb, target type) and published in
+  `x_synthesis_stats.related_to_downgrades` (#963). `docs/stix-output.md` now says, per type, whether it is produced
+  automatically, under condition, or entered by the analyst.
+- **The Report names where the document comes from: its publisher, its address and the reliability the analyst gives it (#978).** A URL capture stores the address the page was read from, and the publisher only when the page declares it (`og:site_name`). The review page has a Source panel to set the three values; saving makes the stored bundle outdated until the report is finalized. The Report carries them as an external reference and `x_opencti_reliability` (OpenCTI's labels, A to F). A re-run keeps its parent's source. A report without a source gives the same bundle as before.
+- **Wide screenshots, stamped scans and pages with only menus are no longer misjudged (#983).** A figure is
+  dropped for its shape above a ratio of 12 instead of 6. A scanned page is read by OCR even when the scanner
+  stamped a line in its margin. A captured page that rendered only the menus of its site is refused, with a
+  message that says so. `docs/eval/ingestion-losses-983.md` counts what Stage 1 leaves out, by cause: the
+  largest loss is one evidence sentence in three read with text of another cell or column in it.
+- **One wrong relationship and its right neighbour for ten causes of error (#1022).** `python -m
+  evaluation.relation_causes_1022` puts 20 invented passages before the checks of a relationship, alone and together,
+  and says by cause what each one keeps and drops.
+- **The in-house score counts victims and detection rules apart (#1022).** The
+  annotation holds one of these links, and the score took the others as errors. From a
+  bundle, `inhouse-score` adds `relations.covered`, without them, and the number set
+  aside. It is now the main score of the relationships. `relations.stated` does not
+  change, and `inhouse-compare` compares both and shows the number set aside.
+- **`inhouse-compare` gives a paired 95 % interval with each difference (#1022).** The differences published on
+  2026-12-13 now have theirs: the F1 gain of the relations is shown against the qualified run, and is not shown
+  between version 1.1.0 and `main`. The 190 wrong relations of `main` are classified by cause; the first cause
+  is a name resolved to the wrong entity (73).
+- **Every relationship of a run read in its report (#1022).** Two AI models read the 346 relationships of an in-house run.
+  Of the 222 that the annotation does not hold, 131 are right for a reader, mostly victims, detection rules and other
+  spellings of a name. The precision a reader sees is 0.70, where the published measure gives 0.36. The page
+  `docs/eval/relation-readings-1022.md` gives the agreement, the verdicts by class and the limits.
+  `python -m evaluation.relation_readings_1022` computes the figures again. No score and no default changes.
+- **Why the shipped relationships are wrong, on four runs and two models (#1022).** For two AI models that read the reports,
+  66 to 73 % of them are right, where the annotation alone says 32 to 39 %. Two causes hold 61 to 73 % of the errors in every
+  run: the wrong type of a name, and a name that is no entity. About one transitive link in five is right.
+  `python -m evaluation.relation_readings_1022 --run` applies the readings to any in-house run. Nothing changes in the
+  product.
+- **Standalone EML, Slack, and Teams messaging ingestion module (#1024).**
+  Added `pipeline/messaging_ingest.py`, `scripts/inspect_messaging_ingest.py`,
+  and `docs/eval/messaging-ingestion-1024.md` using Python stdlib only. Supports
+  `.eml`, Slack channel JSON exports, and Microsoft Teams JSON/HTML exports with
+  in-memory attachment quarantine (depth, count, single-file, and total byte
+  caps, SHA-256 digests, and path-traversal/NUL/drive-letter filename
+  sanitization), ADR-0063 `x_source_published` UTC ISO-8601 date anchors, and
+  provenance-only author isolation. Outlook `.msg` files are explicitly rejected
+  with guidance to convert to `.eml` or use an optional external parser. Stage 1
+  `SUPPORTED_EXTENSIONS` and API wiring remain unchanged.
+- **An XLSX formula that reads outside its workbook no longer adds its cached value to the report (#1025).**
+  Web, RTD, DLL, SQL and DDE formulas and references to another workbook are left out,
+  and the read is marked incomplete. Other formulas are read as before.
+- **The TAXII 2.1 push keeps its status: tested with medallion and OpenCTI, still experimental (#1044).** ADR-0145 is
+  accepted. The live tests were repeated on 2026-12-27 and pass. The worker of the OpenCTI test stack can now open enough
+  files to go on after a few hundred runs. The README names the push and links to what was tested.
+- **The TAXII 2.1 push was run from a published image (#1044).** The image of `main` sent a validated bundle of 52
+  objects to medallion and to OpenCTI: every object was read back, an identical push added nothing, and a lost answer
+  did not make it send twice. The push stays experimental. A bundle rebuilt after a review gives its relationships and
+  its Report new ids, so a server that knows objects only by their id keeps the former ones too.
+- **TAXII 2.1 push client qualified live against medallion and OpenCTI (#1044, ADR-0145).** The test stack
+  `docker/opencti-test/compose.yaml` now also runs the OASIS reference TAXII 2.1 server medallion
+  (`ocddev/cti-taxii-server`, pinned by digest), and `tests/test_issue_1044.py` pushes a test bundle to it
+  (read-back comparison, idempotent re-push, `modified` version) and to the TAXII 2.1 endpoint of the OpenCTI
+  of the same compose (ingestion collection, status polled to `complete`); both passed on 2026-12-22 against
+  medallion `sha256:d87ce479…843fc8` and OpenCTI 7.261215.0 `sha256:83ffb14f…51279`, and skip cleanly where
+  docker or the stack is absent. The client also gains read-back helpers (`get_objects`, `get_status`) used to
+  verify a push against a real server. The push itself stays experimental and env-configured (`TAXII_*`); the
+  route `POST /api/jobs/{job_id}/push/taxii` is unchanged. `docs/support-policy.md` records the dated result.
+- **Hypothetical relationship confidence evaluation harness (#1047).** Added the
+  standalone pure-stdlib `evaluation/hypothetical_confidence_eval.py` harness,
+  executable CLI (`scripts/eval_hypothetical_confidence.py`), offline
+  documentation (`docs/eval/hypothetical-confidence-1047.md`), and unit/CLI
+  tests (`tests/test_issue_1047.py`). Compares `status_quo`,
+  `cap_hypothetical_60`, `cap_hypothetical_50`,
+  `cap_hypothetical_and_third_party_65`, and `review_flag_only_no_cap` while
+  keeping assertion modality, polarity, Admiralty/STIX source reliability,
+  calibration error, and review routing orthogonal. Checks `#1406`
+  temporal-merge preservation, compares legacy v1 and `#1407`
+  `v2-polarity-1407` scoring side by side, verifies denied markers, ADR-0063
+  unpadded past dates, ADR-0093 `Claim:` description prefixes, and rebuild
+  persistence of analyst decisions, reports ADR-0154 YARA rule-title slice
+  sensitivity and fixed-review-volume error costs, and documents the ATT&CK
+  technique assertion-status feasibility matrix separate from `#1409`. No real
+  LLM calls were executed and no production defaults changed.
+- **The documentation says what rebuilds a bundle (#1063, ADR-0086).** Changing an entity or a relationship makes the stored
+  bundle outdated; only a finalize rebuilds it. The review page sends one after the last change, and a script sends its own.
+- **The OpenCTI preview no longer announces a join the import does not make
+  (#1142).** OpenCTI finds "Café" when asked for "CAFE", but its import creates a
+  second object. Such an object is now `new`, with a `reason` that says the name
+  exists with other accents or letter forms. `scripts/check_opencti_preview.py` compares the
+  preview with a real import on a throwaway OpenCTI, for the four states.
+- **Offline CVSS/OpenCTI, KEV, and EPSS vulnerability evaluation harness (#1143).**
+  Added `evaluation/vuln_cvss_kev_epss_eval.py`,
+  `scripts/eval_vuln_cvss_kev_epss.py`, `docs/eval/vuln-cvss-kev-epss-1143.md`,
+  and `tests/test_issue_1143.py` using Python stdlib only with zero network
+  calls. Inspects `pipeline/stage4_stix_mapping.py` read-only via AST,
+  verifies legacy `x_cvss_v3_*` compatibility alongside OpenCTI-compatible
+  `x_opencti_cvss_*` properties, models dated offline CISA KEV and FIRST EPSS
+  snapshots with strict tri-state semantics (`absent_from_kev`,
+  `source_not_loaded`, `score_zero`, `stale_snapshot`), enforces
+  `origin="external_enrichment"` provenance separation, and excludes GHSA-only
+  advisories (#1401) from CVE fabrication and feed lookups. Live pipeline
+  behavior remains unchanged.
+- **An `indicates` relationship built from an IoC association carries the sentence, the table row or the title that
+  links the two (#1144, ADR-0151).** A new step without a model call, 3i, looks for these words, adds the link a row or
+  a title gives when it names one threat, and holds for review an association nothing in the report links. On the
+  recorded 1.1 measurement, 31 of the 53 links are right, against 39 of 183 before. A report analysed before keeps its
+  associations: analyse it again to apply the rule.
+- **A report whose relationships are all held for review is stored (#1144).** The job failed while saving its rows when
+  the analysis left relationships to review and none to ship.
+- **OpenCTI export can target a draft workspace instead of the knowledge base (#1146, ADR-0143).** `POST /api/jobs/{id}/export/opencti` accepts `mode: "draft"`: CTIParsor creates (or reuses, by name) a draft workspace `ctiparsor-export-<sha256[:16]>` on the destination and sends every mutation with the `opencti-draft-id` header, so nothing enters the base until the draft is validated in OpenCTI. The export history keeps the draft id, name and UI link (`result.draft`), and the review page shows the chosen mode plus the draft link. A destination older than OpenCTI 6.6.0 (no draft workspaces) gets an explicit 409 refusal — never a silent push to the base. Validating or deleting the draft stays in OpenCTI.
+- **Stage-3 LLM truncation evaluation harness (#1148).** Added a standalone,
+  pure-stdlib evaluation module (`evaluation/stage3_truncation_eval.py`), CLI
+  runner (`scripts/eval_stage3_truncation.py`), offline synthetic benchmark
+  note (`docs/eval/stage3-truncation-1148.md`), and unit tests
+  (`tests/test_issue_1148.py`). Separates `provider_at_ceiling` cut-offs into
+  `response_too_long` and `looping_response` while keeping upstream `#971`
+  skipped chunks distinct, compares three single-level timeout-bounded recovery
+  strategies (`baseline_no_retry`, `single_retry_higher_ceiling`, and
+  `split_chunk_half`), and emits ADR-0110-compatible residual stage-report
+  records. No real LLM calls were executed and no live pipeline code or
+  defaults were changed.
+- **Every exported SDO now carries a `confidence` (ADR-0144, #1149).** Actors,
+  malware, tools, locations, identities and the other SDOs built from a review
+  row are stamped at export time from the row (review decision, source, mention
+  count; bounded 0-100, never a measured probability). OpenCTI only applies an
+  import's changes when the applied confidence meets the stored object's, so a
+  less sure bundle can no longer rename or re-alias an object an analyst curated
+  at a higher confidence — measured live on OpenCTI 7.261215.0, where an SDO
+  imported without `confidence` by an admin did exactly that. Objects kept from a
+  baseline in enrich mode ship as received, their `confidence` untouched
+  (ADR-0090).
+- **A generic `related-to` that nobody decided waits for review instead of shipping (#1153, ADR-0146).** On the
+  recorded 1.1 measurement, 9 of the 202 such relationships were right. They are kept with their quote and the
+  reason: the model named no relationship, wrote a verb STIX does not have, or a verb STIX does not list for these two
+  types. Choosing a precise verb on the card accepts the relationship in the same gesture. A `related-to` accepted by
+  an analyst, set by a relationship rule or received in the analyst's own bundle still ships. Rebuilding the bundle of
+  an earlier report applies the rule to it too: its undecided `related-to` go back to review.
+- **Add AST-based `pipeline/` to `api/` coupling audit harness (#1154).**
+  Added `evaluation/pipeline_api_coupling_audit.py` and the CLI runner
+  `scripts/audit_pipeline_api_coupling.py` to classify all `pipeline/` to
+  `api/` imports into refactoring lots, distinguish module-level,
+  function-local, and `TYPE_CHECKING` scopes, detect cross-boundary cycles and
+  reverse `api.logging_config` imports, and enforce a monotonic baseline
+  ratchet. Recorded the baseline measurement in
+  `docs/eval/pipeline-api-coupling-1154.md` (52 files, 72 raw edges, 71 unique
+  canonical edges).
+- **Public benchmark scoring and converter harness (#1156).** Added a clean-room, standard-library-only evaluation harness (`evaluation/public_benchmark.py`, `scripts/eval_public_benchmark.py`) with SHA-256 dataset pinning, side-by-side per-report mean F1 (with seeded 95% bootstrap CIs) and pooled micro-F1, exact-ID TRAM2 SoK and pinned-version AZERG converters, paired pipeline-vs-single-call comparisons, and a non-paired external reference matrix; verified only on offline synthetic fixtures with no live LLM calls or bundled datasets.
+- **`SECURITY.md` describes the current memory limit of a URL capture (#1201).**
+- **A compressed web page can no longer exhaust the memory of a URL capture (#1201).** A response is
+  now received and decompressed piece by piece, and dropped as soon as it passes
+  `CTIPARSOR_CAPTURE_MAX_RESPONSE_BYTES`. Before, Playwright decompressed it whole before the limit
+  could apply: a 1.5 MB gzip took its process to 3 GB. Pages served with gzip or deflate are now
+  captured with or without a `Content-Length`; Brotli and Zstandard, which the capture does not ask
+  for, are refused. `CTIPARSOR_CAPTURE_PROXY` must be an `http://` proxy, as the one of compose is,
+  or an `https://` one.
+- **The API documentation says when finalize answers 409 (#1205).** Only `?sync=1` does; the
+  default, asynchronous rebuild answers 202, even if the rebuilt bundle is then refused.
+- **An administrator can lift a sign-in lock without changing the password
+  (#1216).** The Access page has an "Unlock sign-in" button for local users, and
+  the API has `POST /api/admin/users/{user_id}/unlock`. The password, the
+  sessions and the tokens stay as they are. The action goes to the audit trail.
+- **Air-gap install: restoring a volume can no longer pull an image (#1217).** It runs with no
+  network, and stops if the bundle's alpine image is missing. CI restores a volume this way.
+- **The offline corpora scripts use the digest-pinned alpine image (#1217).**
+- **The output ceiling of the technique selection was measured again and stays at 4,096 tokens (#1219).** On 261
+  passages of the AnnoCTR train reports, the longest answer of `qwen4-35b-a3b` takes 856 tokens and none is cut. The
+  ceiling is not lowered: another model wrote genuine answers of up to 4,011 tokens.
+- **Deleting a report keeps an old-style bundle file that may be another report's (#1219).**
+  A file named without a job id is removed only when it holds exactly that report's stored
+  bundle; otherwise it stays in the output directory and the log names it.
+- **OCR_MAX_PAGES also caps the scanned pages of a PDF that mixes text and scans (#1225).**
+  Pages beyond the cap keep their text layer, and the read is marked incomplete.
+- **The stage report says two things it only counted** (#1241, #1610): the techniques the model
+  proposed under an id ATT&CK does not hold (Stage 3f), and the campaign names kept because
+  one of their words is in the report (Stage 3). "Run details", on the review page, now has the
+  notes of the stages that ran, not only those of the stages that did not.
+- **An example or draft before an LLM's real answer is no longer read as the answer (#1242).**
+  This now also holds for claim verification and long-distance relations, unless the example
+  answers more claims than the answer does. When two answers contradict each other on a claim,
+  technique verification keeps the technique and relationship verification holds the relationship.
+- **Stage 2e says when it could not measure how much of the text GLiNER read (#1245).**
+  Without a tokenizer, the stage note now says chunks may be cut at 384 tokens.
+- **More numeric settings are read with their range (#1246).** `STIX_VERIFY_MIN_RELS`, `STIX_VERIFY_BATCH_SIZE`,
+  `TTP_VERIFY_MIN`, `TTP_CANDIDATES_PER_PASSAGE`, `TTP_CANDIDATES_PER_CHUNK`, `TTP_DEFINITION_CHARS`,
+  `TTP_HINT_CHARS`, `TTP_SELECT_MIN_QUOTE_WORDS` and `TTP_SELECT_MAX_OUTPUT_TOKENS` were applied out of range
+  without a word when set in `.env`, although a rerun refused the same value. Such a value now gives a warning
+  and the default. Two zeros had an effect and no longer do: `TTP_CANDIDATES_PER_CHUNK=0` (no cap) is now 40, and
+  `TTP_SELECT_MIN_QUOTE_WORDS=0` (no minimum) is now 3.
+- **The split preview now counts rejected entities (#1251).** As the server
+  does, it announces that the moved links will go to a rejected entity, or
+  refuses a value held by one of another type. A holder of the chosen type now
+  wins over one of another type.
+- **Every review action stays reachable on screens narrower than 1400 px
+  (#1276).** Graph, Coverage, Related reports, Relancer, Comparer, the
+  summaries, the Navigator layer, Detection rules and Revalidate are now in a
+  "More actions" menu instead of disappearing.
+- **The review UI never offers a stale bundle for download again (#1360).** On opening `/review/{id}`, the bundle's
+  freshness is now confirmed with `GET /bundle/status` (`bundle_stale`, not just revision equality) before the
+  "Bundle current" banner, Download, Export to OpenCTI or "Reviewed only" appear; while unconfirmed the page shows
+  "Checking bundle…", on error "Bundle status unknown", and neither the click nor the `F` key downloads. The same
+  fail-closed check now guards the Dashboard and Graph download buttons, and the OpenCTI export dialog (secrev).
+- **A bundle older than the review is no longer presented or sent as current (#1360).** The Review page
+  asks the server when it opens and says "Bundle outdated"; a download asks for a confirmation; the
+  OpenCTI and TAXII exports answer 409 until the job is finalized again. A bundle stored without its
+  review revision counts as outdated.
+- **The score of a relationship does not decide its review (#1364, ADR-0154).** Nine stricter rules were replayed on the
+  8 in-house reports: by score, by missing quote, by the way the relationship was produced. A threshold on the
+  score lowers the quality of the bundle, and the other rules are not proven, so no default changes. The percentage on a relationship's card now says what it
+  is: a score, not the chance that the link is right.
+  `python -m evaluation.relation_review_1364` runs the comparison on any recorded run.
+- **Recall regression diagnostics (#1365).** Added the standalone pure-stdlib
+  `evaluation/recall_regression_diag.py` diagnostics module, CLI runner
+  (`scripts/diag_recall_regression.py`), offline synthetic fixture documentation
+  (`docs/eval/recall-regression-1365.md`), and unit tests
+  (`tests/test_issue_1365.py`). Separates historical cross-model comparisons
+  (`model_changed=True`) from controlled constant-model runs
+  (`model_changed=False`), preserves one-to-one primary-vs-alias matching and
+  URL path casing, tracks first-drop stage attribution across all ten stages,
+  and breaks down tool misses (`#1383`, `#1378`, `#1384`) and IoC misses/audits
+  (`#1390`, `#1391`, `#1392`, `#1006`/`#1033`, `#1196`/`#1278`,
+  `#1226`/`#1304`) with explicit denominators. Synthetic offline fixtures only
+  (`real_llm_executed=False`); no pipeline defaults changed.
+- **Campaign F1 funnel diagnostics (#1366).** Added the standalone
+  pure-stdlib `evaluation/campaign_f1_diag.py` harness, executable CLI
+  (`scripts/diag_campaign_f1.py`), offline report documentation
+  (`docs/eval/campaign-f1-diagnostics-1366.md`), and unit/CLI tests
+  (`tests/test_issue_1366.py`). Traces expected campaigns across ordered funnel
+  stages plus `insufficient_trace`, separates distinct campaign names from
+  per-document occurrences, classifies unmatched predictions, distinguishes
+  `campaign`, `intrusion-set`, and `threat-actor` types with retyping
+  observations, and checks multi-campaign review/rebuild parity across
+  same-passage and different-passage cases. Defaults to synthetic offline
+  fixtures (`real_llm_executed=false`) under ADR-0060; no live LLM calls were
+  executed and no pipeline defaults changed.
+- **A file name with spaces is read under a "File name" column heading (#1376).** It was read only in a row that
+  starts with "File name". The presentation stability bench now covers this case, and names such as `agent.pdb` that
+  are no domain (#1374).
+- **A CVE of an impossible year is refused (#1661).** `CVE-0000-1234` or `CVE-9999-9999` no longer gives a
+  vulnerability; the Stage 2 report counts it as `impossible_cve_year`. The years kept go from 1999 to the next one.
+- **The quote of a very long URL starts with the URL (#1647).** Beyond 300 characters it was taken from its middle.
+- **`SPACY_MAX_TEXT_CHARS` is read with its range (#1246).** A value out of range gives a warning and the default.
+- **A dotted name is a domain only when its last label is a top-level domain (#1374).**
+  `agent.pdb`, `net.webclient` or `win32.ransom.revil` were exported as domains.
+  The suffix is now checked against the IANA list, embedded for offline use, plus
+  `.onion`, `.bit` and `.bazar`. A name the report writes defanged (`host[.]corp`)
+  is kept whatever its suffix. An internal name written plainly
+  (`dc01.victim.local`) is no longer extracted. The Stage 2 report counts the
+  refused values as `unknown_tld`.
+- **Wrapped SHA-256 hashes in tables and labelled sections stay SHA-256 instead of turning into two false MD5s (#1375).**
+  Stage 2 now carries Markdown table column headers and section headings across
+  every row (including rows split by repeated separators or empty cells),
+  corroborates unlabelled 32+32 pairs against unsplit hashes elsewhere in the
+  document, and shares that context across chunks via `document_hash_context`
+  without widening the 200-character fallback window, so stacked MD5s stay MD5s.
+- **Bare filenames are read in any script, and a fragment of a name is no longer exported (#1376).**
+  `Матеріали_конференції_pdf.exe` is now extracted. A name with spaces is kept whole
+  between quotes, in Markdown code or in a "File name" cell; elsewhere
+  `K-Lite Codec Pack.exe` no longer gives the file `Pack.exe`. The Stage 2 report
+  counts the refused fragments as `partial_filename`.
+- **Shipped-config measurement manifest (#1377).** Added the standalone
+  pure-stdlib `evaluation/shipped_config_manifest.py` manifest model and drift
+  checker, executable CLI (`scripts/check_shipped_eval_config.py`),
+  documentation (`docs/eval/shipped-config-manifest-1377.md`), and unit/CLI
+  tests (`tests/test_issue_1377.py`). Defines the canonical shipped default
+  profile (CyNER off per ADR-0099, spaCy model absent from the default Docker
+  image, GLiNER entity types per ADR-0098, Stage 3t off per ADR-0121, Stage 1f
+  vision `auto`, Stage 2f CVE enrichment off, Stage 3doc tracked per #1403, and
+  #1410 zero-vs-missing call counts), separates `enabled`, `disabled_by_config`,
+  `model_unavailable`, and `skipped` (never a valid ablation), distinguishes
+  `release_build`, `executed_image`, and `dev_run` provenance while excluding
+  non-real-LLM and mock runs per `docs/eval/qualified-summary.md`, computes a
+  deterministic reusable `reference_manifest_id` for #1365, #1366, #1424, and
+  #1435, and tracks synthetic-only handoff scope for #1707, #1708, and #1710.
+  Synthetic offline fixtures only (`real_llm_executed=false`); no pipeline
+  defaults changed.
+- **Conditional second-pass tool recall harness (#1378).** Added the pure-stdlib
+  offline evaluation harness (`evaluation/tool_recall_second_pass_eval.py`) and
+  CLI (`scripts/eval_tool_recall_second_pass.py`) to compare baseline, closed
+  system-tool, and general second-phase arms on fully-read non-truncated chunks
+  while isolating `#971` skips and `#1148` truncations, enforcing exact
+  usage-quote and threat-context checks, routing malware-retyped items to
+  `#1383` and alias collisions to `#1384`, rejecting observable-only
+  justifications, and evaluating explicit abandonment criteria with no live
+  pipeline changes.
+- **Standalone offline evaluation harness for extended SCO objects (#1379).**
+  Added `evaluation/sco_extended_objects_eval.py`, the CLI
+  `scripts/eval_sco_extended_objects.py`, synthetic scenario documentation in
+  `docs/eval/sco-extended-objects-1379.md`, and tests in `tests/test_issue_1379.py`
+  to evaluate phased, default-off context-anchored extraction of
+  `email-message`, `x509-certificate`, `software`, and optional `tool_version`
+  objects offline. Verifies RFC 2606 sender hygiene, zero
+  certificate-thumbprint-as-file-hash leakage, strict `#974` exclusion
+  boundaries, link accuracy, and deterministic STIX 2.1 ID stability with no
+  live pipeline, API, or frontend changes.
+- **Object property infer evaluation harness (#1380).** Added the standalone
+  pure-stdlib `evaluation/object_property_infer_eval.py` harness, executable CLI
+  (`scripts/eval_object_property_infer.py`), evaluation report
+  (`docs/eval/object-property-infer-1380.md`), and unit/CLI tests
+  (`tests/test_issue_1380.py`). Compares `lexicon_only`,
+  `wire_llm_default_off_mock`, and `retire_dead_parameter` across the five
+  governed properties (`threat_actor_types`, `primary_motivation`,
+  `sophistication`, `malware_types`, `goals`), tracks full source provenance
+  and verbatim spans, separates concordant values from competing conflicts,
+  verifies `#1398` analyst rejection/override persistence across rebuilds,
+  performs a read-only static AST wiring audit of `object_property_infer`, and
+  applies an explicit ADR-0139 decision rubric recommending
+  `keep_off_until_annotated_eval` until `#933` annotated gold is measured. No
+  real LLM calls were executed and no live pipeline code or defaults changed.
+- **The review page shows what the model did not read of a report (#1381).** A bar counts those
+  passages by reason (too short, no indicator or known name, no answer, unusable answer), and the
+  Text view marks them; Previous / Next or `n` / `Shift+N` walk them. A filter shows the passages read
+  with nothing found. A report analysed before says the information was not recorded.
+- **The stage report says what Stage 3 did with each passage (#1381).** Its Stage 3 entry holds
+  `passages`: for each passage, its position in the report text and whether something was kept from
+  the model's answer, nothing was, no answer was asked for, only techniques were, or the call failed,
+  with a fixed reason.
+  It holds no text of the report, is served by `GET /api/jobs/{id}` in `stages`, and leaves the
+  exported bundle unchanged.
+- **Entity-type cross-citation evaluation harness (#1383).** Added the
+  standalone pure-stdlib `evaluation/entity_type_cross_citation_eval.py`
+  harness, executable CLI (`scripts/eval_entity_type_cross_citation.py`),
+  offline evaluation report (`docs/eval/entity-type-cross-citation-1383.md`),
+  and unit/CLI tests (`tests/test_issue_1383.py`). Compares `disabled_baseline`,
+  `single_pass_3t`, `targeted_local_excerpt`, and `targeted_bounded_retry`
+  across synthetic scenarios covering tool/malware conflicts (#1365),
+  historical vs active mentions (#952), homonyms, contradictory passages,
+  fabricated quotes, partial-batch retries, repeated-excerpt invariance,
+  human-locked and already-resolved protections, and uncontested entities.
+  Enforces word-for-word quote verification, counter-example retention,
+  call/token/duration/egress limits, and ADR-0121 adoption gating. No real LLM
+  calls were executed and no live pipeline code or defaults changed.
+- **Pre-merge alias conflict guard evaluation harness (#1384).** Added the
+  standalone `evaluation/alias_conflict_guard_eval.py` harness, executable CLI
+  (`scripts/eval_alias_conflict_guard.py`), documentation
+  (`docs/eval/alias-conflict-guard-1384.md`), and unit/CLI tests
+  (`tests/test_issue_1384.py`). Evaluates `baseline_blind_canonical` against
+  `guarded_alias_conflict_check` across 13 deterministic offline scenarios
+  covering true ATT&CK alias equivalence, generic and `Empire`/`EMPYRE`-like
+  `inspired by` distinctions, French `#1389` `stage2g` comparison signals,
+  multi-ID ATT&CK homonyms, contradictory sentences, isolated-marker false
+  positives, negated equivalence, local-split vs shared-dictionary review
+  scoping, relation endpoint integrity, exact duplicate deduplication,
+  ADR-0132 exportability rules, and replay/reversed-order STIX ID stability.
+  No live pipeline code, shared gazetteer entries, or LLM calls were modified
+  or executed.
+- **The bundle evaluation reads IP ranges again (#1385).** Since ranges are written with `ISSUBSET`, the scorer, which
+  read only `=`, counted each of them as missing from the bundle.
+- **An Indicator of an IP range matches the addresses in the range (#1385).** Its pattern
+  now uses `ISSUBSET`, for IPv4 and IPv6; with `=` it matched only an object whose value was
+  the range itself. The id of such an Indicator changes with its pattern, and one already in a
+  supplied STIX bundle stays beside the new one.
+- **An IPv6 range keeps its prefix from the report to the bundle (#1385).**
+  `2001:db8:42::/48` gave no entity, and `2001:db8:42::5/48` gave a host the
+  report does not name. Each is now one `ipv6-addr`, written as in the report,
+  host bits included. A prefix that is not 0 to 128 is refused and listed in the stage
+  report (`invalid_prefix_length`). None of the 616 AnnoCTR and in-house texts
+  writes an IPv6 range, so the effect on real reports is not measured.
+- **Organization role discrimination evaluation harness (#1386).** Added the
+  standalone pure-stdlib `evaluation/org_role_discrimination_eval.py` harness,
+  executable CLI (`scripts/eval_org_role_discrimination.py`), offline
+  evaluation note (`docs/eval/org-role-discrimination-1386.md`), and unit/CLI
+  tests (`tests/test_issue_1386.py`). Evaluates deterministic per-passage
+  classification across seven organization roles (`explicit_victim`,
+  `targeted_attempt`, `compromised`, `report_author`, `hosting_vendor`,
+  `cited_reference`, and `anonymous_unnamed_target`) with exact quote, span,
+  source, optional `#952` report-role tag, optional `#965` section tag, and TLP
+  dissemination markings. Separates `targets` edge emission from organization
+  detection to eliminate Cartesian `actor x org` products, blocks fabricated
+  identities for anonymous targets and bare sector labels aligned with
+  `pipeline/stage2e_gliner.py`, enforces the strictest TLP marking across
+  supporting evidence and edges, and verifies human review gating and rebuild
+  stability across shuffled passage order against a naive co-occurrence
+  baseline. Defaults to ten synthetic bilingual EN/FR offline scenarios
+  (`real_llm_executed=False`); no live LLM calls or pipeline defaults changed.
+- **Table-row file/hash grouping evaluation harness (#1387).** Added the
+  standalone pure-stdlib `evaluation/table_file_hash_eval.py` harness,
+  executable CLI (`scripts/eval_table_file_hash.py`), evaluation report
+  (`docs/eval/table-file-hash-1387.md`), and unit/CLI tests
+  (`tests/test_issue_1387.py`). Evaluates deterministic row-local grouping of
+  CSV, XLSX-like, and reliable PDF table rows into STIX 2.1 `file` observables
+  with verbatim per-cell provenance, strict hex/length validation, wrapped-cell
+  awareness (`#1375`), X.509 certificate thumbprint exclusion (`#1379`),
+  duplicate-name non-merge checks, explicit abstention reasons on contradictory
+  or unreliable rows, rebuild and row-order stability checks, and Stage 4
+  single-pattern Indicator projection counts. Runs offline on bundled synthetic
+  fixtures (`real_pipeline_executed=false`) under ADR-0060 without modifying
+  pipeline defaults.
+- **Add an offline evaluation harness for network-traffic flow proposals (#1388).**
+  `evaluation/network_traffic_flow_eval.py` and `scripts/eval_network_traffic_flows.py`
+  compare a naive first-host baseline against a flow-aware review-proposal strategy
+  on 20 synthetic RFC 5737 / RFC 3849 / RFC 2606 prose and Markdown table scenarios,
+  checking zero direction inversions, zero fabricated ports or protocols, explicit
+  abstention with isolated-observable preservation, exact spans and quotes, and
+  deterministic STIX review-lifecycle integrity without changing runtime extraction
+  or Stage 4 mapping.
+- **French negation and alias formulations (#1389).** Recognize common French
+  denial, passive, and no-evidence phrasing in `pipeline/entity_negation.py`
+  while leaving target/agent-qualified, bounded, partial, and inability clauses
+  undenied. Add French alias-list extraction with context-aware typing
+  (`MALWARE`, `TOOL`, default `THREAT_ACTOR`) and comparison/distinction
+  conflict signals (`AliasConflictSignal`, `extract_alias_comparison_signals`)
+  in `pipeline/stage2g_alias_list.py` without modifying source text or offsets
+  (ADR-0132).
+- **Two URLs that differ only by the case of their path both survive extraction (#1390).** Stage 2 lower-cased
+  a URL when it removed duplicates in one chunk, so `https://demo.example.com/A` and
+  `https://demo.example.com/a` written together left only the first one. Their paths now keep their case, as
+  the merge between chunks already did, with or without a scheme. Run a report again to get the missing URL
+  and its Indicator; the bundle changes only for reports that wrote such a pair in one chunk.
+- **A path written without a scheme is kept beside an e-mail of the same domain (#1391).** An e-mail on a domain
+  removed every `domain/path` of that domain in the same chunk, so the path and its `LIKE` Indicator were lost.
+  Only the occurrence inside the e-mail is excluded now. Run a report again to get the missing path.
+- **A domain written `asp[.]net` is kept, and the technology ASP.NET is still set
+  aside (#1392).** The report was refanged before Stage 2, which then read both
+  the same way. The original spelling now follows each chunk, and the entity cites
+  only the places that wrote it defanged. The same holds for `node[.]js`,
+  `socket[.]io` and the other listed names. A name that only a figure writes
+  defanged is still set aside.
+- **A presentation bench checks that the same report gives the same bundle (#1393).** `python -m evaluation.stability` writes the same content in four layouts (line breaks, chunk limit, repeated page header, table) and reports, stage by stage, where an entity, pattern, relation or citation is lost or added. Three defects it reproduces are marked known (#1390, #1391, #1392): the bench fails when one of them is fixed, so the mark is removed with the fix.
+- **Bare ATT&CK ID resolver harness (#1395).** Added the standalone
+  pure-stdlib `evaluation/attack_id_resolver_eval.py` resolver and evaluation
+  harness, executable CLI (`scripts/eval_attack_id_resolver.py`), offline
+  documentation (`docs/eval/attack-id-resolver-1395.md`), and unit/CLI tests
+  (`tests/test_issue_1395.py`). Resolves bare ATT&CK group (`G####`) and
+  software (`S####`) IDs only inside explicit ATT&CK table headers, label/prose
+  contexts, or verified official `attack.mitre.org` URLs against an offline
+  local catalog snapshot, separates cited IDs from catalog metadata, records
+  explicit abstention reasons (`unknown_id`, `deprecated_id`, `revoked_id`,
+  `ambiguous_id`, `no_attack_context`, `embedded_in_token`,
+  `index_unavailable`), merges matching named mentions without duplication, flags
+  name/ID contradictions without overwriting, emits zero relations from bare IDs
+  alone, maps recognized groups to `intrusion-set` and unknown groups to
+  `threat-actor` (ADR-0142 / #977), and computes precision, recall, type-error
+  rate, and hardware-code false-positive rate with explicit denominators.
+  Defaults to synthetic offline fixtures (`real_llm_executed=false`); no live
+  LLM calls were executed and no pipeline defaults changed.
+- **The passage an analyst selects stays the first mention of the entity in the
+  bundle when it ships under its ATT&CK name (#1396).** An alias lost it, and the
+  report was searched again. Two entities of one name now each keep their own
+  passage.
+- **An entity created from a selection keeps the passage the analyst read
+  (#1396).** Selecting the second "Orion" of a report cites that one: the passage
+  and its sentence become the first mention, also under a normalised name or an
+  ATT&CK technique. The API refuses (409) a selection the report does not hold at
+  that place, and an entity typed by hand has no citation, as before.
+- **The Text view marks the right words after an emoji or another character
+  beyond U+FFFF (#1396).** Each one before a mention moved its highlight by one
+  character.
+- **Add offline remediation extraction evaluation harness (#1399).** Added a
+  standalone pure-stdlib evaluator (`evaluation/remediation_extraction_eval.py`),
+  CLI (`scripts/eval_remediation_extraction.py`), documentation
+  (`docs/eval/remediation-extraction-1399.md`), and tests
+  (`tests/test_issue_1399.py`) to trace stage-by-stage `course-of-action` losses
+  across quote verification, recommendation status classification, duplicate
+  merging, `coa:` prefix resolution, STIX 2.1 `mitigates`/`remediates`
+  validation, generic non-fabrication, and ambiguous-target review routing.
+- **IoC role transition evaluation harness (#1400).** Added the standalone
+  pure-stdlib `evaluation/ioc_role_transition_eval.py` evaluator, executable
+  CLI (`scripts/eval_ioc_role_transitions.py`), offline report documentation
+  (`docs/eval/ioc-role-transitions-1400.md`), and unit/CLI tests
+  (`tests/test_issue_1400.py`). Preserves per-assertion IoC roles with quote,
+  span, source, negation, and optional EDTF date/precision (#957), classifies
+  assertion pairs as `dated_succession`, `contradiction_unordered`,
+  `simple_repetition`, or `negated_assertion` without using paragraph order as
+  chronology, compares against the max-rank baseline (`role_for_entity`),
+  enforces zero automatic revocation, expiry calculation (#698), or global
+  reputation change (#702), and verifies analyst review persistence across
+  rebuilds (#673). Defaults to RFC 5737/2606 synthetic offline fixtures
+  (`real_llm_executed=false`); no live LLM calls or pipeline defaults changed.
+- **Standalone offline evaluation harness for GHSA advisories without CVEs (#1401).**
+  Added `evaluation/ghsa_advisory_eval.py`, the CLI
+  `scripts/eval_ghsa_advisories.py`, synthetic scenario documentation in
+  `docs/eval/ghsa-advisory-eval-1401.md`, and tests in `tests/test_issue_1401.py`
+  to measure strict base-20 GHSA syntax validation, exact GitHub advisory URL
+  hostname checks, bibliography separation, conservative explicit GHSA/CVE
+  linking, `#1143` CVE-enrichment gating, zero fabrication, and deterministic
+  STIX 2.1 `vulnerability` candidate IDs offline. No pipeline, API, or frontend
+  defaults changed.
+- **The review says when a report holds more relationships than the list shows
+  (#1402).** The list stops at 5,000, and the panel gives the number loaded and
+  the total.
+- **A by-type bulk action can no longer exceed the 5 000-line list it was announced on (#1402).**
+  When the entity list of a report is truncated (header X-Truncated, more than
+  LIST_CAP = 5 000 rows), POST /api/jobs/{id}/entities/bulk and /accept-pending answer
+  409 with the server-side total in the detail and write nothing; the refusal is
+  recorded in the audit trail. The review page shows "received / total" (e.g.
+  5 000 / 5 001) in the type rail and disables the by-type accept/reject buttons
+  while the list is incomplete. Reports of at most 5 000 entities are unchanged.
+- **A whole-document relation search that got no answer no longer reads as one that found nothing (#1403).**
+  The Stage 3doc entry of the stage report was `ran` in every case. It is now
+  `failed`, with the cause, when the request failed or the answer was empty or
+  unreadable. The review page shows it, `ctiparsor_jobs_with_failed_stages`
+  counts it (an alert on that metric may fire on reports it used to miss), and
+  the relationships found in each passage are kept. When the model did answer, `outcome` and `proposed` tell
+  "none found" from "none kept by the checks". An unexpected error in this pass
+  no longer fails the whole report.
+- **A worker that dies late no longer pays for the passages twice (#1404).** The answers of the model were deleted from
+  the checkpoint as soon as the last passage was read. They now stay until the result is stored, and the last
+  passages are saved too, with the counters of the stage report. A worker that lost its report neither writes nor deletes the file of the worker that took
+  it over. ADR-0158 says who does what.
+- **Opening the review or the graph no longer reads or downloads the whole STIX bundle (#1405).**
+  A bundle holds its source file twice in base64. The job, bundle summary and
+  ledger routes no longer read it from PostgreSQL, the graph's review view no
+  longer asks for it, and the bundle view receives it without the attached
+  files, through the new `GET /api/jobs/{id}/bundle?attachments=omit`. The
+  downloaded bundle and its ETag are unchanged.
+- **A certain claim and a doubtful one are no longer merged into one relationship (#1406, ADR-0156).** "X uses Y"
+  and "X may use Y" gave one relationship, with the certainty of the longer quote and the dates of both. The surest
+  one now ships with its own dates, and the other waits for review with its quote.
+  When the two passages use two names of one threat, the mapping ledger says why the other is left out.
+- **A passage that states a relationship and one that denies it are no longer merged into one (#1406,
+  ADR-0156).** One was kept, with the dates of both. The statement now ships with its own dates,
+  and the denial waits for review with its quote. When the two passages use two names of one threat,
+  the bundle carries the statement and the mapping ledger says why the denial is left out.
+- **The score of denied relationships is tested from Stage 4 to the verdict (#1407).** The tests
+  build the bundle with the real mapping: a statement and a denial together, two
+  distinct periods, and a denied relationship that the annotation holds. The
+  annotation guide explains `kind_detail`, and the page of the measure gives the
+  two runs of the qualified configuration of 1.0 case by case. No score changes.
+- **Six negated relation cases of the in-house gold are ruled on (#1407).** Two are
+  denials written in the report, four leave the link open; the score names the
+  second kind `inconclusive`. No verdict changes on five archived runs.
+- **Evaluation: `inhouse-negatives` replays the bundles of a run on the negative cases of the gold, with
+  and without the polarity of a relation (#1407).** The score now also reads the modality, the epoch
+  and the source that a bundle really carries, and reports them without scoring them.
+- **Polarity-aware negative relation scoring (`v2-polarity-1407`, #1407).** `evaluation.bundle.project()` now propagates normalized assertion polarity, status, attribution, and temporal window in a parallel `relation_assertions` list while keeping `relations` backward-compatible. `evaluation.inhouse.score()` and `score_bundle()` preserve legacy `negatives` and `relations` unchanged and emit `negatives_v2` (distinguishing `affirmed_violation`, `properly_denied`, `temporal_split`, `contradictory_same_period`, `unknown_status`, and `absent`), `relations_polarity` (excluding solely denied triples with `delta_vs_legacy`), and the offline replay helper `compare_archived_bundles_v1_v2()`. See `docs/eval/negative-relations-1407.md`.
+- **IoC cap-30 overflow batching harness (#1408).** Added the standalone
+  pure-stdlib `evaluation/ioc_batch_overflow_eval.py` harness, executable CLI
+  (`scripts/eval_ioc_batch_overflow.py`), offline documentation
+  (`docs/eval/ioc-batch-overflow-1408.md`), and unit/CLI tests
+  (`tests/test_issue_1408.py`). Compares `baseline_cap_30`,
+  `layout_evidence_1144`, and `bounded_overflow_batches` across synthetic
+  29/30/31/90-observable fixtures, blocks batch-co-occurrence-only links,
+  enforces observable role guards and deduplication, bounds calls/tokens/timeout
+  with explicit unanswered-batch tracking, keeps `input_cap_30_omitted` strictly
+  separate from `#1148` `output_cutoff_1148`, verifies `#1393` permutation
+  invariance, and exports `#1410`-compatible `batch_overflow_1408` counters. No
+  real LLM calls were executed and no live pipeline code or defaults changed.
+- **ATT&CK quote discrimination harness (#1409).** Added the standalone
+  pure-stdlib `evaluation/ttp_discrimination_eval.py` harness, executable CLI
+  (`scripts/eval_ttp_discrimination.py`), offline documentation
+  (`docs/eval/ttp-discrimination-1409.md`), and unit/CLI tests
+  (`tests/test_issue_1409.py`). Classifies competing ATT&CK candidate structures
+  (`cross_domain`, `sibling_techniques`, `parent_vs_subtechnique`,
+  `no_relevant_candidate`), verifies discriminating quote spans with exact
+  character offsets, records proposed/presented/omitted candidate traces (#981),
+  preserves explicitly cited ATT&CK IDs, keeps STIX `subtechnique-of` emission
+  decoupled under #976/#1034, compares `baseline_current`,
+  `parent_fallback_1178`, and `quote_discriminating_detail` with explicit
+  denominators, and exports #960-compatible verifier-bench cases. Defaults to
+  synthetic offline fixtures (`real_llm_executed=false`); no live LLM calls
+  were executed and no pipeline defaults changed.
+- **Per-usage LLM accounting and 3doc harness (#1410).** Added
+  `evaluation/llm_usage_3doc_eval.py`, `scripts/eval_llm_usage_3doc.py`, and
+  `docs/eval/llm-usage-3doc-1410.md` to reconcile bounded per-usage call counts
+  with overlapping interval wall-time vs cumulative duration math, explicit
+  `None`-vs-`0` availability tracking, `#1408`/`#1511` cost isolation,
+  `#1435`/`#1458`/`#705` consumer counter exports, and controlled 3-arm `3doc`
+  net-contribution evaluation without modifying any pipeline defaults.
+- **The names an LLM adds are located with one index of the report, not one each
+  (#1411).** On synthetic reports of 50 names, the pipeline builds 3 indexes
+  instead of 101; the mentions and their sentences are the same.
+  `scripts/bench_mentions.py` measures it.
+- **The text reader finds each mention's entity by id, not by scanning the list (#1412).** A long report with many entities no longer re-scans the whole list for every highlight; what is shown and how it is clicked stay the same.
+- **URL and domain scan growth benchmark (#1413).** Added `evaluation/url_domain_perf_bench.py`, `scripts/bench_url_domain_scan.py`, `docs/eval/url-domain-perf-1413.md`, and unit tests to compare three pure-Python candidate domain-with-path scan strategies (`baseline_linear_scan`, `interval_bisect_search`, `next_char_guard_before_copy`) across `N` vs `4N` synthetic corpora with timing dispersion, peak `tracemalloc` allocations, strict tuple-level parity, and read-only live checks against `pipeline.stage2_extraction` without modifying Stage 2.
+- **The evidence of a URL is a sentence about that URL (#1421).** When a report cites two URLs whose paths differ
+  only by their case, the Indicator of each one now cites its own sentence and lists its own mentions. Before, both
+  cited the first sentence found, and the role the report gives one URL could be given to the other. Domains, e-mail
+  addresses and hashes are still compared whatever their case. Run a report again to get the corrected evidence.
+- **Two URLs that differ only by the case of their path get two review decisions in enrich mode (#1422).** With `https://evil.example.com/A` in the analyst's bundle, a report also citing `/a` had that row filed under the same key as `/A` and auto-accepted with origin `baseline_stix`, a decision nobody took for it; `/a` is now `new`, in the stored rows as in the final bundle. A URL now keys as Stage 4 keys its observable: the scheme and the host fold, the path, the query and the fragment are as written (#289). The baseline's `/A` is also no longer counted as present in the report when only `/a` is cited. Run a report again to get the corrected decisions.
+- **Manual vs assisted STIX pilot protocol and harness (#1423).** Adds a
+  standalone stdlib-only protocol validator and paired comparison evaluator
+  (`evaluation/assisted_vs_manual.py`, `scripts/eval_assisted_vs_manual.py`)
+  with contamination checks, `AB`/`BA` crossover validation, single-analyst
+  bias warnings, active/machine-wait/pause time separation, analyst action
+  totals, seeded percentile bootstrap 95% CIs, and a curated synthetic pilot
+  fixture explicitly tagged `human_pilot_executed=False`. No real human pilot
+  has been executed yet.
+- **Stage ablation matrix harness and reporting model (#1424).** Added the
+  pure-stdlib `evaluation/ablation_matrix.py` model, validation checks, CLI
+  runner (`scripts/run_ablation_matrix.py`), offline synthetic fixture report
+  (`docs/eval/stage-ablation-1424.md`), and unit tests (`tests/test_issue_1424.py`).
+  Enforces non-disableable invariants, execution-report verification, cache
+  compatibility checks, ADR-0060 split separation, and separate tracking for
+  `4b_reference_edges` (#666, #1035) and `4b_comention_marking` (#667, #1174,
+  ADR-0135) with `#933` missing annotations kept separate from unmarked
+  inferences. No real LLM calls were executed and no pipeline defaults changed.
+- **Offline external STIX relation evidence verifier (#1425).** Added the
+  standalone pure-stdlib `evaluation/external_evidence_verifier.py` verifier
+  and evaluation harness, executable CLI
+  (`scripts/verify_stix_relation_evidence.py`), offline documentation
+  (`docs/eval/external-evidence-verifier-1425.md`), and unit/CLI tests
+  (`tests/test_issue_1425.py`). Audits STIX 2.1 relationship evidence without
+  database access across `bundle_only`, `bundle_plus_source`, and
+  `bundle_plus_normalized_text_with_offset_map` modes; distinguishes exact,
+  tolerant, ambiguous, absent, `TLP:RED`-restricted, broken-reference,
+  missing-premise, polarity-mismatch, and endpoint-mismatch outcomes; redacts
+  `TLP:RED` excerpts fail-closed; separates mechanical checks from analyst
+  validation (`mechanical_pass_not_analyst_validation=True`, mechanical
+  `supported=0`); and reports deduplicated evidence precision/recall/F1,
+  completeness, attribution/source-binding accuracy, and a dual-reader
+  agreement scaffold across 11 synthetic portable scenarios. No live pipeline
+  code or defaults changed.
+- **Sécurité (dépendances)** : bump `es-toolkit` 1.52.0 → 1.54.0 (GHSA-mc5p-3gj7-h877 / CVE-2026-144776, injection dans `compat.template`) et `semver` 6.3.1 → 6.3.2 (GHSA-rfgr-cjwv-66j6, ReDoS) dans `frontend/package-lock.json` ; `npm audit` retombe à 0 vulnérabilité, ce qui débloque le job CI « Dependency audit » pour toutes les PR.
+- **Inference settings measured on the 16 AnnoCTR dev reports (#1435).** Passages of 6,000 characters
+  raise the precision of the extraction by 0.034 and take 29 % less time than those of 3,000; an
+  answer ceiling of 1,024 tokens loses recall; parallel calls change the time only, up to 4. No
+  default changes: `docs/eval/llm-inference-settings-dev-2026-12.md` says what is left to confirm.
+- **The inference settings comparison can now run (#1435).** `scripts/compare_llm_inference.py` without `--dry-run`
+  calls a local server through the application's own Stage 3 extraction and writes a report per variant and per
+  document: precision, recall, cut answers, tokens and duration. A redirection of the server is refused, and so is a
+  value that the application would not send as written. No default changes.
+- **Passages stay at 3,000 characters (#1435).** On the whole pipeline, passages of 6,000 characters
+  save 14 to 19 % of the time but bring no gain in quality, and 3 answers were cut on the AnnoCTR dev
+  reports against none. `docs/eval/llm-inference-settings-dev-2026-12.md` gives the scores of both sizes.
+- **LLM inference comparison harness (#1435).** Added
+  `evaluation/llm_inference_bench.py`, `scripts/compare_llm_inference.py`, and
+  `docs/eval/llm-inference-comparison.md` to plan and run bounded OFAT
+  comparisons of supported inference parameters (`temperature`, `seed`,
+  `concurrency`, `max_output_tokens`, `max_chars`) with ADR-0060 split guards,
+  ADR-0097 TLP egress checks, secret redaction, isolated per-variant outputs,
+  and separated quality, performance, and delta tables without modifying any
+  application defaults.
+- **Three optional vLLM request settings for the text calls (#1436).** `VLLM_TOP_P`,
+  `VLLM_TOP_K` and `VLLM_THINKING_BUDGET_TOKENS` add `top_p`, `top_k` and
+  `thinking_token_budget` to the requests sent to vLLM. Unset, the requests do not change.
+  The run config records each one that is set as `sent` or `not_sent` with the reason;
+  whether the server followed it is not known.
+- **Automate HTTPS setup with the built-in Nginx proxy (#1440).**
+  `bash setup.sh --https` configures the Compose `proxy` profile and
+  `docker/nginx/default.conf` in one step: it validates or generates an
+  RSA-4096 certificate with matching SAN, writes `docker/nginx/htpasswd`
+  (bcrypt cost 12, or SHA-512-crypt fallback), updates `.env` idempotently
+  with `CTI_BIND=127.0.0.1`, `API_ALLOWED_HOSTS`, `FORWARDED_ALLOW_IPS=*`,
+  `AUTH_MODE=local` (when unset or `off`), and `COMPOSE_PROFILES=proxy`,
+  validates Compose and Nginx configs, and rolls back from `.env.bak.*` on
+  failure.
+- **The installation diagnostic is judged by the worker that runs the steps (#1442).** With the API and the worker in separate images, the API no longer reports "missing: the openai package" for a worker that has the SDK, and no longer skips the model probe because of it. Each worker publishes its own diagnostic; the API serves the newest one of a running worker and says which worker it is and how fresh it is. Without a running worker, the API probes nothing and says so.
+- **The installation diagnostic proposes the model names the local server serves (#1443).** When `VLLM_MODEL`, `OLLAMA_MODEL`, `LMSTUDIO_MODEL` or `VISION_MODEL` does not match what the server lists, the diagnostic shows the served ids and, when exactly one of them plausibly matches, a copyable `.env` correction. Nothing is applied automatically. A model the server lists but that refuses images is reported as incompatible, not as usable.
+- **The installation probes have configurable time budgets (#1444).** `LLM_PROBE_TIMEOUT_S` (3 s by default) and `VISION_PROBE_TIMEOUT_S` (10 s) bound the whole model probe and image probe, within 1 to 60 seconds. A probe that runs out of time is reported as a timeout, not as an unreachable server or a missing model. The analysis's own `LLM_TIMEOUT` and `VISION_TIMEOUT_S` are unchanged.
+- **An administrator can test the text and vision models from the worker, on demand (#1445).** `POST /api/llm/inference-test` asks a running worker to make one short text call and one image read with the configured providers, each step in its own child process under `INFERENCE_TEST_TIMEOUT_S`; `GET /api/llm/inference-test` gives each step's status and a fixed sentence. No key, URL, prompt or model answer is stored or served. The TLP policy is checked before any request. The test runs under the administrator's active LLM settings, but with its own timeout. Migration 36 adds one table. On the Installation page, an administrator runs the test with a **Run the test** button: the text and the image answers are shown apart, with their result, provider, model, duration and cause, and the request is sent only when an administrator clicks the button.
+- **Administrable LLM settings are versioned, and each analysis keeps the values it was submitted with (#1447).** Ten LLM settings (sampling, timeouts, budgets, JSON schema, vLLM thinking) form a closed registry with their bounds and defaults; a change is stored as an append-only revision, and a job, a rerun or a resumed job uses the revision active when it was submitted. With no revision, nothing changes. `GET /api/settings/llm` shows the effective values to administrators. The worker subprocess applies these values before it imports the pipeline, so `LLM_TIMEOUT`, `LLM_MAX_PROMPT_LENGTH`, `LLM_DOC_MAX_PROMPT_LENGTH`, `LLM_MAX_RESPONSE_LENGTH` and `LLM_MAX_OUTPUT_TOKENS` take effect, and a rerun's `run_config_overrides` on these five names, which had no effect until now, now apply.
+- **Preview and save the administrable LLM settings (#1448, ADR-0149).** `POST /api/settings/llm/preview` says what
+  saving a set would change, names each refused field and the settings that would change, and gives the provider's
+  state from the last published diagnostic; it writes nothing. `PUT /api/settings/llm` saves the set as one revision:
+  it is refused as a whole when a value or a combination is invalid, and answers 409 when another administrator saved
+  first. Administrators only.
+- **Administrators can see, compare and restore earlier sets of LLM settings (#1449, ADR-0150).** The history lists each revision with its author, its reason and what it changed, newest first. Two revisions can be compared, and an earlier one can be restored as a new revision: its values are checked again against today's settings, a value no longer valid is refused until it is set aside, and nothing is written when the restore changes nothing. Analyses already submitted keep the values they were submitted with. Administrators only.
+- **An administrator can choose the text provider and its model from the Settings page (#1450).** The deployment
+  sets the providers that may be chosen with the new `LLM_ADMIN_PROVIDERS`, and keeps their keys and addresses.
+  Unset, only the model of the current `LLM_PROVIDER` can be changed. A new choice is saved only after a worker's
+  inference test of that provider and model. It applies to the next analysis: those already submitted keep theirs.
+  Database migration v37 runs at start-up: stop the workers before the upgrade, as for any migration.
+- **An administrator can change the LLM inference settings from the Settings page (#1451).** Temperature, seed, reasoning,
+  structured output, timeout, total retry time, parallelism and budgets are shown with their unit, their bounds, the
+  value the next analysis would use and where it comes from. A setting the active provider ignores is off, with the
+  reason. The changes are previewed, then saved for the next analysis; each setting can go back to the deployment's
+  value. `LLM_RETRY_MAX_DELAY` is now documented in `.env.example`. Nothing changes until an administrator saves.
+- **The figures' provider and model, the figure and OCR limits and the OCR language can be set from Administration
+  (#1452, ADR-0155).** Figures and OCR have separate blocks and separate states. A new vision model is saved only after
+  a worker read the test image with it, and an OCR language only if no running worker lacks it. Running analyses are
+  not changed. The keys, the server addresses and `VISION_ASSUME_CAPABLE` stay in `.env`.
+- **`VISION_CONCURRENCY`, `VISION_TIMEOUT_S`, `FIGURES_MAX_READ` and `OCR_MAX_PAGES` are now bounded (#1452).** A value
+  out of bounds is read as the default, with a warning. `VISION_CONCURRENCY` above 32 is thus read as 1.
+- **Measured extraction settings recommendation (#1458).** Added
+  `evaluation/settings_recommender.py` and `scripts/recommend_settings.py` to
+  turn comparison reports (#1435) or normalized variant evaluations into either
+  a human-reviewable recommendation (`auto_apply: false`,
+  `requires_human_approval: true`) with diffs, gains, regressions, and limits,
+  or a structured abstention under ADR-0060 split, target compatibility,
+  stability, reliability, contradiction, missing-metric, and tie guards while
+  preserving #1410 zero-vs-missing cost counters. Documented in
+  `docs/eval/settings-recommendation-1458.md`.
+- **The Ollama image takes the fixed `libexpat1` (#1459).** Compose now uses `localhost/ctiparsor-ollama:0.40.25-r3`: build
+  it again before you restart the `ollama` profile. The dependency guide lists the images that wait for their
+  publisher, each with a date to look again.
+- **The open Dependabot alerts are triaged every quarter and before a release (#1459).**
+  docs/dependencies.md says how: group them by advisory, fix the image's locks first,
+  and end each one as fixed or as accepted with a reason and a review date. The
+  candidate dossier does not read these alerts, and docs/releasing.md now says so.
+- **The dependency audit covers the eight Python locks (#1460).** CI's
+  `dependency-audit` job and `make audit` read four of them. Both now run
+  `scripts/audit_locks.py`, which also audits the locks of the API image, the
+  documentation, the OpenCTI check and PyTorch's CPU build. A package the scanner
+  could not look up now fails the audit: `torch+cpu` used to pass unchecked. It
+  is now looked up under its public version. Accepted vulnerabilities are in
+  `requirements/audit-exceptions.toml`, each tied to a version, to the locks it
+  covers and to an expiry date. Three accepted ones are gone, and a fourth
+  was found: the OpenCTI check's lock now takes the fixed releases of opentelemetry
+  and setuptools in place of the ones pycti pins
+  (`requirements/requirements-opencti-overrides.txt`).
+- **Dependabot follows the image of the OIDC test provider (#1461).**
+  `docker/oidc-test/compose.yaml` was in no Dependabot entry and named its image by
+  digest alone. It now has a weekly entry, and the tag of that digest (2.1.10)
+  beside it. The image itself is unchanged.
+- **A daily report says which locked Python versions GitHub does not see (#1462).**
+  Dependabot reads GitHub's dependency graph, which keeps one version of a package per
+  file. `scripts/compare_dependency_graph.py`, run by the workflow
+  `dependency-graph.yml`, compares it with the eight locks. It found two gaps, both on
+  Linux versions hidden by another platform's: `magika 0.6.3` and `torch 2.14.0+cpu`.
+  The report informs and blocks nothing; `make audit` already audits both.
+- **Automated quarterly Python lock maintenance (#1463).** Added
+  `.github/workflows/python-locks-maintenance.yml` and
+  `scripts/maintain_python_locks.py` to regenerate all eight Python locks
+  together on a quarterly schedule (or manually from `main` with an optional
+  `dry_run`), check shared versions and the `ruff`/`reuse` pre-commit pins
+  (#1176), run the `#1460` audit, and propose a single summary pull request
+  with no auto-merge.
+- **Grafana runs from an image without a shell or Alpine packages (#1465).** The `monitoring`
+  profile uses the `distroless` variant of the same Grafana 13.4.1. The admin password still
+  comes from `.secrets/grafana_admin_password`; data and dashboard are kept. If you override
+  `GF_..__FILE` variables in your own Compose file, write `$$__file{path}` there instead: this
+  image ignores the first form without an error.
+- **`setup.sh --https` checks the nginx configuration with the proxy's image again (#1465).** Since that
+  image changed, the check was skipped on a machine without nginx.
+- **Hardened container images: no package manager, Perl, pip or setuid program (#1465).**
+  Both images drop the system tools CTIParsor never runs; the API image also loses the
+  X server and the worker image its copy of Node.js. They are smaller, and nothing
+  changes in how they are started. An image of yours built `FROM` one of them can no
+  longer run `apt-get` or `pip install`: install what you need in CTIParsor's
+  `Dockerfile` instead, above the hardening step.
+- **The images around CTIParsor lose most of their known vulnerabilities (#1465).**
+  PostgreSQL 18.7, Grafana 13.4.1 and Node.js on Debian 13 replace older builds. The
+  capture proxy moves to Squid 7.2 on an image without Perl, bash or a package
+  manager, and the TLS proxy to the official nginx `slim` image. No setting, port,
+  certificate path or volume changes. Run `bash scripts/rebuild_service_images.sh`,
+  then `docker compose up -d`: the database restarts briefly.
+- **The monitoring profile builds Prometheus and keeps only Grafana's signed Prometheus data source (#1465).**
+  Enable `monitoring` in `COMPOSE_PROFILES` and run `bash scripts/rebuild_service_images.sh`
+  before `docker compose up -d`. Allow time to compile Prometheus with an updated Go
+  toolchain. See `docs/operations.md` to restore the full Grafana image for other
+  data sources. Regenerate offline bundles on a connected host.
+- **The API and worker reject conflicting HTTP Content-Length values (#1465).**
+  Both images include the CPython 3.14.11 backport for CVE-2026-147483. The Squid
+  image and the Redis image on the OpenCTI test bench also have updated digests.
+- **The local Ollama image updates glibc (#1465).** Rebuild the `ollama` profile
+  to use `localhost/ctiparsor-ollama:0.40.25-r2`.
+- **PostgreSQL, nginx and Ollama get package fixes at build time (#1465).**
+  On a connected host, run `bash scripts/rebuild_service_images.sh` with your
+  usual `COMPOSE_PROFILES`, then `docker compose up -d`. A pull alone leaves
+  the local images unchanged. For offline installs, regenerate the bundle
+  on a connected host and transfer it with the matching source tree.
+- **GitHub Code scanning can filter Grype alerts by scope (#1465).** Use
+  `tag:ctiparsor-production` for the API, worker and production services or
+  `tag:ctiparsor-test` for development images and test benches.
+- **Compose and test-bench container image scans (#1465).** Added
+  `scripts/scan_compose_images.py` and
+  `.github/workflows/third-party-image-scans.yml` to scan every digest-pinned
+  third-party image across `compose.yaml` (all profiles including `backup`,
+  `proxy`, `ollama`, `monitoring`, and `dev`), `docker/oidc-test/compose.yaml`,
+  and `docker/opencti-test/compose.yaml` directly from its OCI registry without
+  starting any service. Shared digests are deduplicated, `.grype.yaml` stays
+  strictly scoped to CTIParsor's own API and worker images, failed scans fail
+  loudly instead of reporting zero findings, results upload under stable
+  `compose-production-*` and `compose-test-*` Code scanning categories, and
+  `SECURITY.md` documents triage responsibilities. Existing API and worker
+  image scans in `.github/workflows/ci.yml` are unchanged.
+- **NLP model provenance, license, and hash monitoring (#1466).** Added
+  `requirements/nlp-models.toml` covering the five NLP models referenced by
+  CTIParsor (`all-MiniLM-L6-v2`, `gliner_large-v2.1`,
+  `CyNER-2.0-DeBERTa-v3-base`, `en_core_web_lg`, `en_core_web_sm`), the
+  stdlib-only `scripts/check_nlp_models.py` CLI (`inventory`, `verify-cache`,
+  `check-updates`), the weekly `.github/workflows/nlp-models-check.yml`
+  read-only workflow, and `docs/nlp-models.md` documenting offline hash checks,
+  unpinned metadata gaps, index rebuilds, rollback steps, and the mandatory
+  ADR-0060 / #1377 evaluation gate.
+- **An analysis records the version of its data** (#1467): the ATT&CK release and the revision
+  of each public detection corpus, with the number of its rules in the store. It is in the run
+  configuration the API shows (`run_config.data_versions`). What cannot be read is `unknown`,
+  and private corpora are counted without being named.
+- **Track provenance, versions, and integrity of ATT&CK tracks and detection-rule corpora (#1467).**
+  Adds `pipeline/detection/provenance.py`, `scripts/audit_cti_corpora.py`, the weekly
+  `CTI Corpora Integrity` workflow (`.github/workflows/cti-corpora-integrity.yml`), and
+  `docs/detection-coverage.md` to verify ATT&CK track manifests and SHA-256 checksums,
+  inventory public detection-rule corpora while omitting private entries, check upstream
+  updates read-only with offline guards, validate staged tarballs before activation, and
+  create/restore checksum-verified offline rollback snapshots.
+- **The dependency check dashboard shows when each check last passed (#1468).** The weekly
+  summary had no data: every ecosystem read `no_results`. It now gives the date, the commit
+  and the page of the last run that passed on `main`, or the reason why there is none. A
+  check that does not fail on what it finds is not shown as clean.
+- **The dependency check dashboard has run on its schedule (#1468).** The page on maintenance
+  gives that run, and what the summary shows for a late check, an unreadable file, no data
+  and an advisory found in several files.
+- **Consolidated dependency check coverage and freshness dashboard (#1468).**
+  Added `scripts/dependency_dashboard.py`, the weekly read-only
+  `Dependency Check Dashboard` workflow
+  (`.github/workflows/dependency-dashboard.yml`), and documentation in
+  `docs/maintenance-continuity.md` to aggregate all six supply-chain ecosystems
+  (`python`, `frontend`, `container-images`, `github-actions`, `nlp-models`,
+  and `cti-corpora`), track freshness SLAs and expiring exceptions, deduplicate
+  cross-file advisories by shared aliases, enforce a strict five-state status
+  model, and fail closed for maintainer-only output while redacting secret
+  patterns in public summaries.
+- **An exported bundle file no longer stays ahead of the database (#1508).** The
+  file in `output/` is written just before PostgreSQL commits its bundle. When
+  the commit failed, the analysis was cancelled at its end, or the process was
+  killed between the two, the file held a bundle that was never published. It is
+  now rewritten from the stored bundle, or removed when there is none, at once or
+  at the next start of the API or a worker, or at the worker's next sweep. The
+  API never served such a file.
+- **The ADR index, the stage ids and the staleness register agree with the code
+  again (#1509).** The index lists ADR-0144 and 0145, and a test compares every
+  ADR with its row. The documentation names Stages 3t and 3i. A bundle built
+  before entity positions were recorded (#966) says so among its staleness
+  reasons. CONTRIBUTING.md says what closes an issue and when to attach
+  `funnel-compare`; the README links the tutorial at its top.
+  Eleven ADRs whose code is in service are accepted; 0145 (TAXII) stays
+  proposed. The tutorial shows its five screens, an animation and
+  [one recorded run](https://github.com/Stixaly/CTIParsor/blob/main/docs/tutorial/example-llm.md)
+  with a local LLM.
+- **The progress dialog no longer announces a success when the stream closes before the job ends (#1527).**
+  When the progress stream reached its time limit, or the session expired while
+  the job was running, the dialog showed "Complete — ready for review" and
+  ticked the running stage green. It now says that progress updates stopped
+  before the result and that the job may still be running. Only the statuses
+  `for_review` and `completed` read as a success.
+- **Prevent negative attachment sizes in `omit_attachments` (#1528).**
+  Compute `x_ctiparsor_size_bytes` from `len(value.rstrip("=")) * 3 // 4`
+  instead of subtracting `value[-2:].count("=")` after scaling, so
+  padding-only or short malformed base64 values report `0` rather than a
+  negative byte count while preserving exact decoded lengths for valid and
+  line-wrapped base64 payloads.
+- **A bundle whose freshness could not be checked is no longer downloaded without asking (#1529).**
+  When the check failed, the download went on as if the bundle matched the
+  review. The analyst is now told that the check failed and confirms first, as
+  for a bundle known to be older than the review.
+- **The compare view says when the list of reports could not be loaded (#1535).**
+  The selector stayed empty with no message. The error is now shown in the panel.
+- **Return stripped relationship endpoints on creation (#1536).** `POST /api/jobs/{id}/relationships` now returns the trimmed `source_value` and `target_value` that it stores in the database, matching subsequent `GET` responses.
+- **The compare view no longer shows the result of an earlier opening (#1537).**
+  Closing the panel during a comparison and opening it again left the Compare
+  button blocked, then showed the old result with no report selected. The late
+  answer is now ignored and the button is free at once.
+- **The triage table now decides relationships (#1549).** On the Relationships
+  tab, the accept, reject and reset buttons and the A/R/U keys sent the row to
+  the entity route, which failed. They now write the relationship. A held
+  relationship is still accepted on its own card, and the table says so.
+- **An export to an unreachable OpenCTI answers 502 instead of 500 (#1550).**
+  In draft mode nothing is recorded, so the export can be asked again. In direct
+  mode the attempts are recorded, and the export fails after
+  `OPENCTI_MAX_ATTEMPTS` like for any other unreachable destination. A malformed
+  OpenCTI answer no longer causes a 500 either.
+- **The relationship check asks only what it reads** (Stage 3d, #1551). The prompt asked the
+  model to classify each quoted sentence even with `STIX_VERIFY_HOLD_NON_STATEMENT=false`,
+  the default, where the answer is not used. The instructions, the field and its schema are now
+  sent only with the option on.
+  Measured on eight seeds of a local model, the two prompts show no difference (docs/eval/verify-context-1551.md).
+- **A malformed redirect from an OpenCTI destination answers 502, not 500 (#1552).**
+  A `Location` header that is not a valid URL (bad IPv6 literal, port out of range)
+  is now refused as a destination error, so the export fails like any other refused answer.
+- **An OpenCTI or TAXII server that sends its answer one byte at a time is cut off (#1553).**
+  The headers of an answer to a push, then its body, must each arrive whole within
+  `OPENCTI_TIMEOUT_S` or `TAXII_TIMEOUT_S`; before, the timeout started again at every byte
+  received. The push then fails and is not sent again by itself, since the server may have
+  accepted it.
+- **A malformed TAXII discovery or redirect answers 502, not 500 (#1554).**
+  An API root or `Location` header from the TAXII server that is not a valid URL is now refused
+  as a server response error, like the other malformed TAXII answers.
+- **A TAXII batch whose answer was lost is not sent again blindly (#1556).** The client then asks the server which
+  objects of the batch it holds, and sends the others only. When it cannot ask, it stops and says that the state of
+  the batch is unknown.
+- **The OpenCTI preview tries every address of the destination (#1557).** When the first one accepted
+  no connection, the preview answered `unverified` although the export would have worked. The total time
+  of the preview does not change.
+- **The database password no longer appears in the startup log or in a connection error (#1558).**
+  The job store line shows only the host, port and database of `DATABASE_URL`, however the password
+  was written. The container banner says only whether the variable is set, and the errors about an
+  unusable `DATABASE_URL` no longer repeat it.
+- **Bundle comparison keeps the case of names and file names (#1559).** Only hashes, domains, URLs, e-mail addresses and IP literals are compared without case, so `Emotet.V2` and `emotet.v2` are now different objects.
+- **OCR_LANG refuses a language named twice in another case (#1560).** `eng+ENG` used to be saved, then made the OCR step of every job that used it fail.
+- **A job cancelled while its process starts keeps its process handle (#1561).** The loop's stop pass leaves a job whose process is still starting to the next pass, so the process is counted and can be stopped.
+- **Orphan export files and expired jobs are swept in the first hour after a start (#1562).** The first sweep used to wait for an hour of uptime after a reboot.
+- **A job that has finished is never put back to work by a late process (#1563).**
+  A run starts only on a queued or processing job.
+- **A job that fails gives up its worker lease (#1563).** Its worker and heartbeat are cleared with the status, as on the other exit paths, so a late stamp cannot bring it back to processing.
+- **A transaction opened inside another one is refused instead of committing the outer work (#1564).** No code path nests them today; a failed rollback also no longer replaces the error that caused it.
+- **A failed cluster lookup no longer stops a start whose migrations have committed (#1565).** The cluster record is skipped and logged when the database address cannot be read, as its own docstring already promised.
+- **A lost connection during a migration no longer hides the migration error (#1566).**
+  The two statements that end a migration fail too on a dead connection. Their error is now logged,
+  and the one that made the migration fail is the one reported.
+- **The API answers at `http://[::1]:8000` (#1567).** `[::1]` is in the default `API_ALLOWED_HOSTS`,
+  but every request with an IPv6 address in its Host header was refused with 400.
+- **Two renames of one entity at the same time no longer leave its relationships
+  on a name that is gone (#1568).** The second one starts from the name the
+  first one wrote.
+- **An OpenCTI push of a job with an unrecognized TLP answers 409, not 500 (#1570).**
+  A stored TLP outside the known levels (a legacy row) is refused before anything is sent,
+  as the preview already refused it. Known TLP levels are checked as before.
+- **A grouped accept never takes an entity that the pipeline is holding for
+  review at that moment (#1572).**
+- **A grouped accept never takes a relationship held for review, even one held
+  a moment before (#1572).** The check is now part of the write.
+- **A rebuild request is refused when the job became active after it was read (#1574).**
+  The 409 and the revision of a finalize request are now decided under the job's row lock,
+  as the status and revisions it writes are. A job claimed between the read and the lock
+  answers 409 and gets no rebuild row.
+- **A rerun refused for a full queue leaves no progress event behind (#1575).**
+  The refused child's progress events are deleted with its row. Before, each refused rerun
+  left its final event in the store, since that table has no foreign key.
+- **The warning about an unknown database address no longer quotes a raw
+  exception (#1576).**
+- **The worker's log lines no longer quote the text of a database error (#1576).**
+  They give its class and SQLSTATE, as the text can hold a part of the report.
+- **Database errors logged by the job routes no longer quote the report (#1576).** The text of a PostgreSQL error can hold the row it refused. The job, rerun, metrics and policy routes, the queue and the health check now log the error class and SQLSTATE only.
+- **Rate limits hold with several API processes and across a restart (#1577).** Each process counted in its own
+  memory, so `API_WORKERS=4` allowed four times the quota. The counters are now in a small table of the database
+  (migration 39, applied at the next start). While the database does not answer, each process counts by itself.
+- **An anonymous client can no longer fill the disk through the audit log (#1578).** Each refused anonymous
+  request wrote one JSON line, without a limit. The lines are now limited to 60 per minute and per API process,
+  and one line gives the number of those left out. Failed sign-ins are still all recorded.
+- **The API refuses other machines when it was started without its guard (#1579).** A bare
+  `uvicorn --host 0.0.0.0` with `AUTH_MODE=off` served everyone, with only a warning. Each request is now judged
+  by the address it arrived at, under the rules of the start guard: it gets 503, and the log names the setting to
+  change. `run_api.py` and the Compose stack behave as before.
+- **Calibration counts an IoC the report does not contain as wrong (#1580).** The calibration report of the IoC layer (ADR-0134) counted every predicted IoC that is neither in the gold nor an observable as right, which overstated precision, ECE and the auto-accept share. It now counts it as wrong, leaves out the gold observables the run extracts, and no longer scores host artifacts the gold does not annotate, as `inhouse.score` does.
+- **Calibration matches entities one-to-one, as the official score does (#1581).** Two predictions of the same gold entity (for example "APT28" and "APT 28") both counted as right in the calibration report. Only the pair the official matching picks is right now, so calibrated precision no longer exceeds the official score.
+- **Funnel noise leaves out predictions matched through an alias (#1582).** A predicted entity that matches a gold entity by one of its surface forms was listed as noise, labelled as a partial match. It is a true positive of the score, so it is no longer counted as noise; only a strict partial containment of a gold form is still listed as noise.
+- **Entity precision after review ignores accepted IoCs (#1583).** The "entities after review" score counted each accepted IoC or domain as a false positive. It now scores only the entity types the layer annotates, as `inhouse.score` does.
+- **The IoC diagnosis no longer crashes on a run recorded without a bundle (#1584).** A run record written without a bundle has no indicated list; its Indicator layer is now left unmeasured, as in `inhouse.score`, instead of raising a TypeError.
+- **The IoC false-positive report no longer ends with a fixed conclusion (#1585).**
+  The text about the LLM question described one earlier run and was printed for every run. The report
+  now gives the counts only.
+- **The d3-force types come from the official package (#1586).**
+  A local declaration shadowed the types of d3-force and hid type errors in the
+  graph code. It is removed; the package types are used.
+- **`make lock` and `make audit` run digest-pinned images (#1587).** They used floating `python` and `node` tags. They now read the pinned images from the `Dockerfile`, as do `make npm-outdated` and `make npm-update`, which therefore use its Node version.
+- **Two different type answers for one entity name hold it for review (#1588).**
+  Stage 3b used to let the last of several answers for the same candidate decide its type.
+  Now two answers that give different types send the entity to review with the reason
+  "type verification answers conflict" and it is not dropped; identical answers count once,
+  and for one type the first citation the code can verify is kept.
+- **The migration check reports the files a migration adds (#1589).** `scripts/check_migration_from.py` compared only the files it had before the migration, so a new file in the state directory went unnoticed. It now reports it as added, as its documented step 8 says.
+- **Inference bench: a variant is compared on the documents both sides scored (#1590).** One that
+  failed on the hard documents could show a quality gain. The report says how many documents
+  were compared.
+- **An expired session sends to the sign-in page again after authentication was off for a while (#1591).**
+  The page redirects only once per session; with authentication off, nothing allowed it to do so again.
+- **The OpenCTI qualification workflow does not keep its token in the checkout (#1592).** Its two `actions/checkout` steps now set `persist-credentials: false`, as every other workflow of the repository does.
+- **A passage with very long lists of known names keeps its text and its question
+  (#1593).** The lists could fill the prompt, which then lost the passage and the
+  answer format. They are now shortened, and the log says by how much.
+- **A damaged bundle manifest now stops the build (#1594).** When `attack_manifest.json` is truncated, unreadable or not a JSON object, `build_indexes` refuses to ingest a bundle found in a search directory, as it already does when the manifest pins a different sha256. A missing manifest still means nothing is checked.
+- **An incomplete AnnoCTR copy is refused (#1595).**
+  Without an annotation file, its reports were scored against an empty gold. Loading now stops and
+  names the missing file.
+- **A detection rule in an unknown format no longer empties the review page (#1596).**
+  The rule store accepts any text as a format. The Detections tab now shows such a rule under
+  the name of its format, without a colour of its own.
+- **Every CI job has a time limit (#1598).** A stuck step held a runner for up to
+  six hours.
+- **The browser-journey helper drops only the databases it creates (#1599).** `scripts/browser_e2e_db.py` checked only the prefix of the database name before building a DROP statement from it. A name must now match the exact shape `create` gives.
+- **Dragging one entity to another opens one panel, for those two entities
+  (#1600).** The text selected on the way could open a second one, or replace the
+  entities.
+- **A model reply without any answer counts as a failed request (#1601).** A
+  content filter was reported as "the model found nothing".
+- **The Makefile comment for the database password file is correct (#1602).** It said the file is 600, while the recipe sets 644 and the directory 700, as `setup.sh` does. Only the comment changed.
+- **The IoC layout analysis reads bundles with the same checks as the other readers (#1603).** It refuses a bundle outside the run folder or one whose hash does not match the run record, and it names the records it cannot analyse (processing error, no ledger) instead of stopping on them.
+- **Bundles are indexed in the domain of their option (#1604).** `scripts/build_indexes.py` took the ATT&CK domain from the file name, so a bundle passed with `--enterprise` under another name was indexed as `unknown`. The domain now comes from the option.
+- **An entity added from a defanged value is stored clean (#1605).** `evil[.]com`
+  in the text gives `evil.com`, as the extraction does. Names and command lines
+  keep their characters.
+- **The LLM diagnostic cache drops its expired answers (#1606).**
+  Each write removes the answers older than their 60-second lifetime, so a long-running API
+  process no longer keeps one answer per settings set it ever saw.
+- **A `DATABASE_URL` with an unsupported scheme stops the start with a clear message (#1607).** It used to end in a raw traceback before the server bound its port; the message names the required `postgresql://` scheme and leaves the URL out, since the URL can hold the password.
+- **The two-pass comparison no longer stops on a document the gold does not have (#1608).** Such a document is left out of the score and named in `documents_without_gold` in the report.
+- **A campaign name accepted by the keyword fallback is counted (#1610).**
+  Stage 3b still accepts a campaign that shares one significant word with the report. Each such
+  acceptance is now counted as `campaign_keyword_fallback` in the LLM statistics of the run.
+  The stage report does not show the count yet.
+- **Documentation links with a space in angle brackets are checked (#1611).** `scripts/check_doc_links.py` did not read a Markdown link whose destination is written between angle brackets and contains a space, so a broken link of that form passed. It is now checked.
+- **The evaluation guide says how a macro average counts an empty document (#1612).**
+  A document with gold and no prediction counts as precision 0. The calculation does not change.
+- **An ATT&CK Navigator layer no longer scores a technique under every tactic
+  (#1613).** A technique whose STIX object names no tactic of the exported matrix
+  was drawn in all of them. It is now left out and counted in the layer's
+  description, under "no valid tactic for this domain".
+- **Re-running the atom backfill keeps the store consistent (#1614).** `scripts/build_rule_atoms.py` kept a stale platform when a rule lost its platform, and it deleted the atoms of a Sigma body it could not re-read. The platform is now rewritten for every rule, and the atoms of an unreadable body are kept.
+- **Every file of a drop is used or named (#1615).**
+  The New report window takes the first document of a drop. The other documents, and the files whose
+  format is not supported, are now listed as not used, as it already did for a second bundle.
+- **AnnoCTR mentions of a repeated passage get their own offset (#1617).**
+  A caption written twice in a report gave both annotations the first offset. Two techniques
+  annotated on one passage still share its offset.
+- **The lint panel reports a dangling granular marking reference (#1618).**
+  A `marking_ref` inside `granular_markings` that points to a missing object is now a
+  warning of rule L01, as a dangling `object_marking_refs` already was. The check is
+  informative and does not block the export.
+- **The backup and migration checks cannot hang or hide their verdict (#1619).** The commands of `scripts/check_backup_restore.py` and `scripts/check_migration_from.py` now time out after 30 minutes, and a failed clean-up DROP no longer replaces the verdict with a traceback. The databases left behind are named in the output.
+- **Graph zoom with the mouse wheel has the same speed in Firefox (#1620).**
+  Firefox reports wheel steps in lines rather than pixels, so one notch zoomed
+  about 30 times slower there. The zoom now scales those steps.
+- **The argument patterns of `gazetteer_context_rules.json` go through the regex guard
+  (#1621).** They were compiled apart from the other patterns read from data (ADR-0049).
+- **Stability diagnosis: an IoC lost at ingestion is no longer hidden by a longer one (#1622).** The presence test at ingestion matched a substring, so `192.0.2.1` counted as present inside `192.0.2.10`. It now matches a whole token, as the other stages do.
+- **Export signatures: a non-ASCII digest is refused (#1623).** In a signature file or a trust
+  store it raised an error instead of the `refused` answer.
+- **Select all in the margin skips hidden groups (#1624).**
+  Select all no longer selects the entities of a group you hid, so Accept or
+  Reject no longer applies to rows you cannot see.
+- **`build_detection_index.py --strict` refuses a partial rule store (#1625).** The script printed the corpora it skipped and the files it could not read, then exited 0. It still does by default; with `--strict` it exits 1.
+- **Near-duplicate detection finds identical short texts (#1626).** Two identical texts shorter than five words had no shingles and were never reported. Equal normalised text is now reported as a duplicate.
+- **Export signatures: a retired key must have an end date (#1627).** A trust store that declares
+  one without `not_after` is refused: the key went on verifying signatures for ever.
+- **"Us" opening a sentence is no longer a location (#1628).**
+  The pronoun was read as the United States, because the country table matches "us" in any
+  case. Only the abbreviation "US" is a place now.
+- **Smoother relationship arrows while scrolling (#1629).**
+  The arrows of a long report are recomputed once per animation frame during a
+  scroll, instead of on every scroll event.
+- **The OSV floor check reads every non-lock requirements file (#1630).** `scripts/check_requirement_floors.py` read five fixed files, so the floors of the API and OpenCTI requirements were never checked. It now reads every `requirements*.txt` except the locks.
+- **Language bench: a rate nothing was measured for reads "not measured" (#1631).** It read 100 %.
+- **An infinite confidence shows as a dash in the summary (#1632).**
+  The summary crashed on an infinite confidence; it now shows "—", as it already did for a
+  NaN.
+- **A malformed entry in the ATT&CK index is skipped, not raised on (#1633).**
+  An entry without a string id and name is dropped when the index loads, with a logged
+  count, so the lookups and the search keep working on the others.
+- **The "same first 180 characters" ratio counts pairs on both sides (#1634).**
+  `python -m evaluation.ttp_exact_errors` counted some confused techniques twice, and divided pairs
+  by predictions, so the ratio could pass 1. Both sides now count each pair of a gold technique and a
+  wrong prediction once.
+- **The unescape equivalence check fails when it compares nothing (#1635).** `scripts/check_unescape_equivalence.py` skipped the YARA rules its parser rejected and printed OK even when no literal was compared. It now fails on an unparsed rule or on zero literals checked.
+- **The copy note timer is cleared with the triage table (#1636).**
+  The timer of the "Copied" note in the triage table is cancelled when the table
+  is unmounted.
+- **Gazetteer policy: the trace counts every occurrence (#1637).** In shadow mode it stopped at
+  the first occurrence of a name, so the counters of the stage report were too low. In apply
+  mode it now also lists the repeated occurrences the policy lets through. A paragraph is read
+  once, however often a name is repeated in it.
+- **A repeated gazetteer name no longer claims a span the context policy withheld (#1637).**
+  In apply mode, a later occurrence of a name already found is now judged by the policy
+  first: a lowercase form it withholds is no longer attached to that entity as a mention,
+  and its withholding is traced.
+- **A nested reference to a merged baseline object follows the merge (#1638).**
+  When a CTIParsor object refers to an object that the baseline holds under another id,
+  the reference is now rewritten at any depth (for example in a granular marking or a
+  custom property), not only at the top level, so no bundle keeps a reference to an id
+  that is no longer shipped.
+- **The negative-case simulation reads only the claims of the verifier prompt (#1639).** A numbered line of the report text that looks like a claim was parsed as one, which could raise a KeyError or attribute a verdict to the wrong claim.
+- **The quarterly lock update no longer overwrites commits made by hand on its
+  branch (#1640).** It pushes only when the last commit of the branch is its own,
+  and says what to do otherwise.
+- **Coverage no longer blanks on a malformed bundle (#1641).**
+  Entries of a report's STIX bundle that are not objects are skipped, as the
+  Graph page already does, instead of crashing the Coverage page.
+- **Matching names in a long run of text without a blank no longer slows down quadratically (#1642).**
+  The gazetteer policy checks that a name is not part of a URL. It now reads the URLs of a text
+  once, instead of once more for every name and every URL start. The names found are the same.
+- **The export and the STIX rules share one list of domain object types (#1643).**
+  The export's own list lacked `grouping`, `malware-analysis` and
+  `observed-data`. No bundle changes: the mapping builds none of them.
+- **No double delete of a relationship in the Graph editor (#1644).**
+  The Delete button of a relationship is off while its delete request is in
+  flight, so a double click no longer shows a false "Not deleted: 404" error.
+- **A campaign-context source that is missing or unreadable is named in the report (#1646).** Its document was measured with an empty context without any trace. It now prints a warning and is listed in `campaign_context_unreadable` in the JSON output.
+- **A second pass that breaks no longer costs the first one** (Stage 3e, #1648). When the
+  consensus call, or the comparison of the two results, stopped on an error, the passage was
+  read again from the start, and could end as not analysed. The result already read is kept,
+  and the pass counts as unanswered.
+- **Removing a corpus asks for confirmation (#1649).**
+  Settings asks before removing a corpus, and its Remove button stays off while
+  the removal is in flight, so a double click no longer reports a false failure.
+- **A source that cannot be read is named in the IoC diagnosis (#1650).** Its false positives were filed silently as figure or OCR causes. The document is now left out of the cause table and named in `unreadable_sources`, with its error.
+- **The weekly NLP model check turns red when a pinned model moves (#1651).** `check_nlp_models.py check-updates` takes `--fail-on-drift`, which exits 1 when a pinned revision or a licence changed upstream. A model without an approved revision has nothing to compare and stays in the summary only. The workflow passes it with `--fail-on-error`, so a source that cannot be read is red too.
+- **A .txt or .md file in UTF-16 is read as text (#1652).**
+  Notepad's "Unicode" files used to come out with a NUL between every character. A byte
+  order mark selects UTF-8, UTF-16 or UTF-32. From the command line, UTF-16 without a mark is
+  recognised when most of its characters are ASCII; the upload still refuses such a file.
+  Damaged bytes, and a text that still holds NULs, are noted as an incomplete read.
+- **The LLM schema journal is read bounded, and an invalid line is refused by its number (#1654).** A `calls.jsonl` larger than the run-file cap is refused, and a line that is not JSON stops with its line number instead of a traceback.
+- **Resetting the policy asks for confirmation (#1655).**
+  The Reset button of the Policy page replaces the whole stored policy with the
+  default model. It now asks first, and saves nothing when you cancel.
+- **The API contract records the allowed values and the default of a whole body or response (#1656).**
+  Only those of its fields were kept, so such a change would have gone unnoticed. No current
+  route has any: the recorded contract does not change.
+- **Drop folder: two files of one name are both kept (#1658).** Two workers could overwrite each
+  other's file in `done/` or `rejected/`, or a new deposit in `incoming/`.
+- **Bundles are read bounded in the evaluation (#1659).** A bundle larger than the score-report cap (50 MiB) is refused before it is read, in the bundle reader used by the run scores and in the calibration.
+- **Dashboard actions are independent per report (#1660).**
+  While one report is being deleted, cancelled or run again, the buttons of the
+  other reports keep working instead of doing nothing.
+- **Drop folder: a line or a journal cut by a crash no longer stops every run (#1662).** The line is
+  ignored with a warning. A claim whose journal is unreadable goes to `rejected/`, as its
+  marking is lost.
+- **Drop folder: a disk that fills up just after a deposit is enqueued no longer enqueues it twice
+  (#1662).**
+- **The `balanced` objective of the settings recommender compares like with like
+  (#1663).** It added a difference in F1 points to relative gains in time and
+  tokens. The three are now relative to the baseline, so its advice can change.
+- **The PyPI lock rewrite refuses a pin it cannot read (#1664).** `scripts/lock_pypi_hashes.py` skipped a pin with extras or without the continuation backslash, which would keep it without hashes. It now stops and names the line, and it replaces the lock through a temporary file.
+- **An unknown address shows a page, not a blank window (#1665).**
+  An address that matches no page now says so and links back to the dashboard,
+  instead of an empty window with no sidebar.
+- **The Dashboard and the comparison list show every report (#1666).** They
+  stopped at the 500 most recent ones.
+- **TAXII conformance check: an empty suite is a failure (#1667).**
+- **Drop folder: a file another worker moved is skipped, and directories on two filesystems are
+  refused with a message (#1668).** Both stopped the worker with an error.
+- **"Use of stolen credentials…" is no longer read as advice (#1669).** Stage 2c leaves out sentences that open with an advice verb such as "Use" or "Review". A capitalised verb followed by "of" is a noun, so the sentence is now a candidate for a technique.
+- **A render error shows a message, not a blank window (#1670).**
+  An unexpected error while a page draws now shows a short message with a way
+  back to the dashboard, instead of an empty screen. The technical detail stays
+  in the browser console.
+- **Promotions and exclusions follow across browser tabs (#1671).**
+  A rule promoted or excluded in one tab now shows up in the other tab of the
+  same report, so the detection export matches what is on screen.
+- **Drop folder worker: it exits 1 when a deposit waits for disk space (#1672)** or is on another
+  filesystem, and 2 when the layout is refused. It always answered 0.
+- **Priority queue model: its history is bounded and the caller's role is required (#1673).** The
+  role was `admin` by default.
+- **An address of the wrong family no longer becomes an observable (#1674).** An
+  IPv6 value could ship as `ipv4-addr`, and any text as `ipv6-addr`.
+- **Bundle rebuild status is right in development (#1675).**
+  Under React StrictMode, the wait for a rebuilt bundle was cancelled at once in
+  development, so a stale bundle could be shown as current. The wait now keeps a
+  live signal.
+- **Two different floors for one package are refused (#1676).** `scripts/check_requirement_floors.py` kept only the last floor it read for a package, so an earlier, different floor was never checked. The check now stops and names both files.
+- **Following a long analysis no longer gets slower as it goes (#1679).** The page keeps the last event of
+  each stage, and of the live graph only what is new, instead of every event received.
+- **vite.config.ts is type-checked (#1680).**
+  The end-to-end TypeScript project now includes vite.config.ts, so a type error
+  there is caught by `npm run typecheck`.
+- **CI checks the frontend with Node 26, the version that builds the image
+  (#1681).** It used Node 24.
+- **Figures with the same box on the same page keep their reading order (#1682).**
+  Their ordinals no longer depend on which read finished first, so a re-run numbers them the
+  same way.
+- **The HTML encoding prescan reads 1024 bytes, not 1024 characters (#1683).**
+  A declaration after the first 1024 bytes of a UTF-8 page with many multi-byte characters
+  is no longer honoured, as a browser would not honour it.
+- **A technique named once with its ATT&CK id and once without is one object
+  (#1684).** The bundle held two `attack-pattern` objects, and relationships
+  reached only one of them.
+- **The IoC coverage check no longer reports traffic as missing because of the
+  case of its host (#1685).**
+- **A long figure span no longer hides the spans nested in it (#1686).** The figure span overlap invariant of `scripts/audit_store_invariants.py` compared each span only with the one before it, so a long span with several short spans inside it was counted once. It now keeps the furthest end of the job's spans.
+- **An audit check that raises now fails the audit (#1687).** A database error or an unexpected value during an invariant check of `scripts/audit_store_invariants.py` or `scripts/audit_bundle_invariants.py` was reported as SKIP, so the script could exit 0 without checking anything. It is now a FAIL of error severity, whatever the severity of the check, and the script exits 1. A table or column that is missing is still a SKIP.
+- **A failed release preparation leaves the tree as it was (#1688).** When `scripts/release.py prepare` failed while writing a file, the files already written kept their new content and the fragments were not removed, so a second run could list the same entries twice. The files are now put back and the error is reported.
+- **A changelog entry that would not ship is refused (#1689).** `scripts/release.py` ignored any file in `changelog.d/` whose name did not match `*.md` in lower case, and any folder. It now refuses them, naming the file. Hidden files are still ignored.
+- **The provenance audit exits 1 on a verdict of failure (#1690).** `scripts/rebuild_bundle_provenance.py` printed that an edge had no evidence label or that the pinned-edge cap was exceeded, and still exited 0. It now exits 1 in both cases.
+- **The SQLite migration scripts report every lost row (#1691).** With `--append`, a source row that conflicts with another row of the target was dropped, and the count check could miss it because the target already held other rows. The same went for progress events whose number another job already used. The scripts now look for each source key in the target, name the table and exit 1.
+- **Export signing keys: the command says when the private key file may be readable by others
+  (#1692)**, as on Windows, where the 0600 mode is ignored. A file that already existed is
+  restricted before the key is written.
+- **A script that prints JSON no longer mixes log lines into it (#1698).**
+  Importing the package configured logging on stdout, so a warning logged during the import
+  corrupted the output of a script such as `check_taxii_conformance.py --json`. The import now
+  logs to stderr. The API server, the worker, the job processes and the `api.migrate` and
+  `api.admin` commands still log to stdout.
+- **A page whose scripts keep sending requests no longer holds a URL capture (#1700).** With page
+  JavaScript enabled, such a page kept the browser working long after the time limit, and nothing
+  could stop it. Each capture now runs in a process of its own, which is killed with its browser
+  after 45 seconds. No network request is sent after that.
+- **Relation FN first-loss reconciliation (#1724).** Added the standalone
+  pure-stdlib `evaluation/relation_fn_reconcile.py` harness, executable CLI
+  (`scripts/reconcile_relation_fn.py`), report documentation
+  (`docs/eval/relation-fn-reconcile-1724.md`), and unit/CLI tests
+  (`tests/test_issue_1724.py`). Reconciles bundle scores (`relations.stated`),
+  stage reports, and decision ledgers by `(doc_id, canonical_oriented_triple)`
+  with zero unexplained count discrepancy checks, marks archives lacking
+  `bundle_relations` explicitly as `non_comparable`, cancels drops restored by
+  later recoveries, tracks concurrent causes without double-counting, separates
+  attested causes from unverified hypotheses while keeping `indeterminate` in
+  the denominator, isolates denied assertions from positive FN counts, and
+  reports optimistic recoverable recall upper bounds `k / (TP + FN)`, paired
+  family-level bootstrap CIs (`seed=13`), and Cohen's kappa. Defaults to
+  synthetic offline fixtures (`real_llm_executed=false`) under ADR-0060; real
+  archived replay and blind human audit remain pending.
+- **Event-grouping evaluation prototype (#1725).** Added the standalone
+  pure-stdlib `evaluation/event_grouping_eval.py` harness, executable CLI
+  (`scripts/eval_event_grouping.py`), report documentation
+  (`docs/eval/event-grouping-eval-1725.md`), and unit/CLI tests
+  (`tests/test_issue_1725.py`). Evaluates `current_triples`,
+  `enriched_triples_1406`, and `event_grouped_roles` on frozen intermediate
+  passages with separate `oracle_boundaries` and `predicted_boundaries`
+  reporting, `no_coreference`/`no_time`/`no_extended_context` ablations,
+  partial temporal intervals without date fabrication, explicit STIX
+  projection-loss logging, one-to-one text-anchored matching without requiring
+  explicit triggers from triple arms, explicit zero-denominator
+  `not_measurable` handling, and paired family-level bootstrap CIs
+  (`seed=13`). Defaults to bilingual FR/EN synthetic offline fixtures
+  (`real_llm_executed=false`) under ADR-0060; no new STIX type is shipped and
+  real annotated corpus evaluation remains pending under #933.
+- **Offline L1-L5 detection evidence matrix (#1726).** Added a pure-stdlib
+  read-only prototype (`evaluation/detection_evidence_matrix.py` and
+  `scripts/eval_detection_evidence.py`) evaluating Sigma, Suricata, and YARA
+  detection-rule evidence across five independent dimensions (L1-L5) with
+  expiration, revision-mismatch, no-inference, and pseudonymized export checks.
+  Existing artifact-level coverage scores and ADRs remain unchanged.
+- **OpenCTI test stack: platform, worker and pycti 7.261224.0 (#1750, #1814).** Dependabot now proposes the
+  platform and its worker together, and a test refuses two versions. The import check compares the Report's date to
+  the millisecond OpenCTI keeps, and accepts that a surer object already in OpenCTI keeps its own markings
+  (ADR-0144). Dependabot no longer proposes TypeScript 6.1 or later, which `typescript-eslint` refuses.
+- **An exact quote is found again when the PDF cuts a word at the end of a line (#1759).** The checks of the
+  relationships, the techniques, the entity types and the object properties compared the sentence of the model
+  with a text where "com‑" and "panies" were two words, and said that the quote was not in the report. The
+  sentence is also located, so it can be highlighted. This can change the bundles built from a justified PDF.
+- **A long block without spaces no longer exhausts the memory (#1791).** GLiNER (Stage 2e) received a word whole,
+  whatever its length. A report with an inline base64 image of 133,376 characters took 14.7 GB and was killed. Such a
+  word is now cut into overlapping pieces within `GLINER_CHUNK_TOKENS`. The other reports are read as before.
+- **CI runs the unit tests in six parallel shards (#1821).** The
+  `Fast tests (lint + type check + unit tests)` check no longer runs about
+  15,000 tests in one 35 to 48 minute job: one plan splits the test files
+  across six runners, balanced on recorded timings, and the check fails unless
+  every test the suite collects ran exactly once, the merged coverage meets the
+  same floors, and every shard succeeded. Nothing changes for someone who runs
+  CTIParsor; contributors find the procedure in `docs/validation.md`.
+- **A report that succeeded is no longer logged as crashed (#1831).** The queue could stop a run between the moment it
+  stored its result and its exit. The run now has 60 seconds to exit; after that it is stopped.
+- **The "Reviewed only" export is now called "Accepted only".** It also ships what the auto-accept policy
+  accepted, and the button says how many elements nobody read. The API identifier `reviewed_only` does not
+  change; the downloaded file ends in `_stix_accepted_only.json`.
+- **Correcting a row counts as reviewing it.** Changing the type, name, verb, ends or dates of a
+  row that was accepted automatically makes the acceptance the analyst's.
+- **The evidence label is no longer presented as a reliability level.** Measured on eight reports,
+  `observed` relationships were right less often (0.138) than `reported` ones (0.282).
+- **A malware, tool, actor or campaign the report says it did not observe is held for review.** "We did
+  not observe Mimikatz" used to be accepted automatically and exported. The name is held with that
+  sentence when every mention of it is denied; nothing is deleted.
+- **`transformers` moves to 5.27.1, which fixes CVE-2026-145808.** The flaw is in the `transformers serve`
+  command, which CTIParsor never runs. `huggingface-hub` moves to 2.8.0 with it. `gliner` goes back from
+  0.2.29 to 0.2.24, because the later releases refuse this `transformers`. The new `kernels` package can
+  run compiled code downloaded from the Hugging Face Hub: that is off unless `USE_HUB_KERNELS=YES` is set.
+- **A non-breaking hyphen (U+2011) is now read as a hyphen by CyNER and GLiNER.** `transformers` 5.16 gave
+  the models an unknown token instead. Scores can move slightly on PDFs that use it to split words.
+- **A domain listed on its own is kept when it is also the host of a URL.** Stage 2 dropped every
+  occurrence of a domain that any URL or e-mail of the report had as host. Only the occurrence inside
+  the URL or the e-mail is skipped now. Run a report again to get its missing domains.
+- **Air-gap installs now need a proof of where the bundle comes from.**
+  `setup.sh --offline`, `check_offline_bundle_docker.sh` and
+  `update_offline_corpora.sh` load nothing without
+  `OFFLINE_BUNDLE_DIGEST=<sha256 of SHA256SUMS>` (printed by the packaging
+  script), `OFFLINE_ALLOWED_SIGNERS=<file>` (bundles signed with
+  `OFFLINE_SIGNING_KEY`) or `OFFLINE_ALLOW_UNVERIFIED=1`. A file that
+  `SHA256SUMS` does not list is refused, and `bundle.env` is read as data.
+  Unpack the bundle in an empty directory outside the source tree.
+- **The `proxy` profile limits the request rate.** Each client address gets 10
+  requests a second, with bursts of 1000, then `429`. Use a long generated
+  password all the same.
+- **Deployment files are stricter.** Nested `.env` files and `.secrets`
+  directories stay out of the image build context (rebuild images you built
+  from a checkout that held such files, and renew what they contained); the
+  capture proxy blocks every destination range the application calls not
+  public; `CTI_DB_PASSWORD` is blank in the environment of the containers that
+  read `.env`; the CI service images are pinned by digest.
+- **Documented: what stays readable inside a deployment.** LLM API keys show in
+  `docker inspect`, and with the `monitoring` profile any container on the app's
+  networks can read Prometheus.
+- **Site-local IPv6 addresses are internal.** `fec0::/10` is refused as a destination of a page capture or of a push.
+- **Size bounds on a report.** At most `MAX_REPORT_CHARS` characters of a
+  report's text are read (default 10,000,000; a longer text is cut and the
+  stage report says so), and the offsets kept per character take about a ninth
+  of the memory they took. A PDF page is rendered to at most 40 million pixels,
+  at a lower resolution or not at all when it is larger. A figure image above
+  10 MiB is not sent to the vision model. A YARA rule above 64 KiB is left out,
+  also from a baseline bundle, and at most 500 quoted detection rules of a
+  report are checked.
+- **The source file's name is written as plain text** in the Report's
+  `original_document` reference, and the Navigator layer's comments write URLs
+  defanged.
+- **A missing `google-re2` is logged as a warning, and the drop-folder inbox
+  reads regular files only.**
+- **Lists and names quoted in prompts are data.** The lists made from the report or from an earlier answer
+  are enclosed between marker lines, like the report itself, and a quoted name stays on its line. The page
+  text given with a figure is prepared the same way. Prompts change, so the prompt fingerprint and the figure
+  prompt version change: earlier scores describe the earlier prompts.
+- **A technique nobody checked goes to review.** With `TTP_MODE=verify`, a technique whose check failed, could
+  not be read or gave no single verdict is held for review; it used to be exported.
+- **Only ATT&CK and CAPEC ids become references.** An id written any other way is dropped, and the technique
+  keeps its name.
+- **A new password or a change of role now ends what was granted before.** `set-password` (and the
+  administrator's password form) revokes the account's API tokens, and a change of role, by an
+  administrator or from the identity provider's groups, ends its sessions and revokes its tokens; so does
+  removing every mapped group.
+- **An OIDC account must have signed in recently.** Its sessions and API tokens are refused more than
+  `OIDC_ROLE_MAX_AGE_HOURS` (default 24) after the last sign-in: a script using such a token stops
+  until the owner signs in again.
+- **Bundle rebuilds are bounded.** A worker runs `REBUILD_MAX_CONCURRENT` of them at a time (default 1), and
+  the API as many `sync=1` ones: beyond, 429 with `Retry-After`.
+- **TAXII: `TAXII_TLS_VERIFY=false` alone is refused.** Pin the certificate with `TAXII_CERT_SHA256`,
+  or set `TAXII_ALLOW_INSECURE_TLS=1`.
+- **Credentials are kept out of logs, answers and progress events.** Provider errors, git errors and
+  corpus addresses are redacted, and an unreadable model answer is no longer quoted in the log. The
+  `done` event of a failed run gives the error type; the detail is in the server log.
+- **A name in `LLM_LOCAL_HOSTS` must resolve to private or loopback addresses.** One that does not
+  resolve, or resolves elsewhere (a global IPv6 address included), is treated as external: put the
+  server's private IP address in the base URL. 100.64.0.0/10 is accepted for a listed name.
+- **The progress stream, the detection-rule ZIP export and the rule lookup are rate limited.**
+- **A rule's source is linked only when it is an http(s) address.**
+- **A webhook event id with a `.` is neither signed nor accepted.**
+- **`scripts/download_attack.py` without `--release` now fetches the default track's release**, checked
+  like `--release`, instead of the unverified latest bundle. A corpus entry may pin its tarball with
+  `sha256:`.
+- **A third export keeps only what an analyst accepted.** `?mode=human_only` ("Human-reviewed only" on the
+  Review page, `EXPORT_MODE=human_only`) leaves out everything accepted automatically, inferred or pinned.
+  It is empty until someone reviews the report.
+- **Playwright moves to 1.66.1, which fixes CVE-2026-143945 (critical) in the Node.js it embeds.** Node.js goes
+  from 26.15.0 to 26.15.1 in both images. The Chromium that captures URLs goes from 160 to 161 with it. Pull or
+  rebuild the images to get the fix.
 - **Queue: a rebuild whose worker thread cannot start is handed back, and the heartbeat only stamps rebuilds with a live thread (#1230).**
   If `threading.Thread` construction or `start()` fails after the rebuild was claimed `running`, the row is set back to
   `pending` (conditional `UPDATE … WHERE status='running' AND worker_id=?`) and the handle is dropped, so the lease
