@@ -33,6 +33,7 @@ from dotenv import load_dotenv
 
 from pipeline.env_flags import env_bounded_float, env_bounded_int
 from pipeline.llm_parse import strip_reasoning
+from pipeline.redact import redact
 from pipeline.regex_safety import PY_WHITESPACE as _WS
 from pipeline.regex_safety import compile_pattern
 from pipeline.vllm_options import vllm_extra_body
@@ -292,8 +293,9 @@ def _open(req: urllib.request.Request, timeout: float):
 #: ASCII — both engines read the same blanks.
 _CREDENTIAL_PATTERNS = (
     compile_pattern(r"(?i)bearer[" + _WS + r"]+[^" + _WS + r"]+"),
-    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)"
+    compile_pattern(r"(?i)(api[_-]?key|token|secret|password|passwd|authorization)[\"']?"
                     r"[" + _WS + r"]*[:=][" + _WS + r"]*[\"']?"
+                    r"(?:(?:basic|bearer|token|digest|apikey)[" + _WS + r"]+)?"       # the scheme, then the value
                     r"[^" + _WS + r"\"',;}]+"),
     compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@" + _WS + r"]+@"),
 )
@@ -310,7 +312,7 @@ def _redact(text: str) -> str:
     credential replaced: a probe's error text is served (as
     `unavailable_reason`, then in the install diagnostic), and a server may
     echo the request's headers in its error body."""
-    text = text[:_REDACT_MAX_CHARS]
+    text = redact(text, _REDACT_MAX_CHARS)
     for pat in _CREDENTIAL_PATTERNS:
         text = pat.sub("<redacted>", text)
     return text

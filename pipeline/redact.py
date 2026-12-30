@@ -32,9 +32,29 @@ _PATTERNS = (
     (compile_pattern(r"\bsk-[A-Za-z0-9_*-]{8,}", re.ASCII), "<redacted>"),
 )
 
+#: The same shapes at the end of a text that was cut there: too short for the patterns above, or
+#: without the `@` that shows a `user:password`.
+_CUT_END_PATTERNS = (
+    (compile_pattern(r"(?i)bearer[" + _WS + r"]+[^" + _WS + r"]*$"), "<redacted>"),
+    (compile_pattern(r"\bsk-[A-Za-z0-9_*-]*$", re.ASCII), "<redacted>"),
+    (compile_pattern(r"://[^/@\"'" + _WS + r"]+$"), "://<redacted>"),
+    (compile_pattern(r"(?i)[a-z0-9._%+-]+:[^/@<" + _WS + r"]+$"), "<redacted>"),
+)
+
 #: The environment variables whose value is a secret, by the end of their name.
 _SECRET_SUFFIXES = ("_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD")
 _MIN_SECRET_CHARS = 8          # a shorter value is a placeholder, and would blank ordinary words
+
+
+def cut(text: str, limit: int) -> str:
+    """`text`, cut to `limit`, without the start of a credential that the cut leaves at its end:
+    a last word like `host:8000` goes too, and `<redacted>` may be longer than what it replaces."""
+    if len(text) <= limit:
+        return text
+    text = text[:limit]
+    for pattern, replacement in _CUT_END_PATTERNS:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def redact(text: str, limit: int = MAX_CHARS) -> str:
@@ -44,7 +64,7 @@ def redact(text: str, limit: int = MAX_CHARS) -> str:
     for name, value in os.environ.items():
         if name.endswith(_SECRET_SUFFIXES) and len(value) >= _MIN_SECRET_CHARS:
             text = text.replace(value, "<redacted>")
-    text = text[:limit]
+    text = cut(text, limit)
     for pattern, replacement in _PATTERNS:
         text = pattern.sub(replacement, text)
     return text
