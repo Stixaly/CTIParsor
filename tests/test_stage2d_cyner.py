@@ -162,6 +162,7 @@ def test_load_pipeline_returns_none_when_the_loader_raises(monkeypatch, tmp_path
     fake.pipeline = _boom                               # type: ignore[attr-defined]
     fake.logging = types.SimpleNamespace(set_verbosity_error=lambda: None)  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "transformers", fake)
+    monkeypatch.setattr("pipeline.model_pins.fetch", lambda model_id: True)            # no download here
 
     monkeypatch.setattr(stage2d_cyner, "_SKIP_HEAVY", False)
     monkeypatch.setattr(stage2d_cyner, "_CYNER_ENABLED", True)

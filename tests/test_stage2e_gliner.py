@@ -177,6 +177,7 @@ def fake_gliner_lib(monkeypatch):
     module.GLiNER = _FakeGLiNERClass            # type: ignore[attr-defined]
     _FakeGLiNERClass.calls, _FakeGLiNERClass.fail = [], None
     monkeypatch.setitem(sys.modules, "gliner", module)
+    monkeypatch.setattr("pipeline.model_pins.fetch", lambda model_id: True)            # no download here
     monkeypatch.setattr(stage2e_gliner, "_SKIP_HEAVY", False)
     monkeypatch.setattr(stage2e_gliner, "_GLINER_ENABLED", True)
     stage2e_gliner._load_gliner.cache_clear()

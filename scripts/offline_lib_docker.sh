@@ -765,7 +765,8 @@ offline_summary() {
     fi
     if [[ " ${BUNDLE_IMAGES:-} " == *" localhost/ctiparsor-nginx:"* || " ${BUNDLE_IMAGES:-} " == *" nginx:"* ]]; then
         echo "     # TLS + password front (docs/docker.md): create docker/nginx/certs/cti.crt,"
-        echo "     # docker/nginx/certs/cti.key and docker/nginx/htpasswd first, then:"
+        echo "     # docker/nginx/certs/cti.key and docker/nginx/htpasswd first, and set"
+        echo "     # CTI_TLS_BIND=0.0.0.0 in .env to reach it from other machines, then:"
         echo "     docker compose --profile proxy up -d       # https://<host>:8443"
     fi
     echo ""

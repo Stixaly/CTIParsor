@@ -49,7 +49,7 @@ PATCHED_REPOSITORIES = {
 BUILD_REPOSITORIES = {"prombuild": "golang", "grafanaplugins": "grafana/grafana"}
 PATCHED_SERVICES = {
     "postgres": "postgres", "backup": "postgres", "backup-init": "postgres",
-    "proxy": "proxy", "ollama": "ollama", "prometheus": "prometheus", "grafana": "grafana",
+    "proxy": "proxy", "ollama": "ollama", "ollama-init": "ollama", "prometheus": "prometheus", "grafana": "grafana",
 }
 
 # (compose relative path, fixed profile if file is a dedicated test bench, default scope)

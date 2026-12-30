@@ -224,6 +224,8 @@ docker-build:
 .secrets/db_password: $(CTI_ENV_FILE)
 	mkdir -p .secrets
 	chmod 700 .secrets
+	mkdir -p .secrets/env
+	[ ! -O .secrets/env ] || chmod 755 .secrets/env
 	CTI_DB_PASSWORD_VALUE=$$(grep -E '^CTI_DB_PASSWORD=' "$(CTI_ENV_FILE)" | tail -1 | cut -d'=' -f2- | tr -d '\r'); \
 	case "$$CTI_DB_PASSWORD_VALUE" in \
 	  \"*\") CTI_DB_PASSWORD_VALUE=$${CTI_DB_PASSWORD_VALUE#\"}; CTI_DB_PASSWORD_VALUE=$${CTI_DB_PASSWORD_VALUE%\"} ;; \

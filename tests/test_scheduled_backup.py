@@ -298,7 +298,7 @@ def test_compose_backup_status_volume_is_chowned_by_a_root_init_service() -> Non
     assert backup["user"] == "70:70"
     assert "cti-backup-status:/backup-status" in backup["volumes"]
 
-    # Only the init service runs as root.
+    # Only the two init services run as root (ollama-init: tests/test_deployment_defaults.py).
     for name, service in services.items():
-        if name != "backup-init":
+        if name not in ("backup-init", "ollama-init"):
             assert str(service.get("user", "")).split(":")[0] not in ("0", "root"), name

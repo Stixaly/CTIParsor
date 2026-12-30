@@ -362,6 +362,12 @@ def test_prometheus_serves_reads_only() -> None:
     command = SERVICES["prometheus"]["command"]
     assert not [arg for arg in command if "enable-admin-api" in arg or "enable-lifecycle" in arg]
     assert "ports" not in SERVICES["prometheus"]
+    # No password: it listens on the one network that Grafana alone shares with the app.
+    assert "--web.listen-address=prometheus:9090" in command
+    networks = {name: service.get("networks", {}) for name, service in SERVICES.items()}
+    assert {name for name, joined in networks.items() if "monitoring" in joined} == {"app", "grafana"}
+    assert networks["app"]["monitoring"] == {"aliases": ["prometheus"]}
+    assert list(networks["grafana"]) == ["monitoring"]
 
 
 # ── CI ────────────────────────────────────────────────────────────────────────

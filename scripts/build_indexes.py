@@ -448,6 +448,17 @@ def build_attack_relationships(bundles: dict[str, Path | None], out_dir: Path | 
 # Embedding builder
 # ---------------------------------------------------------------------------
 
+def _encoder(model_id: str):
+    """The sentence-transformer model, at the revision and with the files of requirements/nlp-models.toml
+    when that manifest knows it: the vectors committed here must come from the model the pipeline loads."""
+    if str(_REPO_ROOT) not in sys.path:
+        sys.path.insert(0, str(_REPO_ROOT))
+    from sentence_transformers import SentenceTransformer
+
+    from pipeline.model_pins import fetch
+    return SentenceTransformer(model_id, local_files_only=True) if fetch(model_id) else SentenceTransformer(model_id)
+
+
 def build_embeddings(bundles: dict[str, Path | None], out_dir: Path | None = None,
                      write_manifest: bool = True) -> None:
     """
@@ -480,7 +491,7 @@ def build_embeddings(bundles: dict[str, Path | None], out_dir: Path | None = Non
     # Require sentence-transformers + numpy
     try:
         import numpy as np
-        from sentence_transformers import SentenceTransformer
+        import sentence_transformers  # noqa: F401 - only its presence is checked here
     except ImportError as e:
         print(f"  SKIP  Missing dependency: {e}")
         print("        Install with:  pip install sentence-transformers numpy")
@@ -521,13 +532,13 @@ def build_embeddings(bundles: dict[str, Path | None], out_dir: Path | None = Non
 
     print(f"  Loading model '{model_id}'…")
     try:
-        model = SentenceTransformer(model_id)
+        model = _encoder(model_id)
     except Exception as e:
         print(f"  ERROR  Could not load model '{model_id}': {e}")
         if model_id != "all-MiniLM-L6-v2":
             print("  INFO   Retrying with fallback: all-MiniLM-L6-v2")
             try:
-                model = SentenceTransformer("all-MiniLM-L6-v2")
+                model = _encoder("all-MiniLM-L6-v2")
                 model_id = "all-MiniLM-L6-v2"
             except Exception as e2:
                 print(f"  SKIP  Fallback also failed: {e2}")
@@ -650,11 +661,11 @@ def build_retrieval(bundles: dict[str, Path | None], *, neutralise: bool = True,
         return
     try:
         import numpy as np
-        from sentence_transformers import SentenceTransformer
+        import sentence_transformers  # noqa: F401 - only its presence is checked here
     except ImportError as e:
         print(f"  SKIP  embeddings — missing dependency: {e} (BM25 retrieval still works)")
         return
-    model = SentenceTransformer(model_id)
+    model = _encoder(model_id)
     emb = model.encode([e["text"] for e in entries], batch_size=64,
                        show_progress_bar=True, convert_to_numpy=True)
     np.save(str(emb_path), emb.astype(np.float32))

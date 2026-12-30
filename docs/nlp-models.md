@@ -13,25 +13,40 @@ model referenced by CTIParsor:
 | Model ID | Provider / source | Env var | Default | Usage |
 | --- | --- | --- | --- | --- |
 | `all-MiniLM-L6-v2` | Hugging Face (`sentence-transformers/all-MiniLM-L6-v2`) | `TTP_EMBEDDING_MODEL` | yes | Stage 2c semantic TTP detection and ATT&CK retrieval index construction |
+| `deberta-v3-large` | Hugging Face (`microsoft/deberta-v3-large`) | — | yes | Tokenizer and configuration of `gliner_large-v2.1`; its weights are not downloaded |
 | `gliner_large-v2.1` | Hugging Face (`urchade/gliner_large-v2.1`) | `GLINER_MODEL` | yes | Stage 2e GLiNER named-entity recognition |
 | `CyNER-2.0-DeBERTa-v3-base` | Hugging Face (`PranavaKailash/CyNER-2.0-DeBERTa-v3-base`) | `CYNER_MODEL` | no | Stage 2d optional CyNER NER (`CYNER_ENABLED=true`) |
 | `en_core_web_lg` | spaCy (`explosion/spacy-models`, `en-core-web-lg`) | — | no | Stage 2 optional spaCy NER (not baked into default Docker image, #1377) |
 | `en_core_web_sm` | spaCy (`explosion/spacy-models`, `en-core-web-sm`) | — | no | Stage 2 fallback optional spaCy NER (not baked into default Docker image, #1377) |
 
-The license entries for the three Hugging Face models are grounded in
+The license entries for the Hugging Face models are grounded in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) (`cardData.license` read on
 2026-11-01). Note that some upstream training datasets still have unverified
 licenses, as recorded in `license_notes`. The two optional spaCy models are not
 installed by the Docker image or bootstrap; operators should verify the upstream
 release license before installing them.
 
-## Current metadata gaps (no fabricated hashes)
+## Pinned revisions and digests
 
-Revisions (`approved_revision`) and file digests (`expected_sha256`) are currently
-left empty in [requirements/nlp-models.toml](../requirements/nlp-models.toml)
-because verified snapshot SHAs and weight digests were not recorded previously.
-Rather than fabricating placeholder hashes, `inventory` surfaces these gaps
-explicitly as `metadata_warnings`.
+The manifest gives, for each Hugging Face model, the commit (`approved_revision`) and
+the SHA-256 of every file CTIParsor loads (`expected_sha256`). They were read on
+2026-12-30 in the cache the measurements ran on, and were still the current revisions
+of the Hub that day.
+
+[pipeline/model_pins.py](../pipeline/model_pins.py) downloads those files alone, at that
+commit, and checks them before the model is loaded: at the bootstrap, in stages 2d and
+2e when the model is missing, and when the committed indexes are rebuilt. A file that
+differs is deleted and downloaded once more; if it still differs, the model is not
+loaded. A complete cache is read without a request. Stages 2d and 2e load a model that is
+in the cache without checking it again: the bootstrap is what checks an existing cache.
+
+Not checked:
+
+- a model named by `TTP_EMBEDDING_MODEL`, `GLINER_MODEL` or `CYNER_MODEL` that the
+  manifest does not list (a warning says so);
+- the embedding model when stage 2c downloads it itself, because the bootstrap did not run;
+- the two spaCy models, which no installation step downloads. Their revision and digests
+  are empty, and `inventory` reports it in `metadata_warnings`.
 
 To lock a model once verified in a trusted cache:
 
@@ -121,7 +136,7 @@ Rebuild with:
 python scripts/build_indexes.py --only embeddings && python scripts/build_indexes.py --only retrieval
 ```
 
-The other four models (`gliner_large-v2.1`, `CyNER-2.0-DeBERTa-v3-base`,
+The other models (`gliner_large-v2.1`, `deberta-v3-large`, `CyNER-2.0-DeBERTa-v3-base`,
 `en_core_web_lg`, `en_core_web_sm`) do not require rebuilding committed indexes.
 
 ## Evaluation gate and rollback

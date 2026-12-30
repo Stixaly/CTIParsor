@@ -33,7 +33,7 @@ decisions behind the containerization itself.
 - **Services**: `app`, `worker`, `postgres` and `capture-proxy` always run. `app` runs the `api` image and only accepts and queues reports (`CTIPARSOR_ROLE=api`) and never loads a model; `worker` runs the `worker` image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with `docker compose up -d --scale worker=2`; `postgres` is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's `postgres` user with every capability dropped and a read-only root; `CTI_DB_PASSWORD` in `.env` is required). `capture-proxy` is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see *Security model*). You can enable these additional services.
   - `backup`: scheduled backups of the database and `cti-state` (see *Data and backups*). Its one-shot `backup-init` runs first and gives the status volume to uid 70.
   - `bootstrap`: one-shot initialisation (models, corpora, rule store), the `worker` image and the same hardening.
-  - `ollama`: a local LLM with no published port, reachable by `app` at `http://ollama:11434`.
+  - `ollama`: a local LLM with no published port, reachable by `app` at `http://ollama:11434`. It runs as uid 1001; its one-shot `ollama-init` runs first and gives the model volume to that user.
   - `proxy`: TLS + password (nginx, unprivileged) in front of `app`; the only thing worth publishing on a network.
   - `inbox`: imports the files deposited in a folder ([drop folder](inbox.md)); it is in `compose.inbox.yaml`, not in a profile.
   - `monitoring` adds Prometheus and Grafana. Follow the [monitoring instructions](operations.md#grafana-dashboard-and-monitoring-profile-945) to set the admin password or restore the full Grafana image.
@@ -292,7 +292,7 @@ Configuration is managed via the `.env` file (passed to the container via `env_f
 | `CTI_ENV_FILE` | `.env` | File passed as `env_file` |
 | `CTI_BIND` | `127.0.0.1` | Host address for API |
 | `CTI_PORT` | `8000` | Host port for API |
-| `CTI_TLS_BIND` | `0.0.0.0` | Host address for TLS proxy |
+| `CTI_TLS_BIND` | `127.0.0.1` | Host address for TLS proxy; `0.0.0.0` or one address of the host opens it to other machines (`setup.sh --https` writes it) |
 | `CTI_TLS_PORT` | `8443` | Host port for TLS proxy |
 | `WORKER_MAX_CONCURRENT` | `1` | Parallel reports (≈ 4.4 GB RAM each) |
 | `CTI_DB_PASSWORD` | **required** | Password of the `postgres` service; `openssl rand -hex 24`. `make docker-up` and `setup.sh` write it to `.secrets/db_password`, the file the services that need it mount; a plain `docker compose up` does not check it (see *Data and backups*). |
@@ -331,6 +331,33 @@ What must match the build:
 - **Anthropic**: Set `LLM_PROVIDER=anthropic` and `ANTHROPIC_API_KEY` in `.env`.
 - **Ollama/LM Studio on Host**: Use `http://host.docker.internal:11434`. (`localhost` inside the container refers to the container itself).
 - **Ollama Profile**: Set `OLLAMA_BASE_URL=http://ollama:11434` and run `docker compose exec ollama ollama pull mistral`.
+
+### Keys in files
+
+A value of `.env` is in the container's configuration, so `docker inspect` and
+`docker compose config` show it. To keep a provider key or a token out of them, leave
+its variable empty in `.env` and write the value in a file of the same name under
+`.secrets/env/`:
+
+```bash
+mkdir -p .secrets/env && chmod 700 .secrets && chmod 755 .secrets/env
+read -rs key && printf '%s' "$key" > .secrets/env/ANTHROPIC_API_KEY
+chmod 644 .secrets/env/ANTHROPIC_API_KEY
+docker compose up -d --force-recreate app worker
+```
+
+The names read are `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `MISTRAL_API_KEY`,
+`OLLAMA_API_KEY`, `LMSTUDIO_API_KEY`, `VLLM_API_KEY`, `HF_TOKEN` and `METRICS_TOKEN`.
+A file wins over `.env`; an empty file is ignored. The files are 644 because the
+containers read them as another user; `.secrets` itself is 700, which keeps the other
+accounts of the host out. Whoever controls the Docker socket can still read them.
+
+`docker/entrypoint.sh` reads the files when a container starts, so a process added with
+`docker compose exec` does not have the keys. Use `docker compose run`, which goes through
+the script (see *CLI Mode* below).
+
+If Docker created `.secrets/env` itself, because `docker compose up` ran before
+`setup.sh`, the directory belongs to root: `sudo chown "$USER" .secrets/env`.
 
 ## Data and backups
 
@@ -446,6 +473,7 @@ openssl req -x509 -newkey rsa:4096 -nodes -days 365 \
 htpasswd -nBC 12 alice > docker/nginx/htpasswd   # bcrypt, prompts for the password (apt install apache2-utils)
 chmod 644 docker/nginx/certs/cti.crt docker/nginx/htpasswd
 chmod 640 docker/nginx/certs/cti.key && sudo chown 0:101 docker/nginx/certs/cti.key   # nginx runs as uid 101
+echo "CTI_TLS_BIND=0.0.0.0" >> .env        # or one address of the host; without it, this machine only
 docker compose --profile proxy up -d       # https://<host>:8443
 ```
 

@@ -281,8 +281,10 @@ With no API key the pipeline still produces valid STIX.
 - The container image ([docs/docker.md](docs/docker.md), ADR-0044) adds **isolation, not
   authentication**: non-root, read-only root filesystem, all capabilities dropped, seccomp
   profile that keeps the Chromium sandbox on, API published on loopback only. Everything
-  above still applies inside it; API keys reach the container through `env_file` and are
-  readable by whoever holds the Docker socket.
+  above still applies inside it. API keys written in `.env` reach the container through
+  `env_file` and show in `docker inspect`; given as files in `.secrets/env/`, they do not
+  ([docs/docker.md](docs/docker.md#keys-in-files)). Whoever holds the Docker socket can read
+  them in both cases.
 
 ## Supply chain (ADR-0075)
 - **Pinned inputs.** Python dependencies install from hashed locks
@@ -291,6 +293,15 @@ With no API key the pipeline still produces valid STIX.
   torch alone. The Dockerfile's base images and every compose image are
   pinned by digest. Dependabot proposes new digests, GitHub Actions and UI
   packages as pull requests.
+- **Pinned models.** The default NLP models are downloaded at the commit that
+  `requirements/nlp-models.toml` gives, and each file is checked against its SHA-256
+  (`pipeline/model_pins.py`): at the bootstrap, cache included, and in stages 2d and 2e when
+  they download a missing model. A model already in the cache is not checked again at each
+  report. Not covered: a model the operator chose, and the embedding model when stage 2c
+  itself downloads it because the bootstrap did not run.
+- **Not pinned: the detection corpora.** They are followed at the head of their upstream
+  branch, because new rules are their purpose. Rules are parsed, never executed. A corpus
+  published as a tarball can carry a `sha256` in `detection_corpora.yaml`.
 - **Audited on every push.** The `dependency-audit` CI job runs `pip-audit` on
   each of the eight Python locks (`scripts/audit_locks.py`, as `make audit` does)
   and `npm audit` on the UI's production dependencies, and blocks

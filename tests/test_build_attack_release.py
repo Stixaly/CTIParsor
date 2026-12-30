@@ -280,7 +280,7 @@ def encoder(monkeypatch, model: str = "fake-model") -> list[str]:
     loaded: list[str] = []
 
     class Fake:
-        def __init__(self, name):
+        def __init__(self, name, local_files_only=False):
             loaded.append(name)
 
         def encode(self, texts, batch_size=64, show_progress_bar=False, convert_to_numpy=True):
@@ -289,6 +289,7 @@ def encoder(monkeypatch, model: str = "fake-model") -> list[str]:
     module = types.ModuleType("sentence_transformers")
     module.SentenceTransformer = Fake       # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "sentence_transformers", module)
+    monkeypatch.setattr("pipeline.model_pins.fetch", lambda model_id: False)      # no download here
     monkeypatch.setenv("TTP_EMBEDDING_MODEL", model)
     return loaded
 
