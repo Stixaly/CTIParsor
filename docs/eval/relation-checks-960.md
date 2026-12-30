@@ -303,6 +303,40 @@ unclear were changed before the measure.
 
 An AI wrote the passages too, and six passages are examples, not a rate.
 
+### After the correction of #1835
+
+The table and the four remarks above describe the prompts of 2026-12-29. [#1835](https://github.com/Stixaly/CTIParsor/issues/1835)
+then changed them, and added French words of time. On the same passages, with the same seeds: a use that is over is past
+35 times out of 36 (5 before), "may have" is hypothetical 36 times (8 before), and a denial is still a denial 36 times.
+
+The annotated reports were judged with the new prompts on 2026-12-29, then with the old ones in the following night:
+same server, same seeds.
+The old prompts were run again because the scores of December, in the tables above, no longer came back. Without any
+change, the right relationships kept went from 0.63 to 0.59 on the changed relationships. The cause is not known; the
+comparison below is with the second run, not with December.
+
+| Six runs: three seeds, #670's option off and on | Prompts | Kept, as if true | Marked denied or uncertain | To review | Refused | No answer |
+|---|---|--:|--:|--:|--:|--:|
+| 383 right relationships (2,298 answers) | old | 1,342 | 1 | 558 | 358 | 39 |
+| | new | 1,313 | 44 | 556 | 346 | 39 |
+| 14 relationships the text denies (84 answers) | old | 12 | 10 | 28 | 33 | 1 |
+| | new | 15 | 12 | 9 | 47 | 1 |
+
+| 3d alone, one run | Prompts | Precision | Recall | To review |
+|---|---|--:|--:|--:|
+| Judged relationships (312) | old | 0.776 | 0.693 | 0.122 |
+| | new | 0.760 | 0.679 | 0.160 |
+| Changed relationships | old | 0.523 | 0.585 | 0.094 |
+| | new | 0.523 | 0.537 | 0.090 |
+
+- **Part of the fall in recall is a better reading.** On the changed relationships, seven right ones are now marked, and
+  all seven come from one sentence that says what a downloader is able to do. The annotation calls them hypothetical too.
+- **The rest is not told apart from chance.** On the 376 right ones that both runs answered, 202 are kept with the new
+  prompts and 221 with the old ones. Without the seven, 40 are lost
+  and 28 gained (sign test, p = 0.18).
+- **No loss is seen on the denials**, and 14 of them are too few to see a small one.
+- One call of the run with the new prompts gave no readable answer: its 40 relationships are left out of its line.
+
 ### Cost
 
 | Check | Calls, changed | Seconds | Calls, judged | Seconds |
@@ -325,8 +359,8 @@ the cases below, which are invented and in the repository, and from the choices 
 |---|---|---|
 | states the link | keep | keeps 0.63 of the right ones |
 | denies it | mark denied, never as true | right on the passages |
-| "may have", "possibly" | mark hypothetical | says probable: to correct |
-| says that the use is over | keep, marked past | marks denied: to correct ([#1835](https://github.com/Stixaly/CTIParsor/issues/1835)) |
+| "may have", "possibly" | mark hypothetical | right on the passages since #1835 |
+| says that the use is over | keep, marked past | right on the passages since [#1835](https://github.com/Stixaly/CTIParsor/issues/1835), 35 times out of 36 |
 | a third party says it | keep, with its source | right on the passages |
 | only names the two together | refuse | keeps 0.26: the weakest point |
 | gives the link in several sentences | keep, with all of them | must be shown more than the sentences near the quote |
