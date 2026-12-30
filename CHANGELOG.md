@@ -18,41 +18,48 @@ at this release differ by 565 entries: 563 classed `compatible` by `scripts/cont
 can preview, test, save, compare and restore the LLM settings from the Settings page (ADR-0149, ADR-0150, ADR-0152);
 the qualified model is now Mistral 5 Nano on a local server (ADR-0159); exports can be signed (#692); a drop folder
 can create reports (#693); webhooks announce a change of status (#684); urgent reports go first in the queue (#683);
-a known group ships as an `intrusion-set`, and one report can give several campaigns (ADR-0142); every domain object
-carries a `confidence` (ADR-0144); a vague `related-to` waits for review (ADR-0146); an OpenCTI export can target a
+a known group ships as an `intrusion-set`, and one report can give several campaigns (ADR-0142); an object that
+comes from a review row is exported with a `confidence` (ADR-0144); a vague `related-to` waits for review (ADR-0146); an OpenCTI export can target a
 draft workspace (ADR-0143) and has a PAP ceiling (#677); a third export keeps only what an analyst accepted; the
 Report names its publisher, address and reliability (#978); hardened images and stricter defaults; and more than a
 hundred fixes in the review page, the queue, the extraction and the exports.
 
-**Upgrade notes.** Back up first: migrations v0034 to v0044 run at the first start, and 1.1.0 then refuses to start
+**Upgrade notes.** Stop the workers and back up first: migrations v0034 to v0044 run at the first start, and 1.1.0 then refuses to start
 on the database. Follow [docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next) and take the digests of
 the two images, `CTI_IMAGE` and `CTI_WORKER_IMAGE`, from these notes.
 
 **The service images are now built on your machine.** PostgreSQL, nginx, Ollama, Prometheus and Grafana get
 package fixes that way, and `docker compose pull` does not fetch them: run `bash scripts/rebuild_service_images.sh`
-before `docker compose up -d`. It needs the network; an air-gap install takes them from its bundle.
+before `docker compose up -d`. It builds an optional service only when `COMPOSE_PROFILES` in `.env` names its profile.
+It needs the network; an air-gap install takes the images from its bundle.
 
 **A group that ATT&CK knows changes type and id** (ADR-0142): it was a `threat-actor`, it is an `intrusion-set`.
 A consumer that stored the former id sees a new object. OpenCTI files it with ATT&CK's own group, and does not
 delete the `threat-actor` of an earlier import. A group ATT&CK does not know keeps its type and id.
 
-**Two defaults change the exported bundle.** GLiNER also looks for infrastructure: restore the former behaviour with
-`GLINER_ENTITY_TYPES=identity,location`. The object properties drawn from a sentence (`malware_types`, `tool_types`,
+**Two defaults change the exported bundle.** GLiNER also looks for infrastructure, but a `.env` made by 1.1.0
+sets the former value and keeps it: write `GLINER_ENTITY_TYPES=identity,location,infrastructure` there to get the new
+behaviour. The object properties drawn from a sentence (`malware_types`, `tool_types`,
 `indicator_types`, `primary_motivation` and the others of ADR-0139) are no longer written, because their precision
 is not published: bring one back with `OBJECT_PROPERTY_<NAME>=true`.
+
+**A PAP:RED report no longer leaves for OpenCTI by default** (#677). The destinations already registered get the
+ceiling AMBER. To let such reports through, delete the destination and register it again with `max_pap` RED.
 
 **An undecided generic `related-to` goes back to review**, also when an earlier report is rebuilt (ADR-0146).
 
 **Stricter settings.** An OIDC account, and its API tokens, must have signed in during the last 24 hours
 (`OIDC_ROLE_MAX_AGE_HOURS`). A new password or role ends the sessions or tokens granted before.
 `TAXII_TLS_VERIFY=false` needs `TAXII_CERT_SHA256` or `TAXII_ALLOW_INSECURE_TLS=1`. A name in `LLM_LOCAL_HOSTS` must
-resolve to a private address. An air-gap install needs a proof of its bundle (`OFFLINE_BUNDLE_DIGEST`). The `proxy`
+resolve to a private address. An air-gap install needs a proof of its bundle: `OFFLINE_BUNDLE_DIGEST`,
+`OFFLINE_ALLOWED_SIGNERS`, or `OFFLINE_ALLOW_UNVERIFIED=1` to go without. The `proxy`
 profile limits the request rate.
 
 **Your LLM settings are kept.** The model qualified for 1.1.0 is no longer the qualified one; the settings of the
 new one are in [docs/configuration.md](docs/configuration.md#qualified-for-10).
 
-**Stored bundles are marked stale**; a finalize rebuilds them.
+**Stored bundles are marked stale**; a finalize rebuilds them. If you build your own images from a checkout that held
+nested `.env` files or `.secrets` directories, rebuild them and renew what those files contained.
 
 **Measurement.** The in-house gold set (8 reports), scored from the exported bundle against the same annotation: 1.1.0, then
 Mistral 5 Nano with seeds 13 and 14 (precision / recall / F1). IoCs 0.502 / 0.639 / 0.562, then 0.516 / 0.727 / 0.603
@@ -62,7 +69,8 @@ relationships 0.229 / 0.429 / 0.298, then 0.317 / 0.281 / 0.298 and 0.340 / 0.33
 0.118. What gets worse: fewer correct relationships are found (148, then 97 and 116 of 345), techniques lose
 precision, and malware names stay over-reported. The runs do not separate the release from the model: 1.1.0 ran Qwen4
 35B-A3B. They used commit `1cae1991`, not the released commit, a development environment, and settings the
-images do not all ship ([the measurement](docs/eval/mistral-5-nano-2026-12.md)).
+images do not all ship. [The page of these runs](docs/eval/mistral-5-nano-2026-12.md) gives other figures, because it
+scores them against the earlier annotation of 2026-11-07.
 
 **Known limits.** Rebuilding a bundle gives new ids to its relationships and to its Report. OpenCTI 7.261215.0 added no
 relationship when it received the rebuilt bundle, but added a second Report when the source has no publication date;
@@ -1258,8 +1266,8 @@ can be written as one that the report denies (#1835). The published images carry
   PostgreSQL 18.7, Grafana 13.4.1 and Node.js on Debian 13 replace older builds. The
   capture proxy moves to Squid 7.2 on an image without Perl, bash or a package
   manager, and the TLS proxy to the official nginx `slim` image. No setting, port,
-  certificate path or volume changes: `docker compose pull && docker compose up -d`
-  applies it, with a short restart of the database.
+  certificate path or volume changes. Run `bash scripts/rebuild_service_images.sh`,
+  then `docker compose up -d`: the database restarts briefly.
 - **The monitoring profile builds Prometheus and keeps only Grafana's signed Prometheus data source (#1465).**
   Enable `monitoring` in `COMPOSE_PROFILES` and run `bash scripts/rebuild_service_images.sh`
   before `docker compose up -d`. Allow time to compile Prometheus with an updated Go
