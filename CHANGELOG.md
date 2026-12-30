@@ -10,6 +10,23 @@ theme.
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-30
+
+CTIParsor 1.2.1 is a maintenance release of 1.2.0, and every 1.2.0 installation should take it. It holds three fixes:
+the redaction of error messages, the Content-Security-Policy of the web UI, and the time a long report takes.
+The model, the prompts, the exported bundle and the API do not change.
+
+**Upgrade notes.** There is no database migration and no new setting. Follow
+[docs/upgrading.md](docs/upgrading.md#from-one-release-to-the-next) and take the digests of the two images,
+`CTI_IMAGE` and `CTI_WORKER_IMAGE`, from these notes. An installation still on 1.1.0 reads the upgrade notes of
+1.2.0 first.
+
+### Fixes
+
+- **Three bounds are tightened.** An error message is redacted the same way everywhere, also where it is cut to its
+  length. Every page of the web UI carries its Content-Security-Policy. The pass that reads alias lists
+  ("X (aka Y)") reads a long report once, whatever the number of lists.
+
 ## [1.2.0] - 2026-12-30
 
 CTIParsor 1.2.0 gathers everything merged on `main` since 1.1.0 (245 pull requests). `contract/` at v1.1.0 and
