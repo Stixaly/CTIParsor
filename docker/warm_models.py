@@ -1,8 +1,9 @@
 """Pre-download the NLP models into HF_HOME so the first report does not pay
 for ~2.6 GB of network transfer.
 
-Mirrors the model-loading calls in the pipeline (setup.sh equivalent) but
-only verifies that the weights are present in the local cache.  Heavy imports
+Mirrors the model-loading calls in the pipeline (setup.sh equivalent).  The
+default models are downloaded at the revision of requirements/nlp-models.toml
+and checked against its digests before they are loaded (pipeline/model_pins.py).  Heavy imports
 are deferred inside each function so that a missing optional dependency does
 not abort the whole warm-up.
 """
@@ -18,6 +19,7 @@ if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
 
 from pipeline.env_flags import env_bool  # noqa: E402
+from pipeline.model_pins import fetch  # noqa: E402
 
 
 def warm_embeddings() -> bool:
@@ -25,8 +27,9 @@ def warm_embeddings() -> bool:
     label = "embeddings"
     model_id = os.getenv("TTP_EMBEDDING_MODEL", "all-MiniLM-L6-v2")
     try:
+        checked = fetch(model_id)
         from sentence_transformers import SentenceTransformer
-        SentenceTransformer(model_id)
+        SentenceTransformer(model_id, local_files_only=checked)
         print(f"  OK   {label}: {model_id}")
         return True
     except Exception as exc:
@@ -42,10 +45,12 @@ def warm_cyner() -> bool:
         print(f"  SKIP {label}: off unless CYNER_ENABLED=true")
         return True
     try:
-        from transformers import pipeline
+        checked = fetch(model_id)
+        from transformers import AutoModelForTokenClassification, AutoTokenizer, pipeline
         pipeline(
             "ner",
-            model=model_id,
+            model=AutoModelForTokenClassification.from_pretrained(model_id, local_files_only=checked),
+            tokenizer=AutoTokenizer.from_pretrained(model_id, local_files_only=checked),
             aggregation_strategy="simple",
             device=-1,
         )
@@ -64,8 +69,9 @@ def warm_gliner() -> bool:
         print(f"  SKIP {label}: disabled by GLINER_ENABLED=false")
         return True
     try:
+        checked = fetch(model_id)
         from gliner import GLiNER
-        GLiNER.from_pretrained(model_id)
+        GLiNER.from_pretrained(model_id, local_files_only=checked)
         print(f"  OK   {label}: {model_id}")
         return True
     except Exception as exc:

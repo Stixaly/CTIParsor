@@ -93,11 +93,12 @@ def _iter_steps(workflow: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
 
 
 class TestRealManifestInventory:
-    def test_manifest_lists_all_five_models_and_matches_warm_models_defaults(self) -> None:
+    def test_manifest_lists_all_six_models_and_matches_warm_models_defaults(self) -> None:
         models = cnm.load_manifest(MANIFEST_PATH)
         assert {m.id for m in models} == {
             "all-MiniLM-L6-v2",
             "gliner_large-v2.1",
+            "deberta-v3-large",
             "CyNER-2.0-DeBERTa-v3-base",
             "en_core_web_lg",
             "en_core_web_sm",
@@ -116,8 +117,9 @@ class TestRealManifestInventory:
         ]
         for model in report["models"]:
             assert model["eval_gate"] == "ADR-0060 and #1377"
-            assert "approved_revision is unpinned (empty)" in model["metadata_warnings"]
-            assert "expected_sha256 has no pinned file hashes" in model["metadata_warnings"]
+            pinned = model["provider"] == "huggingface"       # the two spaCy models are not installed
+            assert ("approved_revision is unpinned (empty)" in model["metadata_warnings"]) is not pinned
+            assert ("expected_sha256 has no pinned file hashes" in model["metadata_warnings"]) is not pinned
 
     def test_inventory_detects_warm_models_drift(self, tmp_path: Path) -> None:
         fake_root = tmp_path / "repo"

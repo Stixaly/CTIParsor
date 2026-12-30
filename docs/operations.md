@@ -666,12 +666,12 @@ loopback, so it needs no `METRICS_TOKEN` and publishes no port; it loads
 provisioned with the Prometheus datasource and the dashboard. Compose builds
 both services from [digest-pinned bases](../docker/patched/Dockerfile).
 
-Prometheus asks for no password, and Grafana must reach it, so it listens on
-every interface of the `app` container: any container on the same networks
-(`frontend`, `backend`, `llm`: `worker`, `capture-proxy`, `ollama`,
-`bootstrap`, `dev`) can read all its series, targets and configuration at
-`http://app:9090`, without the `METRICS_TOKEN` that `/metrics` asks of them.
-The series describe the queue, the jobs, the disk and the backups, not report
+Prometheus asks for no password, so it does not listen on every interface of
+the `app` container. It listens on the address of the `monitoring` network,
+which only `app` and Grafana join, at `http://prometheus:9090`. The other
+containers (`worker`, `capture-proxy`, `ollama`, `proxy`) cannot reach it.
+A Grafana of yours that read `http://app:9090` must join that network and use
+the new address. The series describe the queue, the jobs, the disk and the backups, not report
 content. The admin API is not enabled, and nothing is published on the host.
 The first build needs [network access](docker.md#refreshing-service-images)
 and time to compile Prometheus. **Experimental** (ADR-0122): the profile is

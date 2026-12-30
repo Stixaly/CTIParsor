@@ -384,6 +384,7 @@ openssl req -x509 -newkey rsa:4096 -nodes -days 365 \
 htpasswd -nBC 12 alice > docker/nginx/htpasswd   # bcrypt, prompts for the password (apt install apache2-utils)
 chmod 644 docker/nginx/certs/cti.crt docker/nginx/htpasswd
 chmod 640 docker/nginx/certs/cti.key && sudo chown 0:101 docker/nginx/certs/cti.key
+echo "CTI_TLS_BIND=0.0.0.0" >> .env        # or one address of the host; without it, this machine only
 docker compose --profile proxy up -d       # https://<host>:8443
 ```
 

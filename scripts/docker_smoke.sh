@@ -137,6 +137,8 @@ cd "$(dirname "$0")/.."
 CTI_ENV_FILE="${CTI_ENV_FILE:-.env}"
 mkdir -p .secrets
 chmod 700 .secrets
+mkdir -p .secrets/env    # compose.yaml mounts it; Docker would create it as root
+[ ! -O .secrets/env ] || chmod 755 .secrets/env
 # The settings the smoke takes from .env, as compose does: the shell's value when it
 # is set, else the one in .env, read as data and never sourced, so that a CRLF file
 # gives no carriage return (#543).

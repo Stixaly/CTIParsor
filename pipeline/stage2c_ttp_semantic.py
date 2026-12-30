@@ -558,12 +558,16 @@ def _active_model_name() -> str:
 
 def _open_model(model_id: str):
     """The sentence-transformer model `model_id`: from the local cache without a request to
-    the Hub (as Stages 2d and 2e do), downloaded only when it is not there (#713)."""
+    the Hub (as Stages 2d and 2e do), downloaded only when it is not there (#713), and then
+    checked when the manifest pins it."""
     from sentence_transformers import SentenceTransformer
     try:
         return SentenceTransformer(model_id, local_files_only=True)
     except Exception as exc:
         logger.debug(f"{model_id} not loadable from local cache ({type(exc).__name__}: {exc})")
+        from pipeline.model_pins import fetch
+        if fetch(model_id):
+            return SentenceTransformer(model_id, local_files_only=True)
         return SentenceTransformer(model_id)
 
 

@@ -344,12 +344,22 @@ def _load_pipeline():
     # ── Step 2: attempt a one-time download from HuggingFace Hub ────────────
     logger.info(f"CyNER model '{_MODEL_ID}' not in local cache — attempting download…")
     try:
-        ner = pipeline(
-            "token-classification",
-            model=_MODEL_ID,
-            aggregation_strategy="simple",
-            device=-1,
-        )
+        from pipeline.model_pins import fetch
+        if fetch(_MODEL_ID):
+            ner = pipeline(
+                "token-classification",
+                model=AutoModelForTokenClassification.from_pretrained(_MODEL_ID, local_files_only=True),
+                tokenizer=AutoTokenizer.from_pretrained(_MODEL_ID, local_files_only=True),
+                aggregation_strategy="simple",
+                device=-1,
+            )
+        else:
+            ner = pipeline(
+                "token-classification",
+                model=_MODEL_ID,
+                aggregation_strategy="simple",
+                device=-1,
+            )
         logger.info(f"CyNER model downloaded and loaded: {_MODEL_ID}")
         return ner
     except Exception as e:

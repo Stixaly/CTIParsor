@@ -83,7 +83,7 @@ flowchart LR
 | `cti-cache` volume | — | 2.6 GB of HuggingFace models, 0.2 GB of corpus clones | rebuildable with `bootstrap` |
 | `capture-proxy` | `ubuntu/squid` | forces the URL capture's traffic (Chromium's and the request filter's fetches) through an egress filter that refuses private, loopback and link-local destinations, closing the DNS-rebinding gap Python's own URL checks leave (`docker/squid/squid.conf`) | nothing persistent |
 | `proxy` (profile) | `nginx` (slim) | TLS termination and HTTP basic auth, the only thing meant to be published on a network | certs and htpasswd you provide |
-| `ollama` (profile) | `ollama/ollama` | a local LLM for Stage 3 and Stage 1f, reachable only from `app` and `worker` | volume `ollama-models` |
+| `ollama` (profile) | `ollama/ollama` | a local LLM for Stage 3 and Stage 1f, reachable only from `app` and `worker`; runs as uid 1001, after the one-shot `ollama-init` | volume `ollama-models` |
 | `bootstrap` (profile) | same image, `command: bootstrap` | one shot: creates the schema, downloads the models, clones the corpora, builds the rule store | — |
 | `backup` (profile `backup`) | `postgres:18-alpine`, the image `postgres` uses | a daily `pg_dump` of the database and a tar of `cti-state`, into `BACKUP_TARGET` (default `./backups`), keeping the newest `BACKUP_KEEP` (7) pairs at `BACKUP_TIME` (02:30 UTC); writes a status file read by `/metrics` | the archives in `BACKUP_TARGET` |
 
@@ -146,7 +146,7 @@ The other services run upstream images, configured by files mounted from
 | From | To | Network | Protocol, port | What for |
 |---|---|---|---|---|
 | the analyst's browser | `app` | published on `CTI_BIND:CTI_PORT` (`127.0.0.1:8000`) | HTTP | the UI, the API, progress (SSE) |
-| the analyst's browser | `proxy` | published on `CTI_TLS_BIND:CTI_TLS_PORT` (`0.0.0.0:8443`) | HTTPS, basic auth | the same, from other machines |
+| the analyst's browser | `proxy` | published on `CTI_TLS_BIND:CTI_TLS_PORT` (`127.0.0.1:8443`) | HTTPS, basic auth | the same, from other machines once `CTI_TLS_BIND` names an address of the host |
 | `proxy` | `app` | `frontend` | HTTP, 8000 | the reverse proxy |
 | `app`, `worker`, `bootstrap`, `dev` | `postgres` | `backend` | PostgreSQL, 5432, `scram-sha-256` | both stores, and the queue itself (there is no broker) |
 | `app` (Chromium) | `capture-proxy` | `frontend` | HTTP proxy, 3128 (`CONNECT` for HTTPS) | URL capture only |

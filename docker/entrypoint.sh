@@ -55,6 +55,31 @@ load_db_password_secret() {
 }
 load_db_password_secret
 
+# A provider key or a token given as a file named after its variable, in .secrets/env/
+# on the host (compose.yaml), instead of a value of .env that `docker inspect` shows.
+# The file wins over .env; an empty one is ignored. Only the names below are read: a
+# file cannot set PATH or DATABASE_URL. As above, `docker compose exec` does not see
+# these exports: run such a command through this script (docs/docker.md, "Keys in files").
+SECRET_ENV_DIR="${CTIPARSOR_SECRET_ENV_DIR:-/run/secrets/env}"
+load_env_secrets() {
+    local name value
+    if [ -d "$SECRET_ENV_DIR" ] && [ ! -x "$SECRET_ENV_DIR" ]; then
+        echo "ERROR: .secrets/env cannot be read by uid $(id -u): chmod 755 it (.secrets itself is 700)" >&2
+        exit 1
+    fi
+    for name in ANTHROPIC_API_KEY GEMINI_API_KEY MISTRAL_API_KEY OLLAMA_API_KEY \
+                LMSTUDIO_API_KEY VLLM_API_KEY HF_TOKEN METRICS_TOKEN; do
+        [ -f "$SECRET_ENV_DIR/$name" ] || continue
+        if [ ! -r "$SECRET_ENV_DIR/$name" ]; then
+            echo "ERROR: .secrets/env/$name is not readable by uid $(id -u): chmod 644 it (.secrets itself is 700)" >&2
+            exit 1
+        fi
+        value="$(tr -d '\r' < "$SECRET_ENV_DIR/$name")"
+        [ -z "$value" ] || export "$name=$value"
+    done
+}
+load_env_secrets
+
 ensure_dirs() {
     mkdir -p "$STATE_DIR/uploads" "$STATE_DIR/output" "$STATE_DIR/backups" \
              "$CACHE_DIR/hf" "$CACHE_DIR/corpora" "$HOME" /tmp/matplotlib /tmp/cache || true

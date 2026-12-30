@@ -1263,7 +1263,7 @@ published ports, image name, `CTI_INSTALL_CAPTURE`, per-container CPU and memory
 (`CTI_<SERVICE>_CPUS`, `CTI_<SERVICE>_MEMORY`) — are in sections 9 and 12 of
 `.env.example`, with what each exposure means in
 [docs/deployment.md](deployment.md) and the sizing in [docs/docker.md](docker.md).
-The `proxy` profile publishes HTTPS on `CTI_TLS_BIND` (default `0.0.0.0`) and
+The `proxy` profile publishes HTTPS on `CTI_TLS_BIND` (default `127.0.0.1`) and
 `CTI_TLS_PORT` (default `8443`).
 
 Scheduled backups (profile `backup`, [docs/docker.md](docker.md#data-and-backups)) read three compose-level settings, all in section 12 of `.env.example`: `BACKUP_TARGET` (the host directory the backups go to, with no default; unset, the service writes a failed status, `ok` false with the error "BACKUP_TARGET is not set", exits 1 and backs nothing up), `BACKUP_TIME` (default `02:30`, UTC) and `BACKUP_KEEP` (default `7` pairs). The status file of the last run is read by the app's `/metrics` through `BACKUP_STATUS_FILE` (default `/app/backup-status/status.json` in the app container; a missing file means no backup is known).

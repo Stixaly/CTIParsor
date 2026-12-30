@@ -2,6 +2,9 @@
 #
 # Provenance policy:
 # - Never fabricate SHA-1 commit revisions or SHA-256 weight hashes.
+# - The Hugging Face revisions and digests below were read on 2026-12-30 in the cache the
+#   measurements ran on; the revisions, and the digests the Hub gives, were those of the Hub.
+#   pipeline/model_pins.py downloads these files and refuses others.
 # - Leave unverified fields explicitly empty so `scripts/check_nlp_models.py inventory`
 #   reports them as metadata warnings until locked from a verified local cache or
 #   upstream release metadata.
@@ -34,7 +37,7 @@ usage = "Stage 2c semantic TTP detection and ATT&CK retrieval index construction
 license = "Apache-2.0"
 license_source = "THIRD_PARTY_NOTICES.md (cardData.license read 2026-11-01)"
 license_notes = "Base model nreimers/MiniLM-L6-H384-uncased (MIT); licenses of its training datasets are not verified."
-approved_revision = ""
+approved_revision = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
 rebuilds_indexes = [
   "pipeline/data/mitre_embeddings.npy",
   "pipeline/data/mitre_embeddings_meta.json",
@@ -48,6 +51,16 @@ eval_gate = "ADR-0060 and #1377"
 rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml, restore the matching HF_HOME snapshot, revert TTP_EMBEDDING_MODEL if overridden, and restore the matching mitre_embeddings* and attack_retrieval_embeddings.npy files from git."
 
 [models.expected_sha256]
+"1_Pooling/config.json" = "4be450dde3b0273bb9787637cfbd28fe04a7ba6ab9d36ac48e92b11e350ffc23"
+"config.json" = "953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41"
+"config_sentence_transformers.json" = "061ca9d39661d6c6d6de5ba27f79a1cd5770ea247f8d46412a68a498dc5ac9f3"
+"model.safetensors" = "53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db"
+"modules.json" = "84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf"
+"sentence_bert_config.json" = "fc1993fde0a95c24ec6c022539d41cf6e2f7c9721e5415d6fb6897472a9cd4b7"
+"special_tokens_map.json" = "303df45a03609e4ead04bc3dc1536d0ab19b5358db685b6f3da123d05ec200e3"
+"tokenizer.json" = "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"
+"tokenizer_config.json" = "acb92769e8195aabd29b7b2137a9e6d6e25c476a4f15aa4355c233426c61576b"
+"vocab.txt" = "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3"
 
 [[models]]
 id = "gliner_large-v2.1"
@@ -61,13 +74,38 @@ usage = "Stage 2e GLiNER named-entity recognition"
 license = "Apache-2.0"
 license_source = "THIRD_PARTY_NOTICES.md (cardData.license read 2026-11-01)"
 license_notes = "Backbone microsoft/deberta-v3-large (MIT); training dataset urchade/pile-mistral-v0.1 (Apache-2.0)."
-approved_revision = ""
+approved_revision = "abd49a1f1ebc12af1be84d06f6848221cf96dcad"
 rebuilds_indexes = []
 rebuild_command = ""
 eval_gate = "ADR-0060 and #1377"
 rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml, restore the matching HF_HOME snapshot, and revert GLINER_MODEL if overridden."
 
 [models.expected_sha256]
+"gliner_config.json" = "499bc1cd3f7bdc2aa2c8c5b446fdc7fccb20773b02d9fe21545887bb067f5bf4"
+"pytorch_model.bin" = "1bf014f5849eb38bcb7b1c95c539b2b0289beff96920b65c2cbfe6db5e9330aa"
+
+[[models]]
+id = "deberta-v3-large"
+provider = "huggingface"
+repo = "microsoft/deberta-v3-large"
+package = ""
+env_var = ""
+default_id = "microsoft/deberta-v3-large"
+enabled_by_default = true
+usage = "Tokenizer and configuration of gliner_large-v2.1 (Stage 2e); the weights are not downloaded"
+license = "MIT"
+license_source = "THIRD_PARTY_NOTICES.md (backbone of gliner_large-v2.1)"
+license_notes = ""
+approved_revision = "64a8c8eab3e352a784c658aef62be1662607476f"
+rebuilds_indexes = []
+rebuild_command = ""
+eval_gate = "ADR-0060 and #1377"
+rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml with those of gliner_large-v2.1."
+
+[models.expected_sha256]
+"config.json" = "ddec8b81d079d218ce9e54fc0af5d1d5937d6d53b5d42e70c1f251a1cebc830d"
+"spm.model" = "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd"
+"tokenizer_config.json" = "3f3978e0c036f2c2588cac34a6047cbb0af0b0dc1814254e291028529805496d"
 
 [[models]]
 id = "CyNER-2.0-DeBERTa-v3-base"
@@ -81,13 +119,20 @@ usage = "Stage 2d optional CyNER NER (CYNER_ENABLED=true)"
 license = "MIT"
 license_source = "THIRD_PARTY_NOTICES.md (cardData.license read 2026-11-01)"
 license_notes = "Base model microsoft/deberta-v3-base (MIT); augmented dataset MIT; original CyNER training dataset license is not verified."
-approved_revision = ""
+approved_revision = "028cf73741348ffb7b94791ec3f0c8e4b8b1c82f"
 rebuilds_indexes = []
 rebuild_command = ""
 eval_gate = "ADR-0060 and #1377"
 rollback_instructions = "Restore the previous approved_revision and expected_sha256 in requirements/nlp-models.toml, restore the matching HF_HOME snapshot (or set CYNER_ENABLED=false), and revert CYNER_MODEL if overridden."
 
 [models.expected_sha256]
+"added_tokens.json" = "a4b6bfe668f2b3cf6f0cd535e98a0663d2d0d4a4a15f13075ad3597d33985a23"
+"config.json" = "fb0341635cf5a236eaff5bf77728c563a000f8ce846abf314808c1448bf612ed"
+"model.safetensors" = "097d42dda461f69ed32bbc99a59c3175ec5626b80280aca5eef10996d73308fa"
+"special_tokens_map.json" = "b70b72bbc44ed96ae896e1b26d2d269d40a58709c9de1428c9bbfa872fe7f7ce"
+"spm.model" = "c679fbf93643d19aab7ee10c0b99e460bdbc02fedf34b92b05af343b4af586fd"
+"tokenizer.json" = "9313554f1d10f9e6addc02ea82c727f7e646d9cfb153d2cb62560b9268dd4ca4"
+"tokenizer_config.json" = "bbdee0f89bf77971bc593224c513496e4ec34aecc199b60e64d2b45ac7aa61ff"
 
 [[models]]
 id = "en_core_web_lg"

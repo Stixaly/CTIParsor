@@ -65,6 +65,23 @@ If you use the [full Grafana image](operations.md#grafana-dashboard-and-monitori
 update the override's digest from the new release and include the override
 in your Compose commands.
 
+If you keep [keys in files](docker.md#keys-in-files), copy them too, after
+`bash setup.sh`: `cp -p ../ctiparsor-$old/.secrets/env/* .secrets/env/`.
+
+Coming from 1.2.1 or earlier, three defaults of `compose.yaml` have changed:
+
+- The HTTPS proxy is published on `127.0.0.1` unless `.env` sets `CTI_TLS_BIND`.
+  `setup.sh --https` always wrote it. If you enabled the proxy by hand and open it
+  from other machines, add `CTI_TLS_BIND=0.0.0.0`, or one address of the host.
+- Ollama no longer runs as root. `ollama-init` gives the existing model volume to
+  uid 1001 at the first start; nothing is downloaded again. If an override of yours
+  mounts another directory for the models, mount it on `/home/ollama/.ollama` and
+  give it to uid 1001.
+- Prometheus answers on `http://prometheus:9090`, to Grafana only.
+
+The bootstrap also checks the NLP models against `requirements/nlp-models.toml` and
+downloads a file again when it differs.
+
 `cp` brings your settings and the database password; `setup.sh` keeps
 them and writes `.secrets/db_password` in the new directory. It copies `.env`
 only: a `compose.override.yaml` of yours, and the proxy profile's

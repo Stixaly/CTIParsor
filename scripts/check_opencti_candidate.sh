@@ -321,6 +321,7 @@ if [ -n "$IMAGE" ]; then
     # The directory is 700 (other local accounts cannot traverse it); the daemon, root, binds the file, and the file stays 644 for the containers' uids.
     mkdir -m 700 "$TMP/secrets"
     secret 24 >"$TMP/secrets/db_password" && chmod 644 "$TMP/secrets/db_password"
+    mkdir -m 755 "$TMP/secrets/env"
     cat >"$TMP/candidate.env" <<EOF
 SKIP_HEAVY_MODELS=1
 PIPELINE_DISABLED_STAGES=$DISABLED_STAGES
@@ -338,14 +339,15 @@ CTI_BIND=127.0.0.1
 CTI_PORT=$CANDIDATE_PORT
 CTI_ENV_FILE=$TMP/candidate.env
 EOF
-    # The password file replaces the checkout's .secrets/db_password: Compose
+    # The password file replaces the checkout's .secrets/db_password, and an empty
+    # directory its .secrets/env (the operator's provider keys): Compose
     # merges a service's volumes by their path in the container.
     cat >"$TMP/override.yaml" <<EOF
 services:
   app:
-    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
+    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro", "$TMP/secrets/env:/run/secrets/env:ro"]
   worker:
-    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
+    volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro", "$TMP/secrets/env:/run/secrets/env:ro"]
   postgres:
     volumes: ["$TMP/secrets/db_password:/run/secrets/db_password:ro"]
 EOF

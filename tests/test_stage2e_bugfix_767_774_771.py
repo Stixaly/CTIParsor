@@ -73,6 +73,8 @@ class _FakeGLiNERClass:
 
     def __init__(self):
         self.calls: list[tuple[str, dict]] = []
+        self.fetched: list[str] = []
+        self.pinned = True
         self.missing_from_cache = False
 
     def from_pretrained(self, model_id, **kw):
@@ -91,6 +93,8 @@ def gliner_lib(monkeypatch):
     module = types.ModuleType("gliner")
     module.GLiNER = lib                              # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "gliner", module)
+    # The checked download of the pinned models, without the network.
+    monkeypatch.setattr("pipeline.model_pins.fetch", lambda model_id: lib.fetched.append(model_id) or lib.pinned)
     monkeypatch.setattr(stage2e_gliner, "_SKIP_HEAVY", False)
     monkeypatch.setattr(stage2e_gliner, "_GLINER_ENABLED", True)
     stage2e_gliner._load_gliner.cache_clear()
@@ -105,13 +109,17 @@ def test_771_the_cached_model_is_loaded_without_asking_the_hub(gliner_lib):
     ]
 
 
-def test_771_a_model_missing_from_the_cache_is_downloaded(gliner_lib):
+@pytest.mark.parametrize("pinned", [True, False])
+def test_771_a_model_missing_from_the_cache_is_downloaded(gliner_lib, pinned):
+    """A pinned model is fetched and checked, then read from the cache; another one is downloaded by name."""
     gliner_lib.missing_from_cache = True
+    gliner_lib.pinned = pinned
 
     assert stage2e_gliner._load_gliner() == "model"
 
     model_id = stage2e_gliner._GLINER_MODEL_ID
     assert gliner_lib.calls == [
         (model_id, {"resume_download": None, "local_files_only": True}),
-        (model_id, {"resume_download": None}),
+        (model_id, {"resume_download": None, **({"local_files_only": True} if pinned else {})}),
     ]
+    assert gliner_lib.fetched == [model_id]

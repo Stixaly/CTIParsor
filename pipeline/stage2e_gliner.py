@@ -333,7 +333,11 @@ def _load_gliner():
             model = GLiNER.from_pretrained(_GLINER_MODEL_ID, resume_download=None, local_files_only=True)
         except Exception as exc:
             logger.debug(f"GLiNER not loadable from local cache ({type(exc).__name__}: {exc})")
-            model = GLiNER.from_pretrained(_GLINER_MODEL_ID, resume_download=None)
+            from pipeline.model_pins import fetch
+            if fetch(_GLINER_MODEL_ID):
+                model = GLiNER.from_pretrained(_GLINER_MODEL_ID, resume_download=None, local_files_only=True)
+            else:
+                model = GLiNER.from_pretrained(_GLINER_MODEL_ID, resume_download=None)
         logger.info(f"GLiNER model loaded: {_GLINER_MODEL_ID}")
         return model
     except ImportError:

@@ -67,7 +67,7 @@ The test of a model follows the TLP rule too, with the default marking.
 | URL capture | `pipeline/web_capture.py` |
 | Test of a model, install diagnostic | `api/inference_test.py`, `pipeline/llm_diagnostic.py` |
 | OIDC sign-in | `api/auth/oidc.py` |
-| Models | `docker/warm_models.py`, and stages 2c, 2d and 2e when a model is missing |
+| Models | `docker/warm_models.py`, `pipeline/model_pins.py`, and stages 2c, 2d and 2e when a model is missing |
 | Detection corpora | `pipeline/detection/sync.py` |
 
 ## What opens no connection

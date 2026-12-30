@@ -304,6 +304,10 @@ CTI_DB_PASSWORD_VALUE=$(env_value CTI_DB_PASSWORD)
 # Makefile's .secrets/db_password target.
 mkdir -p .secrets
 chmod 700 .secrets
+# One file per provider key, optional (docs/docker.md, "Keys in files"). Made here so
+# that it is yours: Docker would create the missing mount source as root.
+mkdir -p .secrets/env
+[ ! -O .secrets/env ] || chmod 755 .secrets/env   # whatever the umask: the containers read it
 printf '%s' "$CTI_DB_PASSWORD_VALUE" > .secrets/db_password
 chmod 644 .secrets/db_password
 ok ".secrets/db_password written"

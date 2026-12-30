@@ -20,6 +20,7 @@ DOCUMENTED = {
     "api.migrate": ("MigrationError",),
     "pipeline.baseline_stix": ("BaselineError",),
     "pipeline.inbox_drop": ("InboxLayoutError",),
+    "pipeline.model_pins": ("ModelIntegrityError",),
     "api.worker": ("BundleInvalidError", "FinalizeOvertaken"),
     "pipeline.web_capture": ("CaptureError", "CaptureUnavailable"),
     "api.export_signing": ("SigningError",),
