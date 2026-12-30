@@ -13435,6 +13435,11 @@ the docstring of each class says the same. The table is checked against the clas
 <td>None: no route uses it. <code>scripts/inbox_drop_worker.py</code> prints the message and exits 2</td>
 </tr>
 <tr>
+<td><code>ModelIntegrityError</code> (<code>pipeline/model_pins.py</code>)</td>
+<td>A file of an NLP model is missing, or is not the one of <code>requirements/nlp-models.toml</code></td>
+<td>None: no route uses it. The bootstrap prints the message and goes on, or exits 1 with <code>--strict</code>; in a report, the stage of that model is skipped</td>
+</tr>
+<tr>
 <td><code>BundleInvalidError</code> (<code>api/worker.py</code>)</td>
 <td>The rebuilt bundle fails the Stage 5 schemas</td>
 <td>409 on <code>POST</code> finalize with <code>sync=1</code> (202 without it, the worker rebuilds later) and <code>{"validation": "invalid", "errors": [...]}</code>; the job is not completed and <code>GET</code> bundle answers 409</td>

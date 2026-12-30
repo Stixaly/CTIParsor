@@ -11665,8 +11665,10 @@ content. Two other kinds do, when an operator runs them:</p>
 <li>The container image (<a href="../../docker/">docs/docker.md</a>, ADR-0044) adds <strong>isolation, not
   authentication</strong>: non-root, read-only root filesystem, all capabilities dropped, seccomp
   profile that keeps the Chromium sandbox on, API published on loopback only. Everything
-  above still applies inside it; API keys reach the container through <code>env_file</code> and are
-  readable by whoever holds the Docker socket.</li>
+  above still applies inside it. API keys written in <code>.env</code> reach the container through
+  <code>env_file</code> and show in <code>docker inspect</code>; given as files in <code>.secrets/env/</code>, they do not
+  (<a href="../../docker/#keys-in-files">docs/docker.md</a>). Whoever holds the Docker socket can read
+  them in both cases.</li>
 </ul>
 <h2 id="supply-chain-adr-0075">Supply chain (ADR-0075)<a class="headerlink" href="#supply-chain-adr-0075" title="Permanent link">&para;</a></h2>
 <ul>
@@ -11676,6 +11678,15 @@ content. Two other kinds do, when an operator runs them:</p>
   torch alone. The Dockerfile's base images and every compose image are
   pinned by digest. Dependabot proposes new digests, GitHub Actions and UI
   packages as pull requests.</li>
+<li><strong>Pinned models.</strong> The default NLP models are downloaded at the commit that
+  <code>requirements/nlp-models.toml</code> gives, and each file is checked against its SHA-256
+  (<code>pipeline/model_pins.py</code>): at the bootstrap, cache included, and in stages 2c, 2d and 2e when
+  they download a missing model. A model already in the cache is not checked again at each
+  report. Not covered: a model the operator chose that
+  the manifest does not list.</li>
+<li><strong>Not pinned: the detection corpora.</strong> They are followed at the head of their upstream
+  branch, because new rules are their purpose. Rules are parsed, never executed. A corpus
+  published as a tarball can carry a <code>sha256</code> in <code>detection_corpora.yaml</code>.</li>
 <li><strong>Audited on every push.</strong> The <code>dependency-audit</code> CI job runs <code>pip-audit</code> on
   each of the eight Python locks (<code>scripts/audit_locks.py</code>, as <code>make audit</code> does)
   and <code>npm audit</code> on the UI's production dependencies, and blocks

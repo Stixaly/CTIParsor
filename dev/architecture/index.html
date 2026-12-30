@@ -11464,7 +11464,7 @@ up -d postgres</code> from this repo without starting anything else.</p>
 <tr>
 <td><code>ollama</code> (profile)</td>
 <td><code>ollama/ollama</code></td>
-<td>a local LLM for Stage 3 and Stage 1f, reachable only from <code>app</code> and <code>worker</code></td>
+<td>a local LLM for Stage 3 and Stage 1f, reachable only from <code>app</code> and <code>worker</code>; runs as uid 1001, after the one-shot <code>ollama-init</code></td>
 <td>volume <code>ollama-models</code></td>
 </tr>
 <tr>
@@ -11606,9 +11606,9 @@ code. They must:</p>
 <tr>
 <td>the analyst's browser</td>
 <td><code>proxy</code></td>
-<td>published on <code>CTI_TLS_BIND:CTI_TLS_PORT</code> (<code>0.0.0.0:8443</code>)</td>
+<td>published on <code>CTI_TLS_BIND:CTI_TLS_PORT</code> (<code>127.0.0.1:8443</code>)</td>
 <td>HTTPS, basic auth</td>
-<td>the same, from other machines</td>
+<td>the same, from other machines once <code>CTI_TLS_BIND</code> names an address of the host</td>
 </tr>
 <tr>
 <td><code>proxy</code></td>

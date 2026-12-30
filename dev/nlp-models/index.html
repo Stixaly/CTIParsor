@@ -10934,10 +10934,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#current-metadata-gaps-no-fabricated-hashes" class="md-nav__link">
+  <a href="#pinned-revisions-and-digests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current metadata gaps (no fabricated hashes)
+        Pinned revisions and digests
       
     </span>
   </a>
@@ -11098,10 +11098,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#current-metadata-gaps-no-fabricated-hashes" class="md-nav__link">
+  <a href="#pinned-revisions-and-digests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current metadata gaps (no fabricated hashes)
+        Pinned revisions and digests
       
     </span>
   </a>
@@ -11227,6 +11227,13 @@ model referenced by CTIParsor:</p>
 <td>Stage 2c semantic TTP detection and ATT&amp;CK retrieval index construction</td>
 </tr>
 <tr>
+<td><code>deberta-v3-large</code></td>
+<td>Hugging Face (<code>microsoft/deberta-v3-large</code>)</td>
+<td>—</td>
+<td>yes</td>
+<td>Tokenizer and configuration of <code>gliner_large-v2.1</code>; its weights are not downloaded</td>
+</tr>
+<tr>
 <td><code>gliner_large-v2.1</code></td>
 <td>Hugging Face (<code>urchade/gliner_large-v2.1</code>)</td>
 <td><code>GLINER_MODEL</code></td>
@@ -11256,18 +11263,30 @@ model referenced by CTIParsor:</p>
 </tr>
 </tbody>
 </table>
-<p>The license entries for the three Hugging Face models are grounded in
+<p>The license entries for the Hugging Face models are grounded in
 <a href="https://github.com/Stixaly/CTIParsor/blob/main/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> (<code>cardData.license</code> read on
 2026-11-01). Note that some upstream training datasets still have unverified
 licenses, as recorded in <code>license_notes</code>. The two optional spaCy models are not
 installed by the Docker image or bootstrap; operators should verify the upstream
 release license before installing them.</p>
-<h2 id="current-metadata-gaps-no-fabricated-hashes">Current metadata gaps (no fabricated hashes)<a class="headerlink" href="#current-metadata-gaps-no-fabricated-hashes" title="Permanent link">&para;</a></h2>
-<p>Revisions (<code>approved_revision</code>) and file digests (<code>expected_sha256</code>) are currently
-left empty in <a href="https://github.com/Stixaly/CTIParsor/blob/main/requirements/nlp-models.toml">requirements/nlp-models.toml</a>
-because verified snapshot SHAs and weight digests were not recorded previously.
-Rather than fabricating placeholder hashes, <code>inventory</code> surfaces these gaps
-explicitly as <code>metadata_warnings</code>.</p>
+<h2 id="pinned-revisions-and-digests">Pinned revisions and digests<a class="headerlink" href="#pinned-revisions-and-digests" title="Permanent link">&para;</a></h2>
+<p>The manifest gives, for each Hugging Face model, the commit (<code>approved_revision</code>) and
+the SHA-256 of every file CTIParsor loads (<code>expected_sha256</code>). They were read on
+2026-12-30 in the cache the measurements ran on, and were still the current revisions
+of the Hub that day.</p>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/main/pipeline/model_pins.py">pipeline/model_pins.py</a> downloads those files alone, at that
+commit, and checks them before the model is loaded: at the bootstrap, in stages 2c,
+2d and 2e when the model is missing, and when the committed indexes are rebuilt. A file that
+differs is deleted and downloaded once more; if it still differs, the model is not
+loaded. A complete cache is read without a request. Stages 2c, 2d and 2e load a model that is
+in the cache without checking it again: the bootstrap is what checks an existing cache.</p>
+<p>Not checked:</p>
+<ul>
+<li>a model named by <code>TTP_EMBEDDING_MODEL</code>, <code>GLINER_MODEL</code> or <code>CYNER_MODEL</code> that the
+  manifest does not list (a warning says so);</li>
+<li>the two spaCy models, which no installation step downloads. Their revision and digests
+  are empty, and <code>inventory</code> reports it in <code>metadata_warnings</code>.</li>
+</ul>
 <p>To lock a model once verified in a trusted cache:</p>
 <ol>
 <li>For Hugging Face models, record the immutable 40-hex snapshot commit directory
@@ -11346,7 +11365,7 @@ embedding caches across both ATT&amp;CK tracks:</p>
 <p>Rebuild with:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>scripts/build_indexes.py<span class="w"> </span>--only<span class="w"> </span>embeddings<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>python<span class="w"> </span>scripts/build_indexes.py<span class="w"> </span>--only<span class="w"> </span>retrieval
 </code></pre></div>
-<p>The other four models (<code>gliner_large-v2.1</code>, <code>CyNER-2.0-DeBERTa-v3-base</code>,
+<p>The other models (<code>gliner_large-v2.1</code>, <code>deberta-v3-large</code>, <code>CyNER-2.0-DeBERTa-v3-base</code>,
 <code>en_core_web_lg</code>, <code>en_core_web_sm</code>) do not require rebuilding committed indexes.</p>
 <h2 id="evaluation-gate-and-rollback">Evaluation gate and rollback<a class="headerlink" href="#evaluation-gate-and-rollback" title="Permanent link">&para;</a></h2>
 <p>Before adopting any model revision update, replacement model, or license change,
