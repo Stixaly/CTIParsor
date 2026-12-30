@@ -9,3 +9,13 @@ af0bee6dbddbcfd4980aca46b496caf58b6c8fa4:tests/test_issue_1044.py:generic-api-ke
 # 21051393…:tests/test_hardening_d.py:generic-api-key:26 — false positive:
 # an invented value the redaction tests look for, not a credential.
 210513937f52cedda5874bd0e219a98bf38b9078:tests/test_hardening_d.py:generic-api-key:26
+# b12886cc…:requirements/nlp-models.toml:generic-api-key — false positive: the public
+# SHA-256 of model files whose names hold "token" (tokenizer.json…), not credentials.
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:60
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:61
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:62
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:108
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:129
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:132
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:134
+b12886cc068f65b0a516668792406f8c69cef438:requirements/nlp-models.toml:generic-api-key:135
