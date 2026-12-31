@@ -537,3 +537,87 @@ def test_a_glued_rule_title_joins_the_candidates_of_a_spaced_name(temp_db):
     _seed_job(temp_db, "j1004", [("Cobalt Strike", "tool", None)])
     ids = {p["id"] for p in propose_for_job(rconn, "j1004", jobs_conn=conn)["proposals"]}
     assert ids == {"yara:cs"}
+
+
+# ── #1865: separator-only names must not compile an empty regex ──────────────
+
+_SEPARATOR_ONLY_NAMES = ["", "   ", "____", "....", "----", "////", "_.-/ ", "_" * 10000]
+
+
+@pytest.mark.parametrize("name", _SEPARATOR_ONLY_NAMES)
+def test_name_pattern_returns_none_for_separator_only_names(name):
+    from pipeline.detection.relevance import _name_pattern
+    assert _name_pattern(name) is None
+
+
+@pytest.mark.parametrize("text, raw", [
+    ("", ""),
+    ("abc", "abc"),
+    ("abc", "Abc"),
+    ("ab", "aB"),
+    ("et malware remcos", "ET MALWARE Remcos"),
+    ("a", "A"),
+])
+@pytest.mark.parametrize("pattern_kind", ["none", "empty"])
+def test_names_returns_false_for_none_or_empty_pattern(pattern_kind, text, raw):
+    import re
+
+    from pipeline.detection.relevance import _names
+    pattern = None if pattern_kind == "none" else re.compile("")
+    assert _names(pattern, text, raw) is False
+
+
+def test_text_matches_and_artifacts_ignore_separator_only_names(temp_db):
+    from pipeline.detection.artifacts import _contains, _title_evidence
+    from pipeline.detection.observables import Observable
+    from pipeline.detection.relevance import _text_matches, _text_rule_ids
+
+    details = {
+        "r1": {"title": "abc", "description": ""},
+        "r2": {"title": "ET MALWARE Remcos Loader", "description": "uses ____ separators"},
+        "r3": {"title": "CobaltStrike Beacon", "description": "a.b-c/d"},
+    }
+    obs = [Observable("name", s, "malware", s) for s in _SEPARATOR_ONLY_NAMES]
+    assert _text_matches(obs, details) == {}
+
+    for s in _SEPARATOR_ONLY_NAMES:
+        assert _contains("name", s, "abc", "abc") is False
+        assert _contains("name", s, "et malware remcos", "ET MALWARE Remcos") is False
+        assert _contains("name", s, "", "") is False
+
+    conn = temp_db.get_conn()
+    rconn = temp_db.get_rule_conn()
+    replace_corpus_rules(rconn, "yara", [
+        _rule("yara", "r1", [], title="abc"),
+        _rule("yara", "r2", [], title="ET MALWARE Remcos Loader"),
+        _rule("yara", "r3", [], title="Rule_With____Underscores"),
+    ])
+    assert _text_rule_ids(rconn, obs) == set()
+    assert _title_evidence(rconn, obs) == {}
+
+    _seed_job(temp_db, "j1865", [(s, "malware", None) for s in _SEPARATOR_ONLY_NAMES if s])
+    result = propose_for_job(rconn, "j1865", jobs_conn=conn)
+    assert result["candidate_total"] == 0
+    assert result["proposals"] == []
+
+
+def test_names_handles_pathological_repeated_and_unicode_inputs():
+    from pipeline.detection.relevance import _name_pattern, _names
+
+    pat = _name_pattern("a." * 200)
+    assert pat is not None
+    assert _names(pat, "unrelated rule title " * 10, "Unrelated Rule Title " * 10) is False
+    assert _names(pat, "a" * 200, "a" * 200) is True
+
+    unicode_pat = _name_pattern("——")
+    assert unicode_pat is not None
+    assert _names(unicode_pat, "abc", "Abc") is False
+
+    digits_pat = _name_pattern("١٢٣٤")
+    assert digits_pat is not None
+    assert _names(digits_pat, "abc", "Abc") is False
+    assert _names(digits_pat, "rule ١٢٣٤ hit", "Rule ١٢٣٤ Hit") is True
+
+    # Turkish dotted capital I changes length on lower(): camel guard skips raw indexing.
+    assert _names(_name_pattern("remcos"), "i\u0307 remcos", "İ Remcos") is True
+

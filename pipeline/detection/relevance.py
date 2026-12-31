@@ -326,13 +326,16 @@ def _partial_matches(
 _NAME_WORD_GLUE = r"[\s_\-./]*"
 
 
-def _name_pattern(name: str) -> re.Pattern[str]:
-    """The lowercased `name`, its words joined by anything _NAME_WORD_GLUE allows."""
+def _name_pattern(name: str) -> re.Pattern[str] | None:
+    """The lowercased `name`, its words joined by anything _NAME_WORD_GLUE allows,
+    or None when `name` holds only separators or whitespace (#1865)."""
     words = [w for w in re.split(r"[\s_\-./]+", name.lower()) if w]
+    if not words:
+        return None
     return re.compile(_NAME_WORD_GLUE.join(re.escape(w) for w in words))
 
 
-def _names(pattern: re.Pattern[str], text: str, raw: str) -> bool:
+def _names(pattern: re.Pattern[str] | None, text: str, raw: str) -> bool:
     """Does the lowercased `text` hold the name as a whole word (#1004)?
 
     A letter or digit glued before it, or a letter glued after it, makes it part
@@ -341,13 +344,19 @@ def _names(pattern: re.Pattern[str], text: str, raw: str) -> bool:
     A digit after it is a version ("Remcos3"), not another word.  `raw` is `text`
     before lower(), used only when the two are the same length.
     """
+    if pattern is None or not pattern.pattern:
+        return False
     camel = len(raw) == len(text)
     for m in pattern.finditer(text):
         s, e = m.span()
+        if s == e:
+            continue
         before_ok = (s == 0 or not text[s - 1].isalnum()
-                     or (camel and raw[s].isupper() and not raw[s - 1].isupper()))
+                     or (camel and s > 0 and s < len(raw)
+                         and raw[s].isupper() and not raw[s - 1].isupper()))
         after_ok = (e == len(text) or not text[e].isalpha()
-                    or (camel and raw[e].isupper() and raw[e - 1].islower()))
+                    or (camel and e > 0 and e < len(raw)
+                        and raw[e].isupper() and raw[e - 1].islower()))
         if before_ok and after_ok:
             return True
     return False
@@ -365,7 +374,9 @@ def _text_matches(
     it counts them in the whole store.
     """
     needles = [o for o in observables
-               if o.obs_class == "cve" or (o.obs_class == "name" and len(o.value) >= 4)]
+               if o.obs_class == "cve"
+               or (o.obs_class == "name" and len(o.value) >= 4
+                   and _name_pattern(o.value) is not None)]
     if not needles or not details:
         return {}
 
@@ -387,8 +398,10 @@ def _text_matches(
         else:
             # A name as a WHOLE word (#1004): "rats" is not evidence for a
             # Molerats rule, nor "fish" for a phishing one.
-            pat = _name_pattern(obs.value)
-            matched = [rid for rid, text in texts.items() if _names(pat, text, raw[rid])]
+            name_pat = _name_pattern(obs.value)
+            if name_pat is None:
+                continue
+            matched = [rid for rid, text in texts.items() if _names(name_pat, text, raw[rid])]
         # Only names need the share guard; a CVE id is specific by construction.
         if obs.obs_class == "name" and len(matched) > limit:
             continue
@@ -407,7 +420,9 @@ def _text_rule_ids(conn: DBConnection, observables: list[Observable]) -> set[str
     makes the final call.
     """
     needles = [o for o in observables
-               if o.obs_class == "cve" or (o.obs_class == "name" and len(o.value) >= 4)]
+               if o.obs_class == "cve"
+               or (o.obs_class == "name" and len(o.value) >= 4
+                   and _name_pattern(o.value) is not None)]
     if not needles:
         return set()
     out: set[str] = set()

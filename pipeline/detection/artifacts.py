@@ -231,7 +231,10 @@ def _contains(obs_class: str, needle: str, text: str, raw: str = "") -> bool:
     if obs_class == "cve":
         return re.search(r"(?<![a-z0-9-])" + re.escape(needle).replace(r"\-", "[-_]")
                          + r"(?![0-9])", text) is not None
-    return _names(_name_pattern(needle), text, raw)
+    pat = _name_pattern(needle)
+    if pat is None:
+        return False
+    return _names(pat, text, raw)
 
 
 def _title_evidence(
