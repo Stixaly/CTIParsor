@@ -11616,17 +11616,20 @@ names a released image: the same digest as the <code>sha-</code> tag of the rele
 commit, with nothing rebuilt (ADR-0085). <code>X.Y</code> is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
 cannot change, so the Release notes give the digests, and <code>.env</code> pins them, as
-above (see <a href="../releasing/">releasing.md</a>); for 1.2.1:</p>
+above (see <a href="../releasing/">releasing.md</a>); for 1.2.2:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a># .env
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c
 </code></pre></div>
 <p>(1.0.0 and earlier predate #1067: they shipped one image, so they have no
 <code>CTI_WORKER_IMAGE</code> to pin.)</p>
-<p>1.2.1, the latest release, is the image of commit 3aa3c51, digest
+<p>1.2.2, the latest release, is the image of commit fb20b0c, digest
+<code>sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b</code>, and its worker image
+<code>sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c</code>; on 2026-12-31 the names <code>1.2.2</code>, <code>1.2</code>, <code>latest</code> and
+<code>sha-fb20b0c4adbf4ed7e4fb6d6f69a35c2d0aa14725</code> all pointed to them.
+1.2.1 is the image of commit 3aa3c51, digest
 <code>sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba</code>, and its worker image
-<code>sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7</code>; on 2026-12-30 the names <code>1.2.1</code>, <code>1.2</code>, <code>latest</code> and
-<code>sha-3aa3c51403ef4abb820f451af66c4ee76098410c</code> all pointed to them.
+<code>sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7</code>.
 1.2.0 is the image of commit cc65127, digest
 <code>sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858</code>, and its worker image
 <code>sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999</code>.

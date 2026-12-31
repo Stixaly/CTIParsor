@@ -11282,9 +11282,9 @@ digests of its two images.</p>
    shows. The backup is the way back: the new release migrates the database at
    its first start, and the old one then refuses to start on it.</li>
 <li><strong>Install the new release beside the old one and start it</strong>, from the
-   directory that holds <code>ctiparsor-1.2.0</code>. The first two lines name the
+   directory that holds <code>ctiparsor-1.2.1</code>. The first two lines name the
    release you have and the one you install, with the digests of its two
-   images, <code>api</code> and <code>worker</code> (#1067); the example moves 1.2.0 to 1.2.1 (for a
+   images, <code>api</code> and <code>worker</code> (#1067); the example moves 1.2.1 to 1.2.2 (for a
    newer release, take the three values from its notes). An install made from a clone (the README's until 0.2.0) has no
    such directory: rename the clone first, for one at v0.2.0 <code>mv CTIParsor
    ctiparsor-0.2.0</code>, and work from its parent. <code>compose.yaml</code> names the Compose
@@ -11296,8 +11296,8 @@ digests of its two images.</p>
    <code>sudo cp -p "../ctiparsor-$old/.secrets/grafana_admin_password" .secrets/</code>.
    Preserve ownership and permissions so Grafana (UID 472) can read it.</p>
 <!-- scripts/check_clean_install.sh: UPGRADE_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">old</span><span class="o">=</span><span class="m">1</span>.2.0<span class="w"> </span><span class="nv">new</span><span class="o">=</span><span class="m">1</span>.2.1<span class="w"> </span><span class="nv">digest</span><span class="o">=</span>sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">worker_digest</span><span class="o">=</span>sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">old</span><span class="o">=</span><span class="m">1</span>.2.1<span class="w"> </span><span class="nv">new</span><span class="o">=</span><span class="m">1</span>.2.2<span class="w"> </span><span class="nv">digest</span><span class="o">=</span>sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">worker_digest</span><span class="o">=</span>sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/Stixaly/CTIParsor/releases/download/v<span class="nv">$new</span>/ctiparsor-<span class="nv">$new</span>.tar.gz
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/Stixaly/CTIParsor/releases/download/v<span class="nv">$new</span>/SHA256SUMS
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>sha256sum<span class="w"> </span>-c<span class="w"> </span>--ignore-missing<span class="w"> </span>SHA256SUMS
