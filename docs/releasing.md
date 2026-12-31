@@ -45,10 +45,21 @@ image pass the commands of [Verifying a release](#verifying-a-release) (checked
 2026-10-23). It is not an immutable Release: immutability was turned on after
 it was published (see [One-time repository settings](#one-time-repository-settings)).
 
-The latest, [1.2.1](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.1),
-was published on 2026-12-30 and is marked Latest. Its tag `v1.2.1` is annotated
-and names commit 3aa3c51, the merge of the release pull request (#1888). On GHCR, `1.2.1`,
-`1.2` and `sha-3aa3c51…` name
+The latest, [1.2.2](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.2),
+was published on 2026-12-31 and is marked Latest. Its tag `v1.2.2` is annotated
+and names commit fb20b0c, the merge of the release pull request (#1899). It changes the
+default address of the HTTPS proxy, which calls for a minor version
+([support-policy.md](support-policy.md)): the maintainer chose a patch version, as an
+exception, and its notes open with that change. On GHCR, `1.2.2`,
+`1.2` and `sha-fb20b0c…` name
+`sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b` for `ctiparsor` and
+`sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c` for
+`ctiparsor-worker`; the Release is immutable (read on 2026-12-31).
+
+[1.2.1](https://github.com/Stixaly/CTIParsor/releases/tag/v1.2.1)
+was published on 2026-12-30. Its tag `v1.2.1` is annotated
+and names commit 3aa3c51, the merge of the release pull request (#1888). On GHCR, `1.2.1` and
+`sha-3aa3c51…` name
 `sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba` for `ctiparsor` and
 `sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7` for
 `ctiparsor-worker`; the Release is immutable (read on 2026-12-30).
