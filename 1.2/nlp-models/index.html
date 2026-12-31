@@ -10934,10 +10934,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#current-metadata-gaps-no-fabricated-hashes" class="md-nav__link">
+  <a href="#pinned-revisions-and-digests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current metadata gaps (no fabricated hashes)
+        Pinned revisions and digests
       
     </span>
   </a>
@@ -11098,10 +11098,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#current-metadata-gaps-no-fabricated-hashes" class="md-nav__link">
+  <a href="#pinned-revisions-and-digests" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Current metadata gaps (no fabricated hashes)
+        Pinned revisions and digests
       
     </span>
   </a>
@@ -11206,7 +11206,7 @@ than committing model weights to Git. This document describes how those models a
 inventoried, verified offline, monitored for upstream changes, rebuilt, and rolled
 back (#1466).</p>
 <h2 id="authoritative-manifest">Authoritative manifest<a class="headerlink" href="#authoritative-manifest" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/requirements/nlp-models.toml">requirements/nlp-models.toml</a> lists every NLP
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/requirements/nlp-models.toml">requirements/nlp-models.toml</a> lists every NLP
 model referenced by CTIParsor:</p>
 <table>
 <thead>
@@ -11225,6 +11225,13 @@ model referenced by CTIParsor:</p>
 <td><code>TTP_EMBEDDING_MODEL</code></td>
 <td>yes</td>
 <td>Stage 2c semantic TTP detection and ATT&amp;CK retrieval index construction</td>
+</tr>
+<tr>
+<td><code>deberta-v3-large</code></td>
+<td>Hugging Face (<code>microsoft/deberta-v3-large</code>)</td>
+<td>—</td>
+<td>yes</td>
+<td>Tokenizer and configuration of <code>gliner_large-v2.1</code>; its weights are not downloaded</td>
 </tr>
 <tr>
 <td><code>gliner_large-v2.1</code></td>
@@ -11256,18 +11263,30 @@ model referenced by CTIParsor:</p>
 </tr>
 </tbody>
 </table>
-<p>The license entries for the three Hugging Face models are grounded in
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> (<code>cardData.license</code> read on
+<p>The license entries for the Hugging Face models are grounded in
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a> (<code>cardData.license</code> read on
 2026-11-01). Note that some upstream training datasets still have unverified
 licenses, as recorded in <code>license_notes</code>. The two optional spaCy models are not
 installed by the Docker image or bootstrap; operators should verify the upstream
 release license before installing them.</p>
-<h2 id="current-metadata-gaps-no-fabricated-hashes">Current metadata gaps (no fabricated hashes)<a class="headerlink" href="#current-metadata-gaps-no-fabricated-hashes" title="Permanent link">&para;</a></h2>
-<p>Revisions (<code>approved_revision</code>) and file digests (<code>expected_sha256</code>) are currently
-left empty in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/requirements/nlp-models.toml">requirements/nlp-models.toml</a>
-because verified snapshot SHAs and weight digests were not recorded previously.
-Rather than fabricating placeholder hashes, <code>inventory</code> surfaces these gaps
-explicitly as <code>metadata_warnings</code>.</p>
+<h2 id="pinned-revisions-and-digests">Pinned revisions and digests<a class="headerlink" href="#pinned-revisions-and-digests" title="Permanent link">&para;</a></h2>
+<p>The manifest gives, for each Hugging Face model, the commit (<code>approved_revision</code>) and
+the SHA-256 of every file CTIParsor loads (<code>expected_sha256</code>). They were read on
+2026-12-30 in the cache the measurements ran on, and were still the current revisions
+of the Hub that day.</p>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/pipeline/model_pins.py">pipeline/model_pins.py</a> downloads those files alone, at that
+commit, and checks them before the model is loaded: at the bootstrap, in stages 2c,
+2d and 2e when the model is missing, and when the committed indexes are rebuilt. A file that
+differs is deleted and downloaded once more; if it still differs, the model is not
+loaded. A complete cache is read without a request. Stages 2c, 2d and 2e load a model that is
+in the cache without checking it again: the bootstrap is what checks an existing cache.</p>
+<p>Not checked:</p>
+<ul>
+<li>a model named by <code>TTP_EMBEDDING_MODEL</code>, <code>GLINER_MODEL</code> or <code>CYNER_MODEL</code> that the
+  manifest does not list (a warning says so);</li>
+<li>the two spaCy models, which no installation step downloads. Their revision and digests
+  are empty, and <code>inventory</code> reports it in <code>metadata_warnings</code>.</li>
+</ul>
 <p>To lock a model once verified in a trusted cache:</p>
 <ol>
 <li>For Hugging Face models, record the immutable 40-hex snapshot commit directory
@@ -11280,7 +11299,7 @@ explicitly as <code>metadata_warnings</code>.</p>
    drift.</li>
 </ol>
 <h2 id="commands">Commands<a class="headerlink" href="#commands" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/check_nlp_models.py">scripts/check_nlp_models.py</a> uses only the Python
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/check_nlp_models.py">scripts/check_nlp_models.py</a> uses only the Python
 3.12+ standard library and provides three subcommands:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># Offline inventory + cross-check against docker/warm_models.py defaults</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>scripts/check_nlp_models.py<span class="w"> </span>inventory<span class="w"> </span>--offline<span class="w"> </span>--markdown
@@ -11320,13 +11339,13 @@ explicitly as <code>metadata_warnings</code>.</p>
   <code>expected_sha256</code> is not yet locked in the manifest.</li>
 </ul>
 <h2 id="periodic-ci-monitoring">Periodic CI monitoring<a class="headerlink" href="#periodic-ci-monitoring" title="Permanent link">&para;</a></h2>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/nlp-models-check.yml">.github/workflows/nlp-models-check.yml</a>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/.github/workflows/nlp-models-check.yml">.github/workflows/nlp-models-check.yml</a>
 runs weekly (<code>cron: "19 6 * * 1"</code>), on pushes/PRs touching the manifest, checker,
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docker/warm_models.py">docker/warm_models.py</a>, or the workflow itself, and on
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/docker/warm_models.py">docker/warm_models.py</a>, or the workflow itself, and on
 manual <code>workflow_dispatch</code>:</p>
 <ul>
 <li>Every run executes <code>inventory --offline</code> to validate the manifest and catch any
-  drift against <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docker/warm_models.py">docker/warm_models.py</a>.</li>
+  drift against <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/docker/warm_models.py">docker/warm_models.py</a>.</li>
 <li>Scheduled runs and manual dispatches with <code>mode=check-updates</code> also run the
   read-only <code>check-updates</code> step and append the report to the GitHub step summary.</li>
 <li>The workflow holds only <code>contents: read</code> permissions and never modifies the
@@ -11346,17 +11365,17 @@ embedding caches across both ATT&amp;CK tracks:</p>
 <p>Rebuild with:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python<span class="w"> </span>scripts/build_indexes.py<span class="w"> </span>--only<span class="w"> </span>embeddings<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>python<span class="w"> </span>scripts/build_indexes.py<span class="w"> </span>--only<span class="w"> </span>retrieval
 </code></pre></div>
-<p>The other four models (<code>gliner_large-v2.1</code>, <code>CyNER-2.0-DeBERTa-v3-base</code>,
+<p>The other models (<code>gliner_large-v2.1</code>, <code>deberta-v3-large</code>, <code>CyNER-2.0-DeBERTa-v3-base</code>,
 <code>en_core_web_lg</code>, <code>en_core_web_sm</code>) do not require rebuilding committed indexes.</p>
 <h2 id="evaluation-gate-and-rollback">Evaluation gate and rollback<a class="headerlink" href="#evaluation-gate-and-rollback" title="Permanent link">&para;</a></h2>
 <p>Before adopting any model revision update, replacement model, or license change,
 run the evaluation gate required by
 <a href="../adr/0060-evaluation-protocol/">ADR-0060</a> and #1377 and review any license
-change against <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>
+change against <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/THIRD_PARTY_NOTICES.md">THIRD_PARTY_NOTICES.md</a>.</p>
 <p>To roll back to a previously qualified revision:</p>
 <ol>
 <li>Restore the prior <code>approved_revision</code> and <code>expected_sha256</code> entries in
-   <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/requirements/nlp-models.toml">requirements/nlp-models.toml</a>.</li>
+   <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/requirements/nlp-models.toml">requirements/nlp-models.toml</a>.</li>
 <li>Restore the corresponding <code>HF_HOME</code> snapshot (or reinstall the previously
    approved spaCy model version) and revert any <code>TTP_EMBEDDING_MODEL</code>,
    <code>GLINER_MODEL</code>, or <code>CYNER_MODEL</code> override.</li>

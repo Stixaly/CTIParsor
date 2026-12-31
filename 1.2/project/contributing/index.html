@@ -11278,7 +11278,7 @@
 <h1 id="contributing">Contributing<a class="headerlink" href="#contributing" title="Permanent link">&para;</a></h1>
 <p>Thanks for working on CTIParsor. This guide gets you from clone to a green test run
 and points at the seams where most changes go. Participation follows the
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/CODE_OF_CONDUCT.md">Code of Conduct</a>.</p>
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/CODE_OF_CONDUCT.md">Code of Conduct</a>.</p>
 <h2 id="how-a-change-gets-in">How a change gets in<a class="headerlink" href="#how-a-change-gets-in" title="Permanent link">&para;</a></h2>
 <ol>
 <li>Open an issue first for anything larger than a fix, so the approach can be
@@ -11297,7 +11297,7 @@ and points at the seams where most changes go. Participation follows the
    before pushing: it runs ruff, mypy, pytest and the frontend checks.</li>
 <li>The maintainer reviews it; review conversations are resolved before the
    merge. An approval by someone other than the author becomes mandatory once
-   the <code>main</code> ruleset asks for it (<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/GOVERNANCE.md">GOVERNANCE.md</a>).</li>
+   the <code>main</code> ruleset asks for it (<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/GOVERNANCE.md">GOVERNANCE.md</a>).</li>
 </ol>
 <h3 id="closing-an-issue-and-when-to-measure">Closing an issue, and when to measure<a class="headerlink" href="#closing-an-issue-and-when-to-measure" title="Permanent link">&para;</a></h3>
 <p>A pull request closes an issue only when <strong>each criterion</strong> of that issue has one
@@ -11332,13 +11332,13 @@ redistributed and an LLM's answers vary between servers, so a replay in CI would
 need recorded answers of authorised reports. The comparison stays manual.
 No open issue carries its automation: it is to be opened when such a recording exists.</p>
 <p>Contributions are accepted under the project's licence, AGPL-3.0-only
-(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/LICENSE">LICENSE</a>). <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/NOTICE">NOTICE</a> explains attribution and modification
+(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/LICENSE">LICENSE</a>). <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/NOTICE">NOTICE</a> explains attribution and modification
 notices under that licence.
 By submitting your own contribution for inclusion, you license it under
 that licence; you retain your copyright, and no copyright assignment is required.
 Only grant rights you hold or are authorised to grant. Identify third-party
 material and retain its own notices and licence. The project's
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/TRADEMARKS.md">name and logo policy</a> does not grant contributors the right
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/TRADEMARKS.md">name and logo policy</a> does not grant contributors the right
 to imply official endorsement of an independent product or service.</p>
 <h2 id="the-backlog-labels-milestones-and-language">The backlog: labels, milestones and language<a class="headerlink" href="#the-backlog-labels-milestones-and-language" title="Permanent link">&para;</a></h2>
 <p>Issues are the backlog. <a href="../roadmap/">ROADMAP.md</a> links each planned version to
@@ -11581,14 +11581,14 @@ opening a PR:</p>
   (<code>gazetteer_policy.version()</code>).
 - <strong>Line length</strong> is 120 (ruff). Keep imports sorted (<code>ruff --fix</code> handles <code>I001</code>).
 - <strong>Files copied from another project</strong> (code, data, icons) keep their
-  copyright and licence. Give them a table in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/REUSE.toml"><code>REUSE.toml</code></a>,
+  copyright and licence. Give them a table in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/REUSE.toml"><code>REUSE.toml</code></a>,
   their licence text in <code>LICENSES/</code> (<code>reuse download &lt;SPDX id&gt;</code>), and a row in
-  <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/THIRD_PARTY_NOTICES.md"><code>THIRD_PARTY_NOTICES.md</code></a>. <code>reuse lint</code> checks it
+  <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/THIRD_PARTY_NOTICES.md"><code>THIRD_PARTY_NOTICES.md</code></a>. <code>reuse lint</code> checks it
   in CI's fast tests.
 - <strong>Commits</strong> — branch off <code>main</code>; keep a change + its tests + doc update together.
 - <strong>Releases</strong> are cut by the maintainer, following <a href="../../releasing/"><code>docs/releasing.md</code></a>.
   A change adds its CHANGELOG entry as a file of its own,
-  <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/changelog.d/README.md"><code>changelog.d/&lt;issue&gt;.md</code></a>, and leaves <code>CHANGELOG.md</code>
+  <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/changelog.d/README.md"><code>changelog.d/&lt;issue&gt;.md</code></a>, and leaves <code>CHANGELOG.md</code>
   and the version alone.
 - See <a href="../../maintenance-continuity/">Maintenance continuity</a> for what a contributor can do when the maintainer is unavailable.</p>
 <h2 id="docs-to-keep-current">Docs to keep current<a class="headerlink" href="#docs-to-keep-current" title="Permanent link">&para;</a></h2>
@@ -11597,8 +11597,8 @@ opening a PR:</p>
 <a href="../../web-ui/"><code>web-ui.md</code></a>, <a href="../../stix-output/"><code>stix-output.md</code></a>,
 <a href="../../api/"><code>api.md</code></a>, <a href="../../database-schema/"><code>database-schema.md</code></a>, or the
 project structure in <a href="../../development/"><code>development.md</code></a>),
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md"><code>README.md</code></a> only if it changes the overview (a highlight, a stage,
-a quick-start step), a <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/changelog.d/README.md"><code>changelog.d/</code></a> entry, the relevant ADR, and
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md"><code>README.md</code></a> only if it changes the overview (a highlight, a stage,
+a quick-start step), a <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/changelog.d/README.md"><code>changelog.d/</code></a> entry, the relevant ADR, and
 <a href="../testing/"><code>TESTING.md</code></a> if coverage changed. Keep the README a landing page:
 detail goes in <code>docs/</code>, the README links to it. If you add or replace a
 screenshot, follow <a href="../../screenshots/"><code>docs/screenshots/README.md</code></a> and

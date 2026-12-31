@@ -11964,7 +11964,7 @@ names its rule. Routing the alerts to people (Alertmanager, mail, chat) is the
 operator's to set up.
 The failure cases that check these alerts, and the restore drill, are in <a href="../releases/1.0-failure-recipe/">1.0-failure-recipe.md</a>.
 A versioned Grafana dashboard of the same metrics is in
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docs/monitoring/ctiparsor.dashboard.json">docs/monitoring/ctiparsor.dashboard.json</a>
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/docs/monitoring/ctiparsor.dashboard.json">docs/monitoring/ctiparsor.dashboard.json</a>
 — see <em>Grafana dashboard and monitoring profile</em> below.</p>
 <h3 id="no-live-worker">No live worker<a class="headerlink" href="#no-live-worker" title="Permanent link">&para;</a></h3>
 <p><code>CtiparsorNoLiveWorker</code>: no worker loop is <code>busy</code> or <code>idle</code> for 5 minutes.
@@ -12030,7 +12030,7 @@ password) and run the backup again with <code>BACKUP_RUN_NOW=1</code>. Confirm
 failure was a one-off and the next scheduled run succeeded: the metric reports
 the last attempt only.</p>
 <h3 id="grafana-dashboard-and-monitoring-profile-945">Grafana dashboard and monitoring profile (#945)<a class="headerlink" href="#grafana-dashboard-and-monitoring-profile-945" title="Permanent link">&para;</a></h3>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docs/monitoring/ctiparsor.dashboard.json">docs/monitoring/ctiparsor.dashboard.json</a>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/docs/monitoring/ctiparsor.dashboard.json">docs/monitoring/ctiparsor.dashboard.json</a>
 is a versioned Grafana dashboard built ONLY on the metrics of <code>/metrics</code> above:
 queue and oldest queued age, workers by state, failed jobs (level and 1 h
 delta), degraded/failed stages, partial reads by stage, bundle verdicts,
@@ -12055,13 +12055,13 @@ the ownership below to match the mapped UID.</p>
 loopback, so it needs no <code>METRICS_TOKEN</code> and publishes no port; it loads
 <code>docs/monitoring/ctiparsor.rules.yml</code> and evaluates the alerts. Grafana is
 provisioned with the Prometheus datasource and the dashboard. Compose builds
-both services from <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docker/patched/Dockerfile">digest-pinned bases</a>.</p>
-<p>Prometheus asks for no password, and Grafana must reach it, so it listens on
-every interface of the <code>app</code> container: any container on the same networks
-(<code>frontend</code>, <code>backend</code>, <code>llm</code>: <code>worker</code>, <code>capture-proxy</code>, <code>ollama</code>,
-<code>bootstrap</code>, <code>dev</code>) can read all its series, targets and configuration at
-<code>http://app:9090</code>, without the <code>METRICS_TOKEN</code> that <code>/metrics</code> asks of them.
-The series describe the queue, the jobs, the disk and the backups, not report
+both services from <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/docker/patched/Dockerfile">digest-pinned bases</a>.</p>
+<p>Prometheus asks for no password, so it does not listen on every interface of
+the <code>app</code> container. It listens on the address of the <code>monitoring</code> network,
+which only <code>app</code> and Grafana join, at <code>http://prometheus:9090</code>. The other
+containers (<code>worker</code>, <code>capture-proxy</code>, <code>ollama</code>, <code>proxy</code>) cannot reach it.
+A Grafana of yours that read <code>http://app:9090</code> must join that network and use
+the new address. The series describe the queue, the jobs, the disk and the backups, not report
 content. The admin API is not enabled, and nothing is published on the host.
 The first build needs <a href="../docker/#refreshing-service-images">network access</a>
 and time to compile Prometheus. <strong>Experimental</strong> (ADR-0122): the profile is

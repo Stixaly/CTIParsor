@@ -11267,7 +11267,7 @@
 
 
 <h1 id="upgrading-ctiparsor">Upgrading CTIParsor<a class="headerlink" href="#upgrading-ctiparsor" title="Permanent link">&para;</a></h1>
-<p>An install made from a release, as the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README's quick start</a>
+<p>An install made from a release, as the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#quick-start">README's quick start</a>
 makes it, moves to the next release as <a href="#from-one-release-to-the-next">the first section</a>
 shows. The sections after it are a runbook for an install that predates
 ADR-0044/0045/0046/0053/0054 (September 2026).</p>
@@ -11282,9 +11282,9 @@ digests of its two images.</p>
    shows. The backup is the way back: the new release migrates the database at
    its first start, and the old one then refuses to start on it.</li>
 <li><strong>Install the new release beside the old one and start it</strong>, from the
-   directory that holds <code>ctiparsor-1.1.0</code>. The first two lines name the
+   directory that holds <code>ctiparsor-1.2.0</code>. The first two lines name the
    release you have and the one you install, with the digests of its two
-   images, <code>api</code> and <code>worker</code> (#1067); the example moves 1.1.0 to 1.2.0 (for a
+   images, <code>api</code> and <code>worker</code> (#1067); the example moves 1.2.0 to 1.2.1 (for a
    newer release, take the three values from its notes). An install made from a clone (the README's until 0.2.0) has no
    such directory: rename the clone first, for one at v0.2.0 <code>mv CTIParsor
    ctiparsor-0.2.0</code>, and work from its parent. <code>compose.yaml</code> names the Compose
@@ -11296,8 +11296,8 @@ digests of its two images.</p>
    <code>sudo cp -p "../ctiparsor-$old/.secrets/grafana_admin_password" .secrets/</code>.
    Preserve ownership and permissions so Grafana (UID 472) can read it.</p>
 <!-- scripts/check_clean_install.sh: UPGRADE_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">old</span><span class="o">=</span><span class="m">1</span>.1.0<span class="w"> </span><span class="nv">new</span><span class="o">=</span><span class="m">1</span>.2.0<span class="w"> </span><span class="nv">digest</span><span class="o">=</span>sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">worker_digest</span><span class="o">=</span>sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nv">old</span><span class="o">=</span><span class="m">1</span>.2.0<span class="w"> </span><span class="nv">new</span><span class="o">=</span><span class="m">1</span>.2.1<span class="w"> </span><span class="nv">digest</span><span class="o">=</span>sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nv">worker_digest</span><span class="o">=</span>sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/Stixaly/CTIParsor/releases/download/v<span class="nv">$new</span>/ctiparsor-<span class="nv">$new</span>.tar.gz
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>curl<span class="w"> </span>-fsSLO<span class="w"> </span>https://github.com/Stixaly/CTIParsor/releases/download/v<span class="nv">$new</span>/SHA256SUMS
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>sha256sum<span class="w"> </span>-c<span class="w"> </span>--ignore-missing<span class="w"> </span>SHA256SUMS
@@ -11325,6 +11325,21 @@ requirements and the offline bundle procedure.</p>
 <p>If you use the <a href="../operations/#grafana-dashboard-and-monitoring-profile-945">full Grafana image</a>,
 update the override's digest from the new release and include the override
 in your Compose commands.</p>
+<p>If you keep <a href="../docker/#keys-in-files">keys in files</a>, copy them too, after
+<code>bash setup.sh</code>: <code>cp -p ../ctiparsor-$old/.secrets/env/* .secrets/env/</code>.</p>
+<p>Coming from 1.2.1 or earlier, three defaults of <code>compose.yaml</code> have changed:</p>
+<ul>
+<li>The HTTPS proxy is published on <code>127.0.0.1</code> unless <code>.env</code> sets <code>CTI_TLS_BIND</code>.
+  <code>setup.sh --https</code> always wrote it. If you enabled the proxy by hand and open it
+  from other machines, add <code>CTI_TLS_BIND=0.0.0.0</code>, or one address of the host.</li>
+<li>Ollama no longer runs as root. <code>ollama-init</code> gives the existing model volume to
+  uid 1001 at the first start; nothing is downloaded again. If an override of yours
+  mounts another directory for the models, mount it on <code>/home/ollama/.ollama</code> and
+  give it to uid 1001.</li>
+<li>Prometheus answers on <code>http://prometheus:9090</code>, to Grafana only.</li>
+</ul>
+<p>The bootstrap also checks the NLP models against <code>requirements/nlp-models.toml</code> and
+downloads a file again when it differs.</p>
 <p><code>cp</code> brings your settings and the database password; <code>setup.sh</code> keeps
 them and writes <code>.secrets/db_password</code> in the new directory. It copies <code>.env</code>
 only: a <code>compose.override.yaml</code> of yours, and the proxy profile's
@@ -11406,7 +11421,7 @@ checkout.</p>
 </tr>
 <tr>
 <td>nothing yet</td>
-<td>follow the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README's quick start</a></td>
+<td>follow the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#quick-start">README's quick start</a></td>
 <td>—</td>
 </tr>
 </tbody>

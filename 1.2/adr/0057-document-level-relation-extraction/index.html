@@ -11186,7 +11186,7 @@
 <h1 id="adr-0057--stage-3-document-level-relation-pass">ADR-0057 — Stage 3 document-level relation pass<a class="headerlink" href="#adr-0057--stage-3-document-level-relation-pass" title="Permanent link">&para;</a></h1>
 <p><strong>Status:</strong> Accepted (implemented 2026-09-20)
 <strong>Date:</strong> 2026-09-20
-<strong>Relates to:</strong> <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/stage3_llm.py">pipeline/stage3_llm.py</a>, ADR-0004 (P2-B document context), ADR-0009 (evidence labels), ADR-0013/ADR-0055 (graph completion, <code>long_distance</code>)
+<strong>Relates to:</strong> <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/pipeline/stage3_llm.py">pipeline/stage3_llm.py</a>, ADR-0004 (P2-B document context), ADR-0009 (evidence labels), ADR-0013/ADR-0055 (graph completion, <code>long_distance</code>)
 <strong>Amended by:</strong> ADR-0064. Until 2026-10-01, <code>_call_llm</code> cut this pass's prompt to
 32 000 characters, so past ~30 000 the entity list and answer format never reached
 the model. The validation below bypassed that cut, and Stage 3d read only the

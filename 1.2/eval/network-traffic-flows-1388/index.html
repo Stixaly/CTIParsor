@@ -11159,13 +11159,13 @@
 destination (and optionally a source, protocol, and port), building on the
 STIX 2.1 conventions established in
 <a href="../../adr/0069-the-ui-the-policy-and-stage5-say-what-ships/">ADR-0069</a> and
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/network_traffic.py">network_traffic.py</a>.</p>
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/pipeline/network_traffic.py">network_traffic.py</a>.</p>
 <p>The harness is pure standard library and does <strong>not</strong> modify <code>pipeline/*</code>,
 <code>api/*</code>, <code>frontend/</code>, or <code>contract/</code>:</p>
 <ul>
-<li>Module: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/evaluation/network_traffic_flow_eval.py">network_traffic_flow_eval.py</a></li>
-<li>CLI: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/eval_network_traffic_flows.py">eval_network_traffic_flows.py</a></li>
-<li>Tests: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/tests/test_issue_1388.py">test_issue_1388.py</a></li>
+<li>Module: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/evaluation/network_traffic_flow_eval.py">network_traffic_flow_eval.py</a></li>
+<li>CLI: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/eval_network_traffic_flows.py">eval_network_traffic_flows.py</a></li>
+<li>Tests: <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/tests/test_issue_1388.py">test_issue_1388.py</a></li>
 </ul>
 <p>All built-in fixtures use RFC 5737 (<code>192.0.2.0/24</code>, <code>198.51.100.0/24</code>,
 <code>203.0.113.0/24</code>), RFC 3849 (<code>2001:db8::/32</code>), and RFC 2606 (<code>.example</code>)
@@ -11174,7 +11174,7 @@ documentation identifiers exclusively.</p>
 <ol>
 <li><strong><code>naive_first_host</code></strong> — simulates passing raw prose or table lines directly
    to the manual-entry first-host rule from
-   <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/network_traffic.py">network_traffic.py</a>. It reads the first
+   <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/pipeline/network_traffic.py">network_traffic.py</a>. It reads the first
    recognized host as <code>dst_ref</code> without separating source vs. destination roles,
    table column headers, negation, or multi-destination ambiguity.</li>
 <li><strong><code>flow_aware_review</code></strong> — separates prose directional sides (<code>-&gt;</code>, <code>=&gt;</code>, <code>→</code>,
@@ -11310,7 +11310,7 @@ documentation identifiers exclusively.</p>
    <code>host:port</code> splitting keeps bare <code>2001:db8::1:443</code> intact with no fabricated
    port, while bracketed <code>[2001:db8::1]:443</code> cleanly separates host and port.</li>
 <li><strong>RFC 2606 <code>.example</code> TLD gap in production helper.</strong> In
-   <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/detection/tlds.py">tlds.py</a>, <code>GTLDS</code> does not include
+   <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/pipeline/detection/tlds.py">tlds.py</a>, <code>GTLDS</code> does not include
    <code>example</code>. The standalone harness adds <code>example</code> to its local allow-list so
    RFC 2606 documentation domains can be evaluated offline without touching
    production code.</li>

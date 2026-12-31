@@ -11457,7 +11457,7 @@
 <h1 id="validating-a-change">Validating a change<a class="headerlink" href="#validating-a-change" title="Permanent link">&para;</a></h1>
 <p>This is the canonical procedure for validating a change in CTIParsor. It applies to every contributor and every AI assistant, whatever tool wrote the change. The <a href="../project/testing/">testing guide</a> and <a href="../project/contributing/">contributing guide</a> describe the surrounding workflow.</p>
 <h2 id="two-levels">Two levels<a class="headerlink" href="#two-levels" title="Permanent link">&para;</a></h2>
-<p>GitHub CI, defined in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/.github/workflows/ci.yml">ci.yml</a>, is the guarantee every change goes through. The local GATE runs, on one machine, the CI checks that can run there, on the exact commit, before a pull request. Neither level replaces the other.</p>
+<p>GitHub CI, defined in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/.github/workflows/ci.yml">ci.yml</a>, is the guarantee every change goes through. The local GATE runs, on one machine, the CI checks that can run there, on the exact commit, before a pull request. Neither level replaces the other.</p>
 <h2 id="the-pytest-shards-in-ci-1821">The pytest shards in CI (#1821)<a class="headerlink" href="#the-pytest-shards-in-ci-1821" title="Permanent link">&para;</a></h2>
 <h3 id="plan">Plan<a class="headerlink" href="#plan" title="Permanent link">&para;</a></h3>
 <p>The <code>pytest-plan</code> job uses only the Python standard library. It needs no setup or installed dependencies:</p>
@@ -11466,7 +11466,7 @@
 </code></pre></div>
 <p>The job uploads the resulting plan. The plan contains the test files that <code>pytest</code> would collect, according to <code>pytest.ini</code> (<code>testpaths</code>, <code>python_files</code> and <code>norecursedirs</code>). Each file belongs wholly to one shard. Files are assigned longest first to the least loaded shard.</p>
 <p>A file's cost is its time in the timings file. A file without a time costs its size multiplied by the seconds per byte of the timed files. With no usable timings at all, its cost is its size. The same commit and the same timings file produce the same plan; the plan's sha256 names it.</p>
-<p>The implementation is in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/ci/shard_plan.py">shard_plan.py</a>.</p>
+<p>The implementation is in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/ci/shard_plan.py">shard_plan.py</a>.</p>
 <h3 id="shard-matrix">Shard matrix<a class="headerlink" href="#shard-matrix" title="Permanent link">&para;</a></h3>
 <p><code>pytest</code> is a matrix of six shards with <code>fail-fast: false</code>. Each shard runs on its own runner with its own PostgreSQL 18 service. Each shard checks that the plan's shard count equals the matrix size, then runs its files:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>pytest<span class="w"> </span>-v<span class="w"> </span>-rs<span class="w"> </span>-p<span class="w"> </span>pytest_shard_report<span class="w"> </span>-p<span class="w"> </span>no:cacheprovider<span class="w"> </span><span class="se">\</span>
@@ -11474,7 +11474,7 @@
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>--junitxml<span class="o">=</span><span class="s2">"shard-out/junit-</span><span class="nv">$CTIPARSOR_SHARD_INDEX</span><span class="s2">.xml"</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="s2">"</span><span class="si">${</span><span class="nv">files</span><span class="p">[@]</span><span class="si">}</span><span class="s2">"</span>
 </code></pre></div>
-<p>Each shard uploads its report, JUnit XML and raw coverage. The upload includes hidden files and also happens when tests failed, but not when the job was cancelled. The report plugin is <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/ci/pytest_shard_report.py">pytest_shard_report.py</a>.</p>
+<p>Each shard uploads its report, JUnit XML and raw coverage. The upload includes hidden files and also happens when tests failed, but not when the job was cancelled. The report plugin is <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/ci/pytest_shard_report.py">pytest_shard_report.py</a>.</p>
 <p><code>lint-and-types</code> runs ruff, <code>reuse lint</code>, the doc-link check, mypy, and <code>pytest --collect-only</code> of the whole suite with the shards' environment. This collection is the inventory; it needs no database.</p>
 <p><code>migrations</code> runs <code>scripts/check_migration_from.py</code> with the last release tag and, on a pull request, the base commit. It also runs <code>scripts/check_backup_restore.py</code>. Both run on their own runner and database.</p>
 <h3 id="required-check">Required check<a class="headerlink" href="#required-check" title="Permanent link">&para;</a></h3>
@@ -11512,8 +11512,8 @@
 <p>The check prints one pytest summary line for the whole run:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>==== N passed, ... in Xs (6 shards) ====
 </code></pre></div>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/check_release_dossier.py">check_release_dossier.py</a> looks for this line.</p>
-<p>The check merges the shards' raw coverage with <code>coverage combine</code> before applying the total floor (<code>fail_under</code> in <code>pyproject.toml</code>) and the per-area floors in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/check_coverage.py">check_coverage.py</a>. It uploads the merged report and keeps the run's per-file timings as the <code>timings</code> artifact.</p>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/check_release_dossier.py">check_release_dossier.py</a> looks for this line.</p>
+<p>The check merges the shards' raw coverage with <code>coverage combine</code> before applying the total floor (<code>fail_under</code> in <code>pyproject.toml</code>) and the per-area floors in <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/check_coverage.py">check_coverage.py</a>. It uploads the merged report and keeps the run's per-file timings as the <code>timings</code> artifact.</p>
 <p>Last, and always, the check fails unless every job it needs succeeded. <code>publish-image</code> still needs <code>fast-tests</code>, so an image whose tests did not all pass is never published.</p>
 <h3 id="timings-and-shard-count">Timings and shard count<a class="headerlink" href="#timings-and-shard-count" title="Permanent link">&para;</a></h3>
 <p>To refresh the timings, download the <code>timings</code> artifact of a recent run on <code>main</code> and fold it into the history:</p>
@@ -11523,7 +11523,7 @@
 <p>Do this in a pull request of its own. Stale timings only unbalance the shards; they never lose a test.</p>
 <p>To change the number of shards, change both the <code>--shards</code> value of <code>pytest-plan</code> and the matrix list. A mismatch fails every shard.</p>
 <h2 id="the-local-gate">The local GATE<a class="headerlink" href="#the-local-gate" title="Permanent link">&para;</a></h2>
-<p>The machine's launcher runs <code>_coord/gate.sh &lt;name&gt; &lt;full sha&gt; quick|full</code>. The launcher is not in the repository. It chooses version 1, the shell script, or version 2, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/gate/local_gate.py">local_gate.py</a>.</p>
+<p>The machine's launcher runs <code>_coord/gate.sh &lt;name&gt; &lt;full sha&gt; quick|full</code>. The launcher is not in the repository. It chooses version 1, the shell script, or version 2, <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/gate/local_gate.py">local_gate.py</a>.</p>
 <p>The launcher runs version 2 from an installed copy of <code>scripts/gate/</code> and <code>scripts/ci/</code>, never from the commit under test: the reference and the branch are checked by the same code, and the tool hash in each result's key says which.</p>
 <p>Version 2 provides these commands:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>python3<span class="w"> </span>scripts/gate/local_gate.py<span class="w"> </span>run<span class="w"> </span>&lt;name&gt;<span class="w"> </span>&lt;full<span class="w"> </span>sha&gt;<span class="w"> </span>quick<span class="p">|</span>full<span class="w"> </span><span class="o">[</span>--lineage<span class="w"> </span>L<span class="o">]</span><span class="w"> </span><span class="o">[</span>--force<span class="o">]</span>
@@ -11741,7 +11741,7 @@
 <p>Main's protection and required checks would stay as they are. Until the maintainer decides, the rule in <a href="#before-a-pull-request">Before a pull request</a> applies.</p>
 <h2 id="assistants">Assistants<a class="headerlink" href="#assistants" title="Permanent link">&para;</a></h2>
 <p>Every assistant's local instructions carry one identical block that points to this document. The targets include <code>.claude/CLAUDE.md</code> and <code>AGENTS.md</code>, which Codex, OpenCode, Mistral Vibe and Google Antigravity read.</p>
-<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/scripts/gate/agent_rules.py">agent_rules.py</a> installs the block:</p>
+<p><a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/scripts/gate/agent_rules.py">agent_rules.py</a> installs the block:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a>python3<span class="w"> </span>scripts/gate/agent_rules.py<span class="w"> </span>install<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span>--template<span class="w"> </span>&lt;<span class="nb">local</span><span class="w"> </span>template&gt;<span class="w"> </span>--root<span class="w"> </span>&lt;checkout&gt;<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">  </span><span class="o">[</span>--from<span class="w"> </span>&lt;main<span class="w"> </span>checkout&gt;<span class="o">]</span><span class="w"> </span><span class="o">[</span>--dry-run<span class="o">]</span>

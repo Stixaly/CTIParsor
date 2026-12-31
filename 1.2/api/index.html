@@ -12738,7 +12738,7 @@ anything inference produces, so completion never contradicts an explicit choice.
 <tr>
 <td><code>alias</code></td>
 <td><code>false</code></td>
-<td><strong>Fallback</strong> post-hoc merge of same-object SDOs, rewiring their edges onto one node. Off because <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/pipeline/aliases.py"><code>pipeline/aliases.py</code></a> (ADR-0012) already canonicalises MITRE-known aliases at SDO-creation time — this only adds value for names <em>absent from the gazetteer</em>, and it is the one destructive engine. Never merges IOC-shaped names.</td>
+<td><strong>Fallback</strong> post-hoc merge of same-object SDOs, rewiring their edges onto one node. Off because <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/pipeline/aliases.py"><code>pipeline/aliases.py</code></a> (ADR-0012) already canonicalises MITRE-known aliases at SDO-creation time — this only adds value for names <em>absent from the gazetteer</em>, and it is the one destructive engine. Never merges IOC-shaped names.</td>
 </tr>
 <tr>
 <td><code>reference</code></td>
@@ -13433,6 +13433,11 @@ the docstring of each class says the same. The table is checked against the clas
 <td><code>InboxLayoutError</code> (<code>pipeline/inbox_drop.py</code>)</td>
 <td>The folders of a drop folder are on different filesystems (#1668)</td>
 <td>None: no route uses it. <code>scripts/inbox_drop_worker.py</code> prints the message and exits 2</td>
+</tr>
+<tr>
+<td><code>ModelIntegrityError</code> (<code>pipeline/model_pins.py</code>)</td>
+<td>A file of an NLP model is missing, or is not the one of <code>requirements/nlp-models.toml</code></td>
+<td>None: no route uses it. The bootstrap prints the message and goes on, or exits 1 with <code>--strict</code>; in a report, the stage of that model is skipped</td>
 </tr>
 <tr>
 <td><code>BundleInvalidError</code> (<code>api/worker.py</code>)</td>

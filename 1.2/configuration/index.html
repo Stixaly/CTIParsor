@@ -11941,7 +11941,7 @@
 
 
 <h1 id="configuration">Configuration<a class="headerlink" href="#configuration" title="Permanent link">&para;</a></h1>
-<p>Every setting CTIParsor reads from <code>.env</code>. The <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#configuration">README</a>
+<p>Every setting CTIParsor reads from <code>.env</code>. The <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#configuration">README</a>
 covers the minimum to get a first report through. <code>.env.example</code> carries every
 variable with its default and is the reference when this page and it differ;
 <code>bash setup.sh</code> copies it to <code>.env</code> on a fresh clone. The containers receive the
@@ -13152,7 +13152,7 @@ published ports, image name, <code>CTI_INSTALL_CAPTURE</code>, per-container CPU
 (<code>CTI_&lt;SERVICE&gt;_CPUS</code>, <code>CTI_&lt;SERVICE&gt;_MEMORY</code>) — are in sections 9 and 12 of
 <code>.env.example</code>, with what each exposure means in
 <a href="../deployment/">docs/deployment.md</a> and the sizing in <a href="../docker/">docs/docker.md</a>.
-The <code>proxy</code> profile publishes HTTPS on <code>CTI_TLS_BIND</code> (default <code>0.0.0.0</code>) and
+The <code>proxy</code> profile publishes HTTPS on <code>CTI_TLS_BIND</code> (default <code>127.0.0.1</code>) and
 <code>CTI_TLS_PORT</code> (default <code>8443</code>).</p>
 <p>Scheduled backups (profile <code>backup</code>, <a href="../docker/#data-and-backups">docs/docker.md</a>) read three compose-level settings, all in section 12 of <code>.env.example</code>: <code>BACKUP_TARGET</code> (the host directory the backups go to, with no default; unset, the service writes a failed status, <code>ok</code> false with the error "BACKUP_TARGET is not set", exits 1 and backs nothing up), <code>BACKUP_TIME</code> (default <code>02:30</code>, UTC) and <code>BACKUP_KEEP</code> (default <code>7</code> pairs). The status file of the last run is read by the app's <code>/metrics</code> through <code>BACKUP_STATUS_FILE</code> (default <code>/app/backup-status/status.json</code> in the app container; a missing file means no backup is known).</p>
 <p><code>CTI_GIT_REV</code> (empty by default) is the build argument <code>GIT_REV</code>. The image

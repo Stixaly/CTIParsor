@@ -879,6 +879,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#keys-in-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keys in files
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -11318,6 +11329,17 @@
   
 </li>
         
+          <li class="md-nav__item">
+  <a href="#keys-in-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Keys in files
+      
+    </span>
+  </a>
+  
+</li>
+        
       </ul>
     </nav>
   
@@ -11426,7 +11448,7 @@ Docker Compose — the only supported way to do any of the three (ADR-0054).
 <code>setup.sh</code> only prepares the environment (<code>.env</code>, secrets, a Docker check);
 everything here happens through <code>docker compose</code>. Air-gapped installs are
 also Docker-based now (ADR-0054 redesigned ADR-0040's bundle around
-<code>docker save</code>/<code>load</code> — see the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#offline-air-gapped-installation">README's offline section</a>
+<code>docker save</code>/<code>load</code> — see the <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#offline-air-gapped-installation">README's offline section</a>
 and <code>scripts/package_offline_docker.sh</code>). See ADR-0044 for the architectural
 decisions behind the containerization itself.</p>
 <h2 id="what-you-get">What you get<a class="headerlink" href="#what-you-get" title="Permanent link">&para;</a></h2>
@@ -11453,7 +11475,7 @@ decisions behind the containerization itself.</p>
 <li><strong>Services</strong>: <code>app</code>, <code>worker</code>, <code>postgres</code> and <code>capture-proxy</code> always run. <code>app</code> runs the <code>api</code> image and only accepts and queues reports (<code>CTIPARSOR_ROLE=api</code>) and never loads a model; <code>worker</code> runs the <code>worker</code> image, claims queued reports from the job store and runs each in an isolated subprocess, heartbeating the rows it owns so several workers can share the queue (ADR-0046) — scale it with <code>docker compose up -d --scale worker=2</code>; <code>postgres</code> is both stores (ADR-0045, ADR-0053: PostgreSQL 18, on the internal network only, running as the image's <code>postgres</code> user with every capability dropped and a read-only root; <code>CTI_DB_PASSWORD</code> in <code>.env</code> is required). <code>capture-proxy</code> is a Squid egress filter the URL-capture tab's Chromium goes through, so it can reach public addresses only (see <em>Security model</em>). You can enable these additional services.</li>
 <li><code>backup</code>: scheduled backups of the database and <code>cti-state</code> (see <em>Data and backups</em>). Its one-shot <code>backup-init</code> runs first and gives the status volume to uid 70.</li>
 <li><code>bootstrap</code>: one-shot initialisation (models, corpora, rule store), the <code>worker</code> image and the same hardening.</li>
-<li><code>ollama</code>: a local LLM with no published port, reachable by <code>app</code> at <code>http://ollama:11434</code>.</li>
+<li><code>ollama</code>: a local LLM with no published port, reachable by <code>app</code> at <code>http://ollama:11434</code>. It runs as uid 1001; its one-shot <code>ollama-init</code> runs first and gives the model volume to that user.</li>
 <li><code>proxy</code>: TLS + password (nginx, unprivileged) in front of <code>app</code>; the only thing worth publishing on a network.</li>
 <li><code>inbox</code>: imports the files deposited in a folder (<a href="../inbox/">drop folder</a>); it is in <code>compose.inbox.yaml</code>, not in a profile.</li>
 <li><code>monitoring</code> adds Prometheus and Grafana. Follow the <a href="../operations/#grafana-dashboard-and-monitoring-profile-945">monitoring instructions</a> to set the admin password or restore the full Grafana image.</li>
@@ -11541,7 +11563,7 @@ decisions behind the containerization itself.</p>
 when enabled, nginx (<code>proxy</code>), Ollama (<code>ollama</code>), Prometheus and Grafana
 (<code>monitoring</code>). The build needs access
 to Docker Hub and the Alpine package repositories, plus Ubuntu repositories
-for Ollama. <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/docker/patched/Dockerfile">The Dockerfile</a> pins the base
+for Ollama. <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/docker/patched/Dockerfile">The Dockerfile</a> pins the base
 images by digest and checks the minimum versions of <code>krb5-libs</code> in PostgreSQL,
 <code>zlib</code> in nginx and <code>perl-base</code>, <code>libc6</code>, <code>libc-bin</code> and <code>libexpat1</code> in Ollama. The backup
 services share the PostgreSQL image.</p>
@@ -11566,9 +11588,9 @@ both monitoring images, enable <code>monitoring</code> in <code>COMPOSE_PROFILES
 packaging host and on the target. Use the supplied profile for this bundle.
 Prepare the Grafana password file on the target before starting it. Transfer the
 bundle and the source tree from the same commit, then follow the
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#offline-air-gapped-installation">offline installation steps</a>.</p>
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#offline-air-gapped-installation">offline installation steps</a>.</p>
 <h2 id="pulling-a-pre-built-image-adr-0047">Pulling a pre-built image (ADR-0047)<a class="headerlink" href="#pulling-a-pre-built-image-adr-0047" title="Permanent link">&para;</a></h2>
-<p>The <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README quick start</a> pins the release's API
+<p>The <a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#quick-start">README quick start</a> pins the release's API
 and worker images by digest in <code>.env</code>. <code>docker compose pull</code> fetches both.
 Since #1067/ADR-0133 there are two images,
 both built from the same commit by CI and published under two GHCR packages,
@@ -11594,17 +11616,20 @@ names a released image: the same digest as the <code>sha-</code> tag of the rele
 commit, with nothing rebuilt (ADR-0085). <code>X.Y</code> is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
 cannot change, so the Release notes give the digests, and <code>.env</code> pins them, as
-above (see <a href="../releasing/">releasing.md</a>); for 1.2.0:</p>
+above (see <a href="../releasing/">releasing.md</a>); for 1.2.1:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a># .env
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
 </code></pre></div>
 <p>(1.0.0 and earlier predate #1067: they shipped one image, so they have no
 <code>CTI_WORKER_IMAGE</code> to pin.)</p>
-<p>1.2.0, the latest release, is the image of commit cc65127, digest
+<p>1.2.1, the latest release, is the image of commit 3aa3c51, digest
+<code>sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba</code>, and its worker image
+<code>sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7</code>; on 2026-12-30 the names <code>1.2.1</code>, <code>1.2</code>, <code>latest</code> and
+<code>sha-3aa3c51403ef4abb820f451af66c4ee76098410c</code> all pointed to them.
+1.2.0 is the image of commit cc65127, digest
 <code>sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858</code>, and its worker image
-<code>sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999</code>; on 2026-12-30 the names <code>1.2.0</code>, <code>1.2</code>, <code>latest</code> and
-<code>sha-cc65127c28e37a62d70e4d54c25686067fde4de2</code> all pointed to them.
+<code>sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999</code>.
 1.1.0 is the image of commit 5ce8d9e, digest
 <code>sha256:ae333094d46f8dde58354f70c07647b5db9266831ce60a33e8b3dc48ae913fd1</code>, and its worker image
 <code>sha256:86891982f013216072bdad2a0992ee4c9a11caa783dcbec3dafc65b590310b27</code>; on 2026-12-21 the names <code>1.1.0</code>, <code>1.1</code>, <code>latest</code> and
@@ -11650,7 +11675,7 @@ settings (Package settings → Change visibility) — nothing in the workflow
 does this for you.</p>
 <h2 id="quick-start">Quick start<a class="headerlink" href="#quick-start" title="Permanent link">&para;</a></h2>
 <p>Installing a release, its archive and its image by digest, is the
-<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#quick-start">README's quick start</a>; it also shows how to build
+<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#quick-start">README's quick start</a>; it also shows how to build
 from source at a release tag. Either way, once <code>setup.sh</code> has written <code>.env</code>,
 the stack starts the same:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w">            </span><span class="c1"># http://127.0.0.1:8000</span>
@@ -11676,7 +11701,7 @@ option</code>). With <code>--strict</code> it exits 1
 when a model does not download, when the models do not load from the cache with
 the network off (<code>HF_HUB_OFFLINE=1</code>, <code>TRANSFORMERS_OFFLINE=1</code>), or when a corpus
 does not sync. The air-gap packager runs it with <code>--strict</code>
-(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.1/README.md#offline-air-gapped-installation">offline section of the README</a>).</p>
+(<a href="https://github.com/Stixaly/CTIParsor/blob/v1.2.2/README.md#offline-air-gapped-installation">offline section of the README</a>).</p>
 <h2 id="development">Development<a class="headerlink" href="#development" title="Permanent link">&para;</a></h2>
 <p>Two <code>profiles: [dev]</code> services replace the old venv-based dev loop (ADR-0054)
 — neither starts with a plain <code>docker compose up -d</code>:</p>
@@ -11752,8 +11777,8 @@ type check and tests there.</p>
 </tr>
 <tr>
 <td><code>CTI_TLS_BIND</code></td>
-<td><code>0.0.0.0</code></td>
-<td>Host address for TLS proxy</td>
+<td><code>127.0.0.1</code></td>
+<td>Host address for TLS proxy; <code>0.0.0.0</code> or one address of the host opens it to other machines (<code>setup.sh --https</code> writes it)</td>
 </tr>
 <tr>
 <td><code>CTI_TLS_PORT</code></td>
@@ -11807,30 +11832,50 @@ type check and tests there.</p>
 <li><strong>Ollama/LM Studio on Host</strong>: Use <code>http://host.docker.internal:11434</code>. (<code>localhost</code> inside the container refers to the container itself).</li>
 <li><strong>Ollama Profile</strong>: Set <code>OLLAMA_BASE_URL=http://ollama:11434</code> and run <code>docker compose exec ollama ollama pull mistral</code>.</li>
 </ul>
+<h3 id="keys-in-files">Keys in files<a class="headerlink" href="#keys-in-files" title="Permanent link">&para;</a></h3>
+<p>A value of <code>.env</code> is in the container's configuration, so <code>docker inspect</code> and
+<code>docker compose config</code> show it. To keep a provider key or a token out of them, leave
+its variable empty in <code>.env</code> and write the value in a file of the same name under
+<code>.secrets/env/</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>.secrets/env<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>chmod<span class="w"> </span><span class="m">700</span><span class="w"> </span>.secrets<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>chmod<span class="w"> </span><span class="m">755</span><span class="w"> </span>.secrets/env
+<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="nb">read</span><span class="w"> </span>-rs<span class="w"> </span>key<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span><span class="nb">printf</span><span class="w"> </span><span class="s1">'%s'</span><span class="w"> </span><span class="s2">"</span><span class="nv">$key</span><span class="s2">"</span><span class="w"> </span>&gt;<span class="w"> </span>.secrets/env/ANTHROPIC_API_KEY
+<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a>chmod<span class="w"> </span><span class="m">644</span><span class="w"> </span>.secrets/env/ANTHROPIC_API_KEY
+<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--force-recreate<span class="w"> </span>app<span class="w"> </span>worker
+</code></pre></div>
+<p>The names read are <code>ANTHROPIC_API_KEY</code>, <code>GEMINI_API_KEY</code>, <code>MISTRAL_API_KEY</code>,
+<code>OLLAMA_API_KEY</code>, <code>LMSTUDIO_API_KEY</code>, <code>VLLM_API_KEY</code>, <code>HF_TOKEN</code> and <code>METRICS_TOKEN</code>.
+A file wins over <code>.env</code>; an empty file is ignored. The files are 644 because the
+containers read them as another user; <code>.secrets</code> itself is 700, which keeps the other
+accounts of the host out. Whoever controls the Docker socket can still read them.</p>
+<p><code>docker/entrypoint.sh</code> reads the files when a container starts, so a process added with
+<code>docker compose exec</code> does not have the keys. Use <code>docker compose run</code>, which goes through
+the script (see <em>CLI Mode</em> below).</p>
+<p>If Docker created <code>.secrets/env</code> itself, because <code>docker compose up</code> ran before
+<code>setup.sh</code>, the directory belongs to root: <code>sudo chown "$USER" .secrets/env</code>.</p>
 <h2 id="data-and-backups">Data and backups<a class="headerlink" href="#data-and-backups" title="Permanent link">&para;</a></h2>
 <p>Data persists in named volumes. Two of them hold what you cannot rebuild: <code>cti-state</code> (uploaded sources, exported bundles, <code>db-identity.json</code>, the private corpus overlay) and <code>pg-data-18</code> (every report with its decisions, baseline and bundle, AND the detection-rule corpus, since ADR-0053). A backup is both, taken at one moment: a dump of the database and an archive of <code>cti-state</code>. It holds every report at its TLP: keep it as you keep the reports. It holds neither <code>.env</code> (your configuration and its secrets) nor, with the <code>proxy</code> profile, <code>docker/nginx/</code> (certificate, key, htpasswd): keep a copy of those apart, readable by you only. <code>cti-cache</code> (models, corpus clones) is not backed up: <code>bootstrap</code> downloads it again.</p>
 <p>The database commands below need the password even on the local socket (<code>compose.yaml</code> sets <code>scram-sha-256</code> for it too). They read it inside the container from the mounted secret, so it never appears on the host's command line. They name the role and the database <code>ctiparsor</code>: with another <code>CTI_DB_USER</code> or <code>CTI_DB_NAME</code>, write yours in their place. The <code>cti-state</code> commands run <code>tar</code> in a one-off container of the <code>app</code> service, as the user the app runs as: Compose mounts the volume of the project it runs in, whatever the project's name, and a bind mount (below) the same way.</p>
 <p><strong>Backup</strong>, from the directory of <code>compose.yaml</code> and <code>.env</code>. <code>umask 077</code> makes the two files readable by you only, since they hold every report at its TLP; each command that writes one sets it in a subshell of its own, <code>( … )</code>, so that it does not stay set in your shell: files you unpack there later, such as the next release, must stay readable by the containers. <code>stamp</code> names both files with the date and the time, to the second: a second backup, even on the same day, writes new files and never truncates the last good ones, and the dump and the archive it was taken with carry the same stamp. <code>app</code> and <code>worker</code> stop first, so that no report changes between the dump and the archive; a report in progress goes back to the queue and resumes when they start again. <code>postgres</code> keeps running for <code>pg_dump</code>. Not while <code>bootstrap</code> runs.</p>
 <!-- scripts/check_backup_restore_docker.sh: BACKUP_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="nv">stamp</span><span class="o">=</span><span class="k">$(</span>date<span class="w"> </span>+%F-%H%M%S<span class="k">)</span>
-<a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>app<span class="w"> </span>worker
-<a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'PGPASSWORD="$(cat /run/secrets/db_password)" exec "$@"'</span><span class="w"> </span>sh<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>ctiparsor<span class="w"> </span>-d<span class="w"> </span>ctiparsor<span class="w"> </span>-Fc<span class="w"> </span>&gt;<span class="w"> </span>ctiparsor-<span class="nv">$stamp</span>.dump<span class="o">)</span>
-<a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>-T<span class="w"> </span>--entrypoint<span class="w"> </span>tar<span class="w"> </span>app<span class="w"> </span>czf<span class="w"> </span>-<span class="w"> </span>-C<span class="w"> </span>/app/state<span class="w"> </span>.<span class="w"> </span>&gt;<span class="w"> </span>cti-state-<span class="nv">$stamp</span>.tgz<span class="o">)</span>
-<a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>docker<span class="w"> </span>compose<span class="w"> </span>start<span class="w"> </span>app<span class="w"> </span>worker
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nv">stamp</span><span class="o">=</span><span class="k">$(</span>date<span class="w"> </span>+%F-%H%M%S<span class="k">)</span>
+<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>stop<span class="w"> </span>app<span class="w"> </span>worker
+<a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'PGPASSWORD="$(cat /run/secrets/db_password)" exec "$@"'</span><span class="w"> </span>sh<span class="w"> </span>pg_dump<span class="w"> </span>-U<span class="w"> </span>ctiparsor<span class="w"> </span>-d<span class="w"> </span>ctiparsor<span class="w"> </span>-Fc<span class="w"> </span>&gt;<span class="w"> </span>ctiparsor-<span class="nv">$stamp</span>.dump<span class="o">)</span>
+<a id="__codelineno-8-4" name="__codelineno-8-4" href="#__codelineno-8-4"></a><span class="o">(</span><span class="nb">umask</span><span class="w"> </span><span class="m">077</span><span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>-T<span class="w"> </span>--entrypoint<span class="w"> </span>tar<span class="w"> </span>app<span class="w"> </span>czf<span class="w"> </span>-<span class="w"> </span>-C<span class="w"> </span>/app/state<span class="w"> </span>.<span class="w"> </span>&gt;<span class="w"> </span>cti-state-<span class="nv">$stamp</span>.tgz<span class="o">)</span>
+<a id="__codelineno-8-5" name="__codelineno-8-5" href="#__codelineno-8-5"></a>docker<span class="w"> </span>compose<span class="w"> </span>start<span class="w"> </span>app<span class="w"> </span>worker
 </code></pre></div>
 <p><strong>Check a backup</strong> before you count on it (YYYY-MM-DD-HHMMSS: the stamp in the backup's file names). The first command prints how many tables the dump holds the rows of: every table of the database. The second prints how many files and directories the archive holds under <code>uploads/</code>. A damaged or truncated file stops either one with an error, even when the command has already printed some lines: each one fails if any part of it fails (<code>pipefail</code>, in a subshell that leaves your shell alone).</p>
 <!-- scripts/check_backup_restore_docker.sh: CHECK_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="o">(</span><span class="nb">set</span><span class="w"> </span>-o<span class="w"> </span>pipefail<span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>pg_restore<span class="w"> </span>-l<span class="w"> </span>&lt;<span class="w"> </span>ctiparsor-YYYY-MM-DD-HHMMSS.dump<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">'TABLE DATA'</span><span class="o">)</span>
-<a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="o">(</span><span class="nb">set</span><span class="w"> </span>-o<span class="w"> </span>pipefail<span class="p">;</span><span class="w"> </span>tar<span class="w"> </span>tzf<span class="w"> </span>cti-state-YYYY-MM-DD-HHMMSS.tgz<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">'^./uploads/.'</span><span class="o">)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="o">(</span><span class="nb">set</span><span class="w"> </span>-o<span class="w"> </span>pipefail<span class="p">;</span><span class="w"> </span>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>pg_restore<span class="w"> </span>-l<span class="w"> </span>&lt;<span class="w"> </span>ctiparsor-YYYY-MM-DD-HHMMSS.dump<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">'TABLE DATA'</span><span class="o">)</span>
+<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="o">(</span><span class="nb">set</span><span class="w"> </span>-o<span class="w"> </span>pipefail<span class="p">;</span><span class="w"> </span>tar<span class="w"> </span>tzf<span class="w"> </span>cti-state-YYYY-MM-DD-HHMMSS.tgz<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">'^./uploads/.'</span><span class="o">)</span>
 </code></pre></div>
 <p><strong>Restore</strong> into an empty project: on another machine, or on this one under another project name (<code>export COMPOSE_PROJECT_NAME=ctiparsor-restored</code> in the shell that runs the commands; stop the old stack first, or give the new one another <code>CTI_PORT</code>). The install you took the backup from stays as it is until the restored one works. Volumes are named after their project (<code>&lt;project&gt;_pg-data-18</code>, <code>&lt;project&gt;_cti-state</code>), so a new project starts with empty ones. You need <code>compose.yaml</code>, <code>.env</code> and the two files. On another machine, run <code>bash setup.sh</code> in the checkout first, with your <code>.env</code> in place (or <code>make .secrets/db_password</code>): it writes <code>.secrets/db_password</code> from <code>CTI_DB_PASSWORD</code>, which every service mounts. Without that file Compose creates a directory in its place and <code>postgres</code> does not start: delete that directory, then run <code>setup.sh</code>. Keep <code>CTI_DB_USER</code> and <code>CTI_DB_NAME</code> as they were: the dump recreates its tables under that role. Passwords are not in the dump: the new project's <code>CTI_DB_PASSWORD</code> is the one that counts. Run the release that took the backup, or a newer one, which migrates the database at its first start; an older one refuses it.</p>
 <p>The database first, then <code>cti-state</code>, then the stack. An app started on the restored <code>cti-state</code> before its database finds an empty database where <code>db-identity.json</code> remembers one with data, and refuses to start; its message suggests <code>make db-upgrade</code>, but here the answer is to restore the database, then start the stack again.</p>
 <p><strong>The target must be the new, empty project.</strong> Before the first line, <code>docker compose ps -a</code> must list no container: if it lists one, this shell names a project that exists (check <code>COMPOSE_PROJECT_NAME</code>). <code>pg_restore --single-transaction</code> restores everything or nothing: into a database that already holds tables it stops with errors and writes nothing. It must exit 0 and print nothing; if it does not, stop there and do not run the <code>tar</code> line. Remove the new project's volumes (<code>docker compose down -v</code>, in that project only) and start again. <code>tar --keep-old-files</code> replaces no file that is already there: an error on a file means the volume was not empty. A bind mount for <code>cti-state</code> (below) is not named after the project: point the new project's at an empty directory first.</p>
 <!-- scripts/check_backup_restore_docker.sh: RESTORE_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait<span class="w"> </span>postgres
-<a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'PGPASSWORD="$(cat /run/secrets/db_password)" exec "$@"'</span><span class="w"> </span>sh<span class="w"> </span>pg_restore<span class="w"> </span>-U<span class="w"> </span>ctiparsor<span class="w"> </span>-d<span class="w"> </span>ctiparsor<span class="w"> </span>--single-transaction<span class="w"> </span>&lt;<span class="w"> </span>ctiparsor-YYYY-MM-DD-HHMMSS.dump
-<a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>-T<span class="w"> </span>--entrypoint<span class="w"> </span>tar<span class="w"> </span>app<span class="w"> </span>xzf<span class="w"> </span>-<span class="w"> </span>--keep-old-files<span class="w"> </span>-C<span class="w"> </span>/app/state<span class="w"> </span>&lt;<span class="w"> </span>cti-state-YYYY-MM-DD-HHMMSS.tgz
-<a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait<span class="w"> </span>postgres
+<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a>docker<span class="w"> </span>compose<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>-T<span class="w"> </span>postgres<span class="w"> </span>sh<span class="w"> </span>-c<span class="w"> </span><span class="s1">'PGPASSWORD="$(cat /run/secrets/db_password)" exec "$@"'</span><span class="w"> </span>sh<span class="w"> </span>pg_restore<span class="w"> </span>-U<span class="w"> </span>ctiparsor<span class="w"> </span>-d<span class="w"> </span>ctiparsor<span class="w"> </span>--single-transaction<span class="w"> </span>&lt;<span class="w"> </span>ctiparsor-YYYY-MM-DD-HHMMSS.dump
+<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>--no-deps<span class="w"> </span>-T<span class="w"> </span>--entrypoint<span class="w"> </span>tar<span class="w"> </span>app<span class="w"> </span>xzf<span class="w"> </span>-<span class="w"> </span>--keep-old-files<span class="w"> </span>-C<span class="w"> </span>/app/state<span class="w"> </span>&lt;<span class="w"> </span>cti-state-YYYY-MM-DD-HHMMSS.tgz
+<a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
 <p>Then check the restored install: <code>curl -fsS http://127.0.0.1:8000/api/health</code> (your <code>CTI_BIND</code> and <code>CTI_PORT</code>) answers <code>{"status":"ok"}</code>, and the web UI lists your reports. The first start records the new PostgreSQL cluster in <code>db-identity.json</code>: <code>docker compose logs app worker</code> shows <code>[db] postgres:5432/ctiparsor/public is now on cluster ... with its data: recorded</code>. <code>cti-cache</code> starts empty: <code>docker compose --profile bootstrap run --rm bootstrap bootstrap --no-corpora</code> downloads the models again; the detection rules came back with the database.</p>
 <p><strong>Remove a test project</strong> once you are done with it: <code>docker compose -p ctiparsor-restored down -v</code> removes its containers, its networks and its volumes (<code>ctiparsor-restored_*</code>). <code>-v</code> deletes the volumes of the project <code>-p</code> names and of no other; read the name before you press Enter, since <code>-p ctiparsor</code> would delete the install itself.</p>
@@ -11838,9 +11883,9 @@ type check and tests there.</p>
 <p>CI runs these commands as written here: <code>scripts/docker_smoke.sh --backup-restore</code> backs its stack up, checks the backup, restores it into a second, empty project, and compares every table and file (job <code>container-image</code>). <code>scripts/check_backup_restore.py</code> backs up a used install with the same <code>pg_dump</code>, <code>pg_restore</code> and <code>tar</code> flags, restores it into an empty database and directory, and compares every row, sequence, schema object and file (job <code>fast-tests</code>, ADR-0094 item 3).</p>
 <p><strong>Scheduled backups</strong> (profile <code>backup</code>, ADR-0097 item 19) run the backup above once a day. The <code>backup</code> service runs <code>docker/backup/run.sh</code> on the same PostgreSQL image as <code>postgres</code>. It mounts <code>cti-state</code> read-only, writes into a host directory of your choice, and keeps the newest pairs. It writes the outcome to a status file on the <code>cti-backup-status</code> volume, which the <code>app</code> service reads for its metrics (<a href="../operations/#monitoring-and-alerts">Monitoring and alerts</a>).</p>
 <p>Set the target in <code>.env</code>, then start the service:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="c1"># .env: a directory on another disk or an NFS share, not on this machine's system disk</span>
-<a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="nv">BACKUP_TARGET</span><span class="o">=</span>/mnt/backups/ctiparsor
-<a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>backup<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>backup
+<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="c1"># .env: a directory on another disk or an NFS share, not on this machine's system disk</span>
+<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="nv">BACKUP_TARGET</span><span class="o">=</span>/mnt/backups/ctiparsor
+<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>backup<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>backup
 </code></pre></div>
 <p>Before <code>backup</code> starts, a one-shot service, <code>backup-init</code>, runs <code>chown 70:70 /backup-status</code> on the status volume. A new volume takes the owner of its mount point in the image, and this image has none there, so the volume would be <code>root:root</code>, and <code>backup</code> could not write <code>status.json</code> there. <code>backup-init</code> runs as root with the <code>CHOWN</code> capability only, no network, no secret and a read-only root filesystem, and it exits. It runs on every <code>up</code> and <code>run</code> of the profile; a volume that is already owned by uid 70 is left as it is. <code>backup</code> itself keeps uid 70 with every capability dropped. You do not run it yourself.</p>
 <p>In production the target must be off this host: another disk or an NFS share. The service refuses to back up without it: with <code>BACKUP_TARGET</code> unset, a run writes <code>ok: false</code> ("BACKUP_TARGET is not set") and copies nothing. The rest of the stack starts without it. The directory must be writable by uid 70, the <code>postgres</code> user the image runs the backup as. To run one backup now, outside the schedule, use <code>docker compose --profile backup run --rm -e BACKUP_RUN_NOW=1 backup</code>: it exits 0 on success and 1 on failure.</p>
@@ -11882,14 +11927,14 @@ type check and tests there.</p>
 before ADR-0045/ADR-0053 keeps its reports and its rule corpus in
 <code>cti_stix.db</code> — this repo's historical single-file layout — on <code>cti-state</code>;
 run both migration scripts, in order, since they cover different tables):
-<div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db<span class="w"> </span>--dry-run
-<a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db
-<a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db<span class="w"> </span>--dry-run
-<a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db
+<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db<span class="w"> </span>--dry-run
+<a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_jobs_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db
+<a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db<span class="w"> </span>--dry-run
+<a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>python<span class="w"> </span>scripts/migrate_rules_to_postgres.py<span class="w"> </span>--sqlite<span class="w"> </span>/app/state/cti_stix.db
 </code></pre></div></p>
 <p><strong>Bind Mounts:</strong>
 If you replace the named volume with a bind mount (e.g., <code>./data/state:/app/state</code>), you must fix permissions:
-<div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a>sudo<span class="w"> </span>chown<span class="w"> </span>-R<span class="w"> </span><span class="m">1001</span>:1001<span class="w"> </span>./data/state
+<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>sudo<span class="w"> </span>chown<span class="w"> </span>-R<span class="w"> </span><span class="m">1001</span>:1001<span class="w"> </span>./data/state
 </code></pre></div>
 Otherwise, the entrypoint fails with <code>ERROR: /app/state is not writable by uid 1001</code>.</p>
 <h2 id="reaching-it-from-other-machines">Reaching it from other machines<a class="headerlink" href="#reaching-it-from-other-machines" title="Permanent link">&para;</a></h2>
@@ -11902,14 +11947,15 @@ Run <code>bash setup.sh --https</code> to automate certificate generation or val
 <code>FORWARDED_ALLOW_IPS=*</code>), and config checks — see
 <a href="../deployment/#option-c--tls--password-proxy-in-front">docs/deployment.md, Option C</a>.
 Or configure it manually:
-<div class="highlight"><pre><span></span><code><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>docker/nginx/certs
-<a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a>openssl<span class="w"> </span>req<span class="w"> </span>-x509<span class="w"> </span>-newkey<span class="w"> </span>rsa:4096<span class="w"> </span>-nodes<span class="w"> </span>-days<span class="w"> </span><span class="m">365</span><span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">  </span>-keyout<span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span>-out<span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">  </span>-subj<span class="w"> </span><span class="s1">'/CN=cti.example.internal'</span>
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a>htpasswd<span class="w"> </span>-nBC<span class="w"> </span><span class="m">12</span><span class="w"> </span>alice<span class="w"> </span>&gt;<span class="w"> </span>docker/nginx/htpasswd<span class="w">   </span><span class="c1"># bcrypt, prompts for the password (apt install apache2-utils)</span>
-<a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a>chmod<span class="w"> </span><span class="m">644</span><span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span>docker/nginx/htpasswd
-<a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a>chmod<span class="w"> </span><span class="m">640</span><span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chown<span class="w"> </span><span class="m">0</span>:101<span class="w"> </span>docker/nginx/certs/cti.key<span class="w">   </span><span class="c1"># nginx runs as uid 101</span>
-<a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>proxy<span class="w"> </span>up<span class="w"> </span>-d<span class="w">       </span><span class="c1"># https://&lt;host&gt;:8443</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>docker/nginx/certs
+<a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a>openssl<span class="w"> </span>req<span class="w"> </span>-x509<span class="w"> </span>-newkey<span class="w"> </span>rsa:4096<span class="w"> </span>-nodes<span class="w"> </span>-days<span class="w"> </span><span class="m">365</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">  </span>-keyout<span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span>-out<span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">  </span>-subj<span class="w"> </span><span class="s1">'/CN=cti.example.internal'</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a>htpasswd<span class="w"> </span>-nBC<span class="w"> </span><span class="m">12</span><span class="w"> </span>alice<span class="w"> </span>&gt;<span class="w"> </span>docker/nginx/htpasswd<span class="w">   </span><span class="c1"># bcrypt, prompts for the password (apt install apache2-utils)</span>
+<a id="__codelineno-14-6" name="__codelineno-14-6" href="#__codelineno-14-6"></a>chmod<span class="w"> </span><span class="m">644</span><span class="w"> </span>docker/nginx/certs/cti.crt<span class="w"> </span>docker/nginx/htpasswd
+<a id="__codelineno-14-7" name="__codelineno-14-7" href="#__codelineno-14-7"></a>chmod<span class="w"> </span><span class="m">640</span><span class="w"> </span>docker/nginx/certs/cti.key<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chown<span class="w"> </span><span class="m">0</span>:101<span class="w"> </span>docker/nginx/certs/cti.key<span class="w">   </span><span class="c1"># nginx runs as uid 101</span>
+<a id="__codelineno-14-8" name="__codelineno-14-8" href="#__codelineno-14-8"></a><span class="nb">echo</span><span class="w"> </span><span class="s2">"CTI_TLS_BIND=0.0.0.0"</span><span class="w"> </span>&gt;&gt;<span class="w"> </span>.env<span class="w">        </span><span class="c1"># or one address of the host; without it, this machine only</span>
+<a id="__codelineno-14-9" name="__codelineno-14-9" href="#__codelineno-14-9"></a>docker<span class="w"> </span>compose<span class="w"> </span>--profile<span class="w"> </span>proxy<span class="w"> </span>up<span class="w"> </span>-d<span class="w">       </span><span class="c1"># https://&lt;host&gt;:8443</span>
 </code></pre></div></p>
 <p>The <code>proxy</code> profile accepts a request body of up to 72 MB (<code>client_max_body_size</code>
 in <code>docker/nginx/default.conf</code>). That covers the largest upload with enrichment
@@ -12009,7 +12055,7 @@ unset (<a href="../operations/#monitoring-and-alerts">operations.md</a>).</p>
 <h2 id="day-to-day-operations">Day-to-day operations<a class="headerlink" href="#day-to-day-operations" title="Permanent link">&para;</a></h2>
 <p>What to watch — health, the queue and its workers, failed reports, disk, sizing — and what each signal does not say: <a href="../operations/">operations.md</a>.</p>
 <p><strong>Logs:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>-f<span class="w"> </span>app
+<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>-f<span class="w"> </span>app
 </code></pre></div></p>
 <p><strong>Restart</strong>, from the directory of <code>compose.yaml</code> and <code>.env</code>. The first
 restarts the API and the pipeline; the second stops and removes every
@@ -12018,11 +12064,11 @@ volumes, so every report and the downloaded models stay. <code>restart</code> ke
 each container as it was created: a changed <code>.env</code> or a new image takes
 <code>docker compose up -d</code>, which recreates the containers they change.</p>
 <!-- scripts/check_clean_install.sh: RESTART_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>restart<span class="w"> </span>app<span class="w"> </span>worker
+<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>restart<span class="w"> </span>app<span class="w"> </span>worker
 </code></pre></div>
 <!-- scripts/check_clean_install.sh: STOP_START_COMMANDS -->
-<div class="highlight"><pre><span></span><code><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>down
-<a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>down
+<a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
 </code></pre></div>
 <p>A report in progress survives both: the worker gives it <code>WORKER_DRAIN_S</code>
 (60 s) to finish, then puts it back in the queue, and the next worker runs
@@ -12037,20 +12083,20 @@ the old one and start it, as <a href="../upgrading/#from-one-release-to-the-next
 shows. The volumes stay; schema migrations run at the first start of the
 API, a worker or <code>bootstrap</code> on the new image, whichever comes first.</p>
 <p><strong>CLI Mode (No API):</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/input"</span>:/input:ro<span class="w"> </span>worker<span class="w"> </span>cli<span class="w"> </span>/input/report.pdf<span class="w"> </span>--output<span class="w"> </span>/app/output/report_bundle.json
+<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>-v<span class="w"> </span><span class="s2">"</span><span class="nv">$PWD</span><span class="s2">/input"</span>:/input:ro<span class="w"> </span>worker<span class="w"> </span>cli<span class="w"> </span>/input/report.pdf<span class="w"> </span>--output<span class="w"> </span>/app/output/report_bundle.json
 </code></pre></div>
 <em>(Result is in the <code>cti-state</code> volume under <code>output/</code>.)</em>  Use <code>worker</code>, not
 <code>app</code>: the <code>app</code> image is the slim <code>api</code> target — no ML models, no OCR (#1067) —
 while the pipeline runs in the <code>worker</code> image.</p>
 <p><strong>Diagnostic:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>worker<span class="w"> </span>check<span class="w">   </span><span class="c1"># pipeline/ML dependencies of the worker image</span>
-<a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>check<span class="w">        </span><span class="c1"># API + URL-capture dependencies of the app image</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>worker<span class="w"> </span>check<span class="w">   </span><span class="c1"># pipeline/ML dependencies of the worker image</span>
+<a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a>docker<span class="w"> </span>compose<span class="w"> </span>run<span class="w"> </span>--rm<span class="w"> </span>app<span class="w"> </span>check<span class="w">        </span><span class="c1"># API + URL-capture dependencies of the app image</span>
 </code></pre></div>
 *<code>check</code> reads <code>CTIPARSOR_ROLE</code> (set per service in compose.yaml) and skips the
 rows the role does not run: the ML stages on <code>app</code>, the Chromium capture on
 <code>worker</code>.</p>
 <p><strong>Scaling the pipeline:</strong>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--scale<span class="w"> </span><span class="nv">worker</span><span class="o">=</span><span class="m">2</span><span class="w">          </span><span class="c1"># two workers, each WORKER_MAX_CONCURRENT reports</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--scale<span class="w"> </span><span class="nv">worker</span><span class="o">=</span><span class="m">2</span><span class="w">          </span><span class="c1"># two workers, each WORKER_MAX_CONCURRENT reports</span>
 </code></pre></div>
 Workers share the queue through the job store: each claims a report atomically, heartbeats it while it runs, and any worker requeues a report whose worker died. The API never runs a report itself (<code>CTIPARSOR_ROLE=api</code>), so it stays responsive while workers load models.</p>
 <p><strong>Memory limits:</strong>
@@ -12171,11 +12217,11 @@ Not supported in the image (torch CPU only).</p>
 and <code>worker</code> (the <code>worker</code> target), and checks: compose validity, health, the
 web UI is served, uid 1001, read-only root, writable volumes, the symlinks, the
 Python imports, <code>google-re2</code> availability (ADR-0049 — most Stage 2 regexes run in guaranteed linear time; 7 of 19 sub-patterns use lookaround RE2 can't parse and stay on stdlib <code>re</code>, verified not exploitable), Chromium present and <strong>launching sandboxed</strong> in the <code>app</code> container (the check that proves the seccomp profile is applied), the PostgreSQL job store, and that an idle <code>worker</code> is listed by the queue status. Since #1067 the import check is split per target: the API runtime (fastapi, uvicorn, psycopg, magic, playwright, stix2validator, …) is imported in <code>app</code>, and the ML stack (torch, sentence-transformers, transformers, gliner) in <code>worker</code> — with a check that the <code>api</code> image carries no torch at all.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a>make<span class="w"> </span>docker-smoke<span class="w">                        </span><span class="c1"># = bash scripts/docker_smoke.sh</span>
-<a id="__codelineno-20-2" name="__codelineno-20-2" href="#__codelineno-20-2"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--no-build<span class="w">  </span><span class="c1"># reuse the image you already built</span>
-<a id="__codelineno-20-3" name="__codelineno-20-3" href="#__codelineno-20-3"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--job<span class="w">       </span><span class="c1"># also upload tests/fixtures/sample_report.txt, wait for the job and check its stages</span>
-<a id="__codelineno-20-4" name="__codelineno-20-4" href="#__codelineno-20-4"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--keep<span class="w">      </span><span class="c1"># leave the stack running afterwards</span>
-<a id="__codelineno-20-5" name="__codelineno-20-5" href="#__codelineno-20-5"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--clean<span class="w">     </span><span class="c1"># docker compose down -v afterwards (DELETES the smoke project's volumes)</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a>make<span class="w"> </span>docker-smoke<span class="w">                        </span><span class="c1"># = bash scripts/docker_smoke.sh</span>
+<a id="__codelineno-21-2" name="__codelineno-21-2" href="#__codelineno-21-2"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--no-build<span class="w">  </span><span class="c1"># reuse the image you already built</span>
+<a id="__codelineno-21-3" name="__codelineno-21-3" href="#__codelineno-21-3"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--job<span class="w">       </span><span class="c1"># also upload tests/fixtures/sample_report.txt, wait for the job and check its stages</span>
+<a id="__codelineno-21-4" name="__codelineno-21-4" href="#__codelineno-21-4"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--keep<span class="w">      </span><span class="c1"># leave the stack running afterwards</span>
+<a id="__codelineno-21-5" name="__codelineno-21-5" href="#__codelineno-21-5"></a>bash<span class="w"> </span>scripts/docker_smoke.sh<span class="w"> </span>--clean<span class="w">     </span><span class="c1"># docker compose down -v afterwards (DELETES the smoke project's volumes)</span>
 </code></pre></div>
 <p>The smoke runs in a Compose project of its own, <code>ctiparsor-smoke</code>, not in your install's; the <code>COMPOSE_PROJECT_NAME</code> of <code>.env</code> is ignored. If your shell exports another one (the restore procedure above does), the smoke exits 2: it would start that project's <code>app</code> and <code>worker</code> on the image under test, which migrates its database, write a report into it with <code>--job</code>, and stop it at the end. To test an install on purpose, set <code>SMOKE_ALLOW_PROJECT</code> to its name as well, as <code>scripts/check_offline_bundle_docker.sh</code> does for a restored offline install. <code>--clean</code> and <code>--backup-restore</code> run only on <code>ctiparsor-smoke</code>, allowed project or not: <code>--clean</code> deletes the project's volumes, and <code>--backup-restore</code> writes a test report into it.</p>
 <p><code>--job</code> runs the whole pipeline, LLM stage included, with whatever <code>.env</code> configures — on a paid provider it costs one small report. It then reads the job's stage report and fails if a stage failed, or if a stage in <code>SMOKE_REQUIRED_STAGES</code> (default <code>2c 2d 2e 3</code>) did not run; a stage the configuration turned off is accepted. Set the variable to the stages your <code>.env</code> can run: without an LLM, <code>SMOKE_REQUIRED_STAGES="2c 2d 2e"</code>. CI runs the build and the non-job checks on every push.</p>
