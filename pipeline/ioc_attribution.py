@@ -53,21 +53,35 @@ class Attribution:
 def threat_spellings(named: Iterable[tuple[str, str]]) -> dict[str, list[str]]:
     """The threats of `(name, STIX type)` pairs, each with the spellings the report may use.
 
-    Two names of one threat (`Sandworm`, `Sandworm Team`) are one entry, under the first of them:
-    a row that holds both names one threat, not two."""
+    Two names of one threat (`OilRig`, `APT34`) of the same STIX type are one entry, under
+    the first of them: a row that holds both names one threat, not two.  Two threats of
+    different STIX types that share a surface form (`Uroburos` malware S0022 and `Turla`
+    threat-actor G0010, both `snake`) stay separate entries; if two types also share the
+    exact same key name (`Snake`), only spellings shared by both remain so type-specific
+    aliases never leak across types (#1866)."""
     from pipeline.aliases import alias_surface_forms
 
-    out: dict[str, list[str]] = {}
-    known: dict[str, str] = {}
+    known: dict[tuple[str, str], str] = {}
+    by_type: dict[tuple[str, str], set[str]] = {}
     for name, stix_type in named:
         if not name or not name.strip():
             continue
-        forms = {name.casefold(), *(s.casefold() for s in alias_surface_forms(name, stix_type))}
-        first = next((known[f] for f in sorted(forms) if f in known), name)
+        kind = (stix_type or "").strip().lower()
+        forms = {name.casefold(), *(s.casefold() for s in alias_surface_forms(name, kind))}
+        first = next((known[(f, kind)] for f in sorted(forms) if (f, kind) in known), name)
         for form in forms:
-            known.setdefault(form, first)
-        spellings = out.setdefault(first, [])
-        spellings.extend(f for f in sorted(forms) if f != first.casefold() and f not in spellings)
+            known.setdefault((form, kind), first)
+        by_type.setdefault((first, kind), set()).update(forms)
+
+    grouped: dict[str, list[set[str]]] = {}
+    for (first, _), forms in by_type.items():
+        grouped.setdefault(first, []).append(forms)
+
+    out: dict[str, list[str]] = {}
+    for first, form_sets in grouped.items():
+        folded = first.casefold()
+        kept = form_sets[0] if len(form_sets) == 1 else set.intersection(*form_sets)
+        out[first] = sorted(f for f in kept if f != folded)
     return out
 
 
