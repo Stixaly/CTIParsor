@@ -147,21 +147,24 @@ names a released image: the same digest as the `sha-` tag of the release's
 commit, with nothing rebuilt (ADR-0085). `X.Y` is set too and follows the highest
 patch release of that line. A registry tag name can be pushed again and a digest
 cannot change, so the Release notes give the digests, and `.env` pins them, as
-above (see [releasing.md](releasing.md)); for 1.2.1:
+above (see [releasing.md](releasing.md)); for 1.2.2:
 
 ```dotenv
 # .env
-CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
-CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
+CTI_IMAGE=ghcr.io/stixaly/ctiparsor@sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b
+CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c
 ```
 
 (1.0.0 and earlier predate #1067: they shipped one image, so they have no
 `CTI_WORKER_IMAGE` to pin.)
 
-1.2.1, the latest release, is the image of commit 3aa3c51, digest
+1.2.2, the latest release, is the image of commit fb20b0c, digest
+`sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b`, and its worker image
+`sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c`; on 2026-12-31 the names `1.2.2`, `1.2`, `latest` and
+`sha-fb20b0c4adbf4ed7e4fb6d6f69a35c2d0aa14725` all pointed to them.
+1.2.1 is the image of commit 3aa3c51, digest
 `sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba`, and its worker image
-`sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7`; on 2026-12-30 the names `1.2.1`, `1.2`, `latest` and
-`sha-3aa3c51403ef4abb820f451af66c4ee76098410c` all pointed to them.
+`sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7`.
 1.2.0 is the image of commit cc65127, digest
 `sha256:610f47c7b7867c7eb99a17b835446715bbf6a0b20c33edd938a0319662d39858`, and its worker image
 `sha256:45d009462cdc7a9ba253cd31de31234c347848991b66563658a98ea5d462e999`.

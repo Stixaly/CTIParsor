@@ -172,13 +172,13 @@ Docker is the only supported way to install, develop and run CTIParsor
 of the repository at its tag (`compose.yaml`, `docker/`, `setup.sh`,
 `.env.example`: what Compose needs beside the images) and, in its notes, the
 digests of its images: the `api` image and the `worker` image (#1067). The
-first two lines name 1.2.1, the latest release when this was written; for a
+first two lines name 1.2.2, the latest release when this was written; for a
 newer one, take the three values from its notes.
 
 <!-- scripts/check_clean_install.sh: INSTALL_FILES -->
 ```bash
-version=1.2.1 digest=sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
-worker_digest=sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
+version=1.2.2 digest=sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b
+worker_digest=sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$version/ctiparsor-$version.tar.gz
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$version/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
@@ -189,7 +189,7 @@ echo "CTI_IMAGE=ghcr.io/stixaly/ctiparsor@$digest" >> .env
 echo "CTI_WORKER_IMAGE=ghcr.io/stixaly/ctiparsor-worker@$worker_digest" >> .env
 ```
 
-`sha256sum` must print `ctiparsor-1.2.1.tar.gz: OK` (with your version).
+`sha256sum` must print `ctiparsor-1.2.2.tar.gz: OK` (with your version).
 `setup.sh` writes `.env` from `.env.example` and a database password; it
 downloads and starts nothing. Choose the LLM provider in `.env` now
 ([Configuration](#configuration)). With `ANTHROPIC_API_KEY=` empty, Stage 3 is
@@ -239,7 +239,7 @@ a release): a clone at a release tag, with no `CTI_IMAGE` or
 
 ```bash
 git clone https://github.com/Stixaly/CTIParsor.git && cd CTIParsor
-git checkout v1.2.1              # a release tag; main is where development happens
+git checkout v1.2.2              # a release tag; main is where development happens
 bash setup.sh
 docker compose build             # or: make docker-build (stamps the git revision)
 docker compose up -d

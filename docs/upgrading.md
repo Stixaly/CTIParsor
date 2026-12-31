@@ -17,9 +17,9 @@ digests of its two images.
    shows. The backup is the way back: the new release migrates the database at
    its first start, and the old one then refuses to start on it.
 2. **Install the new release beside the old one and start it**, from the
-   directory that holds `ctiparsor-1.2.0`. The first two lines name the
+   directory that holds `ctiparsor-1.2.1`. The first two lines name the
    release you have and the one you install, with the digests of its two
-   images, `api` and `worker` (#1067); the example moves 1.2.0 to 1.2.1 (for a
+   images, `api` and `worker` (#1067); the example moves 1.2.1 to 1.2.2 (for a
    newer release, take the three values from its notes). An install made from a clone (the README's until 0.2.0) has no
    such directory: rename the clone first, for one at v0.2.0 `mv CTIParsor
    ctiparsor-0.2.0`, and work from its parent. `compose.yaml` names the Compose
@@ -33,8 +33,8 @@ digests of its two images.
 
 <!-- scripts/check_clean_install.sh: UPGRADE_COMMANDS -->
 ```bash
-old=1.2.0 new=1.2.1 digest=sha256:7133ea76dca5a2c130da9f8b76e9a94d8e7c6c0047042ad6553ed6610ec388ba
-worker_digest=sha256:84c2ffa63b33b0c9fc69bb8f3da455a90958b8b28b230df48c8638e57de1ccd7
+old=1.2.1 new=1.2.2 digest=sha256:a5100898e4bb286c4bf2d374a87c59197984b320bb98148ca03bf1e43651d28b
+worker_digest=sha256:7403eef3673f0a0a3c64e7a0fad8b56f81b9073c4709d62b1e8638565ef9cc8c
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$new/ctiparsor-$new.tar.gz
 curl -fsSLO https://github.com/Stixaly/CTIParsor/releases/download/v$new/SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS
