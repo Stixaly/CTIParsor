@@ -238,7 +238,7 @@ def test_the_answer_has_no_total_and_capped_excerpts(temp_db, temp_db_client):
         assert len(hit["matches"]) <= 5
         for m in hit["matches"]:
             assert set(m) == {"source", "field", "match", "value", "entity_type", "snippet"}
-            assert len(m["snippet"]) <= 240 + 6            # the excerpt plus the two "..."
+            assert len(m["snippet"]) <= 240                # capped at SNIPPET_CHARS including ellipses
             assert "\x00" not in m["snippet"]
     assert "total" not in resp.text.lower()
 
@@ -261,6 +261,133 @@ def test_a_snippet_is_plain_text_not_markup(temp_db, temp_db_client):
     hit = next(h for h in resp.json() if h["job_id"] == "x1")
     snippet = next(m["snippet"] for m in hit["matches"] if m["field"] == "context")
     assert "<script>alert(1)</script>" in snippet          # served as text; the client escapes it
+
+
+def test_excerpt_respects_size_cap_and_ellipses_invariants():
+    from api.routes.search import SNIPPET_CHARS, _clean_headline, _excerpt
+
+    assert SNIPPET_CHARS == 240
+
+    # Short and boundary lengths: <= 240 returned unchanged without ellipses.
+    for length in (0, 1, 239, 240):
+        text = "a" * length
+        assert _excerpt(text, ["a"]) == text
+        assert _excerpt(text, ["missing"]) == text
+
+    # Length 241: always <= 240, ellipses only on truncated sides.
+    text_241_start = "XYZ" + "b" * 238
+    snip = _excerpt(text_241_start, ["xyz"])
+    assert len(snip) == 240
+    assert snip.startswith("XYZ") and snip.endswith("...")
+
+    text_241_end = "a" * 238 + "XYZ"
+    snip = _excerpt(text_241_end, ["xyz"])
+    assert len(snip) == 240
+    assert snip.startswith("...") and snip.endswith("XYZ")
+
+    text_241_mid = "a" * 100 + "XYZ" + "b" * 138
+    snip = _excerpt(text_241_mid, ["xyz"])
+    assert len(snip) == 240
+    assert snip.startswith("...") and not snip.endswith("...")
+    assert snip.endswith("b") and "XYZ" in snip
+
+    text_241_both = "a" * 81 + "XYZ" + "b" * 157
+    snip = _excerpt(text_241_both, ["xyz"])
+    assert len(snip) == 240
+    assert snip.startswith("...") and snip.endswith("...")
+    assert "XYZ" in snip
+
+    # Long text with match at start, middle, end.
+    long_start = "XYZ" + "b" * 400
+    snip = _excerpt(long_start, ["XYZ"])
+    assert len(snip) == 240
+    assert snip.startswith("XYZ") and not snip.startswith("...") and snip.endswith("...")
+
+    long_mid = "a" * 200 + "XYZ" + "b" * 200
+    snip = _excerpt(long_mid, ["XYZ"])
+    assert len(snip) == 240
+    assert snip.startswith("...") and snip.endswith("...")
+    assert "XYZ" in snip
+    assert snip.removeprefix("...").removesuffix("...") in long_mid
+
+    long_end = "a" * 400 + "XYZ"
+    snip = _excerpt(long_end, ["XYZ"])
+    assert len(snip) == 240
+    assert snip.startswith("...") and not snip.endswith("...") and snip.endswith("XYZ")
+
+    # No match / empty needles.
+    assert _excerpt("a" * 241, []) == "a" * 237 + "..."
+    assert _excerpt("a" * 241, [""]) == "a" * 237 + "..."
+    assert _excerpt("a" * 241, ["missing"]) == "a" * 237 + "..."
+
+    # Very long needle and empty needle mixed with valid needle.
+    very_long = "p" * 100 + "N" * 300 + "q" * 100
+    snip = _excerpt(very_long, ["", "N" * 300])
+    assert len(snip) == 240
+    assert snip.startswith("...") and snip.endswith("...")
+    assert "N" * 100 in snip
+
+    # Unicode needles (accented and emoji).
+    uni_text = "é" * 200 + "café🦠" + "ô" * 200
+    snip = _excerpt(uni_text, ["CAFÉ🦠"])
+    assert len(snip) <= 240
+    assert snip.startswith("...") and snip.endswith("...")
+    assert "café🦠" in snip
+
+    # Small size edge cases.
+    assert _excerpt("abcdefghij", ["e"], size=3) == "abc"
+    assert len(_excerpt("abcdefghij", ["e"], size=6)) <= 6
+    assert len(_excerpt("abcdefghij", ["e"], size=7)) <= 7
+
+    # _clean_headline strips delimiters and caps strictly at 240.
+    assert _clean_headline(None) == ""
+    raw = "\x01" + "x" * 300 + "\x02"
+    cleaned = _clean_headline(raw)
+    assert len(cleaned) == 240 and "\x01" not in cleaned and "\x02" not in cleaned
+
+
+def test_snippets_across_all_sources_and_pagination_stay_within_240(temp_db, temp_db_client):
+    needle = "markerxyz"
+    long_val = "a" * 200 + needle + "b" * 200
+    for i in range(1, 5):
+        _job(temp_db, f"cap{i}", _stamp(i),
+             text=f"{'word ' * 60}{needle} {'end ' * 60}",
+             filename=f"{'f' * 180}-{needle}-{'g' * 180}.pdf")
+        _entity(temp_db, f"cape-v-{i}", f"cap{i}", f"{'v' * 180}{needle}{'w' * 180}",
+                entity_type="domain", context=long_val)
+        _entity(temp_db, f"cape-c-{i}", f"cap{i}", f"other-{i}.example",
+                entity_type="domain", context=long_val)
+        _entity(temp_db, f"cape-m-{i}", f"cap{i}", f"tech-{i}",
+                entity_type="technique", mitre_id=f"{'M' * 180}{needle}{'0' * 180}")
+        _rel(temp_db, f"capr-{i}", f"cap{i}",
+             f"{'s' * 180}{needle}{'t' * 180}",
+             f"{'r' * 180}{needle}{'u' * 180}",
+             f"{'x' * 180}{needle}{'y' * 180}")
+
+    hits, pages = _walk(temp_db_client, needle, 2)
+    assert pages == 2
+    assert len(hits) == 4
+    seen_sources: set[str] = set()
+    for hit in hits:
+        assert len(hit["matches"]) <= 5
+        for m in hit["matches"]:
+            seen_sources.add(m["source"])
+            assert len(m["snippet"]) <= 240
+            assert "\x00" not in m["snippet"]
+            if m["source"] != "report":
+                assert needle in m["snippet"].lower()
+    assert "filename" in seen_sources
+    assert "entity" in seen_sources
+    assert "relationship" in seen_sources
+
+    # Verify report_text snippet specifically is capped <= 240.
+    _job(temp_db, "cap-report", _stamp(10), text=f"{'alpha ' * 80}{needle} {'beta ' * 80}")
+    resp = temp_db_client.get("/api/search", params={"q": needle})
+    assert resp.status_code == 200
+    hit = next(h for h in resp.json() if h["job_id"] == "cap-report")
+    report_match = next(m for m in hit["matches"] if m["source"] == "report")
+    assert len(report_match["snippet"]) <= 240
+    assert "\x00" not in report_match["snippet"]
 
 
 # ── Permissions (ADR-0097) ───────────────────────────────────────────────────
