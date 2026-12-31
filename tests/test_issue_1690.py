@@ -13,7 +13,7 @@ def _relationship(label=None, rule=None):
 
 def _stub(monkeypatch, argv, objects):
     monkeypatch.setattr(rbp.sys, "argv", ["rebuild_bundle_provenance.py", "--job", "job-1", *argv])
-    monkeypatch.setattr(rbp, "init_db", lambda: None)
+    monkeypatch.setattr(rbp, "_check_schema_ready", lambda conn: None)
     monkeypatch.setattr(rbp, "get_conn", lambda: None)
     monkeypatch.setattr(rbp, "_load_job", lambda conn, job: ([], None, "report", "report.txt"))
     monkeypatch.setattr(rbp, "_build_bundle", lambda *a: SimpleNamespace(objects=objects))

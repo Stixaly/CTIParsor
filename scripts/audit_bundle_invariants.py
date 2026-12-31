@@ -10,7 +10,8 @@ API does.
 Usage: python scripts/audit_bundle_invariants.py [--job PREFIX ...]
 
 --job keeps only the jobs whose id starts with PREFIX (repeatable).
-Exit status: 1 when an invariant of severity "error" fails, 0 otherwise.
+Exit status: 1 when an invariant of severity "error" fails, 2 when the database
+cannot be checked or its schema is not up to date, 0 otherwise.
 """
 from __future__ import annotations
 
@@ -27,8 +28,10 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parent.parent
 if str(_ROOT) not in sys.path:
     sys.path.insert(0, str(_ROOT))
-from api.db import get_conn, init_db
+from api import migrate
+from api.db import get_conn
 from api.db_backend import DBConnection
+from api.migrations import table_exists
 from pipeline.regex_safety import compile_pattern
 
 # STIX 2.1 common relationship types, plus the ones this pipeline
@@ -695,14 +698,81 @@ def _report_staleness(conn: DBConnection) -> None:
         print("  \"extraction\" fixes: only a new run (re-upload) picks them up; a finalize cannot")
 
 
+_REQUIRED_TABLES = ("jobs",)
+
+
+def _check_schema_ready(conn: DBConnection) -> str | None:
+    """Return None when the database schema is at this code's version, else an error message."""
+    st = migrate.status(conn)
+    current = st["current"]
+    target = st["target"]
+    pending = st["pending"]
+    newer = st["newer_than_code"]
+    edited = st["edited"]
+    problems: list[str] = []
+    remedies: list[str] = []
+
+    if st["unversioned"]:
+        problems.append("database is unversioned (no schema_migrations history)")
+        remedies.append("run 'python -m api.migrate up' explicitly")
+    elif current == 0 and pending:
+        problems.append("schema_migrations table is missing or empty")
+        remedies.append("run 'python -m api.migrate up' explicitly")
+    if pending:
+        problems.append(f"pending migration(s): {', '.join(str(v) for v in pending)}")
+        if "run 'python -m api.migrate up' explicitly" not in remedies:
+            remedies.append("run 'python -m api.migrate up' explicitly")
+    if newer:
+        problems.append(
+            f"database schema version is ahead of this code (newer version(s): {', '.join(str(v) for v in newer)})"
+        )
+        remedies.append("deploy code matching the database schema or restore a backup")
+    if edited:
+        problems.append(f"applied migration checksum mismatch for version(s): {', '.join(str(v) for v in edited)}")
+        remedies.append("restore the edited migration file(s)")
+    if not problems and current != target:
+        problems.append(f"schema version {current} != expected {target}")
+        remedies.append("inspect the database with 'python -m api.migrate status'")
+
+    if problems:
+        return (
+            f"error: database schema is not ready for this read-only script "
+            f"(current={current}, target={target}): {'; '.join(problems)}. "
+            f"Remediation: {'; '.join(remedies)}."
+        )
+
+    missing = [table for table in _REQUIRED_TABLES if not table_exists(conn, table)]
+    if missing:
+        return (
+            f"error: required table(s) missing despite schema version {current}/{target}: "
+            f"{', '.join(missing)}. Remediation: inspect the database with 'python -m api.migrate status' "
+            f"or run 'python -m api.migrate up' explicitly."
+        )
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     """Main entry point for the audit script."""
     parser = argparse.ArgumentParser(description="Audit STIX bundle invariants")
     parser.add_argument("--job", action="append", default=[], help="Filter by job ID prefix (repeatable)")
     args = parser.parse_args(argv)
 
-    init_db()
-    conn = get_conn()
+    try:
+        conn = get_conn()
+        schema_error = _check_schema_ready(conn)
+    except Exception as exc:
+        sqlstate = getattr(exc, "sqlstate", None)
+        detail = f"{sqlstate} {type(exc).__name__}" if isinstance(sqlstate, str) and sqlstate else type(exc).__name__
+        print(
+            f"error: could not connect or check database schema ({detail}). "
+            "Check DATABASE_URL and database availability.",
+            file=sys.stderr,
+        )
+        return 2
+    if schema_error is not None:
+        print(schema_error, file=sys.stderr)
+        return 2
+
     raw = _load_bundles(conn)
     if args.job:
         raw = [(jid, txt) for jid, txt in raw if any(jid.startswith(p) for p in args.job)]
