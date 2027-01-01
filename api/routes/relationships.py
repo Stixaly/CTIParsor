@@ -335,10 +335,18 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
         require_job(conn, job_id)
 
     accepted = {"accept": True, "reject": False, "reset": None}[body.action]
+    accepted_db_val = None if accepted is None else (1 if accepted else 0)
     placeholders = ",".join("?" * len(ids))
     # A claim the pipeline held back (ADR-0082) is accepted one at a time, by
     # someone who read why: a group accept leaves it pending.
     held = " AND (held_reason IS NULL OR accepted IS NOT NULL)" if body.action == "accept" else ""
+    # Keep human / human_bulk rows untouched when accepted is unchanged (#1875),
+    # while still converting default / auto_policy / legacy rows to human_bulk.
+    changed = (
+        " AND (accepted IS DISTINCT FROM ? "
+        "OR decision_origin IS NULL "
+        "OR decision_origin NOT IN ('human', 'human_bulk'))"
+    )
     with _lock:
         with get_conn() as conn:
             with transaction(conn):
@@ -346,7 +354,8 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
                 conn.execute(f"SELECT id FROM relationships WHERE job_id=? AND id IN ({placeholders}) "
                              "ORDER BY id FOR UPDATE", (job_id, *ids)).fetchall()
                 updated = decisions.record(
-                    conn, "relationship", f"job_id=? AND id IN ({placeholders}){held}", (job_id, *ids),
+                    conn, "relationship", f"job_id=? AND id IN ({placeholders}){held}{changed}",
+                    (job_id, *ids, accepted_db_val),
                     accepted=accepted, origin=decisions.HUMAN_BULK, decided_at=now_iso(),
                 )
                 if updated:
@@ -510,6 +519,7 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                     )
                     if result.rowcount == 0:
                         raise HTTPException(404, "Relationship not found")
+                decided = 0
                 if decide:
                     # What was read above, repeated in the write: a decision landed in between stands.
                     unread = decisions.STILL_UNREAD if confirms else "accepted IS NULL" if names_the_link else ""
@@ -517,22 +527,32 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
                     grouped = patch.accepted is True and patch.decision_origin == decisions.HUMAN_BULK
                     if grouped:
                         unread = "(held_reason IS NULL OR accepted IS NOT NULL)"
+                    where = "id=? AND job_id=?" + (f" AND {unread}" if unread else "")
+                    rec_params: tuple[Any, ...] = (rel_id, job_id)
+                    if not confirms and not names_the_link and origin == decisions.HUMAN_BULK:
+                        accepted_db_val = None if accepted is None else (1 if accepted else 0)
+                        where += " AND accepted IS DISTINCT FROM ?"
+                        rec_params = (rel_id, job_id, accepted_db_val)
                     decided = decisions.record(
-                        conn, "relationship",
-                        "id=? AND job_id=?" + (f" AND {unread}" if unread else ""),
-                        (rel_id, job_id),
+                        conn, "relationship", where, rec_params,
                         accepted=accepted, origin=origin,
                         decided_at=now_iso(),
                     )
-                    if decided == 0 and (grouped or not unread):
-                        held = grouped and conn.execute(
-                            "SELECT held_reason FROM relationships WHERE id=? AND job_id=?", (rel_id, job_id)
+                    if decided == 0:
+                        existing_row = conn.execute(
+                            "SELECT accepted, held_reason FROM relationships WHERE id=? AND job_id=?",
+                            (rel_id, job_id),
                         ).fetchone()
-                        if held:
-                            raise HTTPException(409, f"held for review ({held['held_reason'] or 'until now'}): "
-                                                     "accept it on its own card")
-                        raise HTTPException(404, "Relationship not found")
-                renew_retention(conn, job_id)
+                        if existing_row is None:
+                            raise HTTPException(404, "Relationship not found")
+                        if grouped and existing_row["held_reason"] is not None and existing_row["accepted"] is None:
+                            raise HTTPException(
+                                409,
+                                f"held for review ({existing_row['held_reason'] or 'until now'}): "
+                                "accept it on its own card",
+                            )
+                if updates or decided:
+                    renew_retention(conn, job_id)
             updated = conn.execute(
                 "SELECT * FROM relationships WHERE id=? AND job_id=?", (rel_id, job_id)
             ).fetchone()

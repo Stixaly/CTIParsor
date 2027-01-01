@@ -479,3 +479,216 @@ def test_a_3t_held_entity_row_is_pending_held_and_ships_only_once_accepted(temp_
 def _row_by_value(db, job_id, value):
     return db.get_conn().execute(
         "SELECT * FROM entities WHERE job_id=? AND value=?", (job_id, value)).fetchone()
+
+
+# ── No-op writes and bulk scope="all" origin preservation (#1875) ────────────
+
+def _mark_bundle_fresh(db, job_id):
+    """Set bundle_review_revision to the current review_revision so bundle_stale starts False."""
+    with db.get_conn() as conn:
+        rev = conn.execute("SELECT review_revision FROM jobs WHERE id=?", (job_id,)).fetchone()["review_revision"]
+        conn.execute("UPDATE jobs SET bundle_review_revision=? WHERE id=?", (rev, job_id))
+        conn.commit()
+    return rev
+
+
+def _relationship(db, job_id, *, src="APT29", rel="uses", tgt="WellMess", accepted=1, origin="default"):
+    rid = str(uuid4())
+    with db.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO relationships (id, job_id, source_value, relationship_type, target_value, "
+            "confidence, accepted, decision_origin) VALUES (?,?,?,?,?,?,?,?)",
+            (rid, job_id, src, rel, tgt, 0.9, accepted, origin),
+        )
+        conn.commit()
+    return rid
+
+
+def test_patch_noop_writes_no_journal_row_and_keeps_bundle_fresh_issue_1875(temp_db, temp_db_client):
+    job = _job(temp_db, "job-1875-noop")
+    eid = _entity(temp_db, job, value="WellMess", accepted=1, origin="human")
+    rev = _mark_bundle_fresh(temp_db, job)
+
+    resp = temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": True})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["accepted"] is True and resp.json()["decision_origin"] == "human"
+    assert _journal(temp_db, eid) == []
+
+    status = temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()
+    assert status["review_revision"] == rev
+    assert status["bundle_stale"] is False
+
+    # A single-card human_bulk PATCH with unchanged accepted also leaves human origin alone.
+    resp_bulk = temp_db_client.patch(
+        f"/api/jobs/{job}/entities/{eid}",
+        json={"accepted": True, "decision_origin": "human_bulk"},
+    )
+    assert resp_bulk.status_code == 200, resp_bulk.text
+    row = _row(temp_db, eid)
+    assert (row["accepted"], row["decision_origin"]) == (1, "human")
+    assert _journal(temp_db, eid) == []
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["review_revision"] == rev
+
+
+def test_single_patch_confirms_auto_policy_once_then_noop_issue_1875(temp_db, temp_db_client):
+    job = _job(temp_db, "job-1875-auto")
+    eid = _entity(temp_db, job, value="WellMess", conf=0.95)
+    decisions.apply_auto_accept(temp_db.get_conn(), job, temp_db.now_iso(), rate=0.0)
+    assert len(_journal(temp_db, eid)) == 1
+    assert _row(temp_db, eid)["decision_origin"] == "auto_policy"
+
+    # A single-card human_bulk PATCH with unchanged accepted must not overwrite auto_policy.
+    rev_before = _mark_bundle_fresh(temp_db, job)
+    skipped = temp_db_client.patch(
+        f"/api/jobs/{job}/entities/{eid}",
+        json={"accepted": True, "decision_origin": "human_bulk"},
+    )
+    assert skipped.status_code == 200, skipped.text
+    assert _row(temp_db, eid)["decision_origin"] == "auto_policy"
+    assert len(_journal(temp_db, eid)) == 1
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["review_revision"] == rev_before
+
+    # Explicit single-card human confirmation records once (auto_policy -> human).
+    first = temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": True})
+    assert first.status_code == 200, first.text
+    row = _row(temp_db, eid)
+    assert (row["accepted"], row["decision_origin"], row["policy_version"]) == (1, "human", None)
+    assert len(_journal(temp_db, eid)) == 2
+    rev_after = _mark_bundle_fresh(temp_db, job)
+    assert rev_after > rev_before
+
+    # Repeating the identical human confirmation is a no-op.
+    second = temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": True})
+    assert second.status_code == 200, second.text
+    assert len(_journal(temp_db, eid)) == 2
+    status = temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()
+    assert status["review_revision"] == rev_after
+    assert status["bundle_stale"] is False
+
+
+def test_bulk_entities_scope_all_accept_preserves_existing_origins_issue_1875(temp_db, temp_db_client):
+    job = _job(temp_db, "job-1875-bulk-accept")
+    e1 = _entity(temp_db, job, value="M1", etype="malware", accepted=1, origin="human")
+    e2 = _entity(temp_db, job, value="M2", etype="malware", accepted=1, origin="auto_policy")
+    e3 = _entity(temp_db, job, value="M3", etype="malware", accepted=0, origin="human")
+    e4 = _entity(temp_db, job, value="M4", etype="malware", accepted=None, origin=None)
+    _mark_bundle_fresh(temp_db, job)
+
+    resp = temp_db_client.post(
+        f"/api/jobs/{job}/entities/bulk",
+        json={"entity_type": "malware", "action": "accept", "scope": "all"},
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["updated"] == 2
+
+    r1, r2, r3, r4 = (_row(temp_db, eid) for eid in (e1, e2, e3, e4))
+    assert (r1["accepted"], r1["decision_origin"]) == (1, "human")
+    assert (r2["accepted"], r2["decision_origin"]) == (1, "auto_policy")
+    assert decisions.review_class(r2) == decisions.REVIEW_AUTOMATIC
+    assert (r3["accepted"], r3["decision_origin"]) == (1, "human_bulk")
+    assert (r4["accepted"], r4["decision_origin"]) == (1, "human_bulk")
+    assert _journal(temp_db, e1) == []
+    assert _journal(temp_db, e2) == []
+    assert len(_journal(temp_db, e3)) == 1
+    assert len(_journal(temp_db, e4)) == 1
+
+    # HUMAN_ONLY export predicate must still exclude e2 (auto_policy).
+    human_only_ids = {
+        r["id"]
+        for r in temp_db.get_conn().execute(
+            f"SELECT id FROM entities WHERE job_id=? AND {decisions.HUMAN_ONLY}", (job,)
+        ).fetchall()
+    }
+    assert e2 not in human_only_ids
+    assert {e1, e3, e4} == human_only_ids
+
+    # Repeating bulk accept scope="all" is a pure no-op and keeps the bundle fresh.
+    rev = _mark_bundle_fresh(temp_db, job)
+    again = temp_db_client.post(
+        f"/api/jobs/{job}/entities/bulk",
+        json={"entity_type": "malware", "action": "accept", "scope": "all"},
+    )
+    assert again.status_code == 200, again.text
+    assert again.json()["updated"] == 0
+    assert len(_journal(temp_db, e1)) == 0
+    assert len(_journal(temp_db, e2)) == 0
+    assert len(_journal(temp_db, e3)) == 1
+    assert len(_journal(temp_db, e4)) == 1
+    status = temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()
+    assert status["review_revision"] == rev
+    assert status["bundle_stale"] is False
+
+
+def test_bulk_entities_scope_all_reject_and_reset_noop_issue_1875(temp_db, temp_db_client):
+    job = _job(temp_db, "job-1875-bulk-rr")
+    rej_h = _entity(temp_db, job, value="R1", etype="tool", accepted=0, origin="human")
+    rej_a = _entity(temp_db, job, value="R2", etype="tool", accepted=0, origin="auto_policy")
+    rev = _mark_bundle_fresh(temp_db, job)
+
+    # Already-rejected rows are untouched by bulk reject scope="all".
+    r_rej = temp_db_client.post(
+        f"/api/jobs/{job}/entities/bulk",
+        json={"entity_type": "tool", "action": "reject", "scope": "all"},
+    )
+    assert r_rej.status_code == 200 and r_rej.json()["updated"] == 0
+    assert (_row(temp_db, rej_h)["decision_origin"], _row(temp_db, rej_a)["decision_origin"]) == (
+        "human", "auto_policy",
+    )
+    assert _journal(temp_db, rej_h) == [] and _journal(temp_db, rej_a) == []
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["review_revision"] == rev
+
+    # Already-pending rows (including analyst reset) are untouched by bulk reset scope="all".
+    pen_u = _entity(temp_db, job, value="P1", etype="campaign", accepted=None, origin=None)
+    pen_h = _entity(temp_db, job, value="P2", etype="campaign", accepted=None, origin="human")
+    rev_p = _mark_bundle_fresh(temp_db, job)
+
+    r_rst = temp_db_client.post(
+        f"/api/jobs/{job}/entities/bulk",
+        json={"entity_type": "campaign", "action": "reset", "scope": "all"},
+    )
+    assert r_rst.status_code == 200 and r_rst.json()["updated"] == 0
+    assert (_row(temp_db, pen_u)["decision_origin"], _row(temp_db, pen_h)["decision_origin"]) == (
+        None, "human",
+    )
+    assert _journal(temp_db, pen_u) == [] and _journal(temp_db, pen_h) == []
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["review_revision"] == rev_p
+
+
+def test_relationship_patch_noop_and_bulk_preserves_human_issue_1875(temp_db, temp_db_client):
+    job = _job(temp_db, "job-1875-rel")
+    r_human = _relationship(temp_db, job, src="APT29", tgt="M1", accepted=1, origin="human")
+    r_default = _relationship(temp_db, job, src="APT29", tgt="M2", accepted=1, origin="default")
+    r_bulk = _relationship(temp_db, job, src="APT29", tgt="M3", accepted=1, origin="human_bulk")
+    rev = _mark_bundle_fresh(temp_db, job)
+
+    # Single-card human PATCH no-op returns 200, writes no journal row, keeps bundle fresh.
+    resp = temp_db_client.patch(f"/api/jobs/{job}/relationships/{r_human}", json={"accepted": True})
+    assert resp.status_code == 200, resp.text
+    assert _journal(temp_db, r_human) == []
+    status = temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()
+    assert status["review_revision"] == rev and status["bundle_stale"] is False
+
+    # Single-card human_bulk PATCH with unchanged accepted keeps human origin.
+    resp_hb = temp_db_client.patch(
+        f"/api/jobs/{job}/relationships/{r_human}",
+        json={"accepted": True, "decision_origin": "human_bulk"},
+    )
+    assert resp_hb.status_code == 200, resp_hb.text
+    assert _row(temp_db, r_human, table="relationships")["decision_origin"] == "human"
+    assert _journal(temp_db, r_human) == []
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["review_revision"] == rev
+
+    # Bulk accept preserves human and skips human_bulk, while still converting default -> human_bulk.
+    bulk = temp_db_client.post(
+        f"/api/jobs/{job}/relationships/bulk",
+        json={"ids": [r_human, r_default, r_bulk], "action": "accept"},
+    )
+    assert bulk.status_code == 200, bulk.text
+    assert bulk.json()["updated"] == 1
+    assert _row(temp_db, r_human, table="relationships")["decision_origin"] == "human"
+    assert _row(temp_db, r_bulk, table="relationships")["decision_origin"] == "human_bulk"
+    assert _row(temp_db, r_default, table="relationships")["decision_origin"] == "human_bulk"
+    assert _journal(temp_db, r_human) == []
+    assert _journal(temp_db, r_bulk) == []
+    assert len(_journal(temp_db, r_default)) == 1
+

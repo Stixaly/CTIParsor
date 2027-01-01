@@ -311,13 +311,19 @@ def record(
 
     One statement, so the journal and the rows cannot disagree: the rows are
     locked and read (for the previous value), updated, and the journal is
-    written from what the UPDATE returned.  `where` must only reference the
-    target table's columns.  Returns the number of rows decided.
+    written from what the UPDATE returned.  Rows whose `(accepted,
+    decision_origin, policy_version)` already match are skipped, so a pure
+    no-op writes neither the row nor a journal line (#1875).  `where` must
+    only reference the target table's columns.  Returns the number of rows
+    decided.
     """
     table = _TABLES[kind]
     value = None if accepted is None else (1 if accepted else 0)
     sql = (
-        f"WITH old AS (SELECT id, accepted AS prev FROM {table} WHERE {where} FOR UPDATE), "
+        f"WITH old AS (SELECT id, accepted AS prev FROM {table} WHERE ({where}) "
+        "AND (accepted IS DISTINCT FROM ? "
+        "OR decision_origin IS DISTINCT FROM ? "
+        "OR policy_version IS DISTINCT FROM ?) FOR UPDATE), "
         f"upd AS (UPDATE {table} t SET accepted=?, decision_origin=?, decided_at=?, policy_version=? "
         "FROM old WHERE t.id = old.id RETURNING t.id, t.job_id, old.prev) "
         "INSERT INTO review_decisions "
@@ -326,6 +332,7 @@ def record(
     )
     cur = conn.execute(sql, (
         *params,
+        value, origin, policy,
         value, origin, decided_at, policy,
         kind, value, origin, actor, policy, decided_at,
     ))
