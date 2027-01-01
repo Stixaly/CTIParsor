@@ -46,6 +46,7 @@ from __future__ import annotations
 import re
 import string
 from bisect import bisect_right
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from models.schemas import EntityType, RawEntity
@@ -369,7 +370,11 @@ _MAX_INDEX_PATTERN = 400_000
 FIGURE_OBSERVABLE_CONFIDENCE = 0.85
 
 
-def figure_blocks(text: str) -> list[tuple[int, int, int, str]]:
+def figure_blocks(
+    text: str,
+    *,
+    known_ordinals: Collection[int] | None = None,
+) -> list[tuple[int, int, int, str]]:
     """The figure blocks of `text` as (start, end, ordinal, kind) spans.
 
     Parsed from the sentinel blocks Stage 1f injects (`stage1f_figures.OPEN` /
@@ -380,8 +385,11 @@ def figure_blocks(text: str) -> list[tuple[int, int, int, str]]:
     TEXT ORDER: a close pairs only with an open that STARTS BEFORE it, so a
     close sentinel forged in the report's own text (which precedes every
     appended block) cannot swallow a real block into an inverted span and
-    erase it.  An unterminated block runs to the end of the text; a close
-    without a preceding open is ignored.
+    erase it.  An unmatched open sentinel is ignored rather than extended to
+    the end of the text, because `stage1f_figures.render_block()` always emits
+    a closing sentinel (even for `EMPTY_KINDS`); a close without a preceding
+    open is ignored as well.  When `known_ordinals` is given, open and close
+    events whose ordinal is not in it are ignored.
     """
     from pipeline.stage1f_figures import CLOSE, OPEN  # lazy: pdfplumber is heavy
     out: list[tuple[int, int, int, str]] = []
@@ -399,13 +407,13 @@ def figure_blocks(text: str) -> list[tuple[int, int, int, str]]:
     open_at: dict[int, tuple[int, str]] = {}
     for _pos, is_open, m in events:
         ordinal = int(m.group(1))
+        if known_ordinals is not None and ordinal not in known_ordinals:
+            continue
         if is_open:
             open_at[ordinal] = (m.start(), m.group(2).strip())
         elif ordinal in open_at:                    # close after its open, by construction
             start, kind = open_at.pop(ordinal)
             out.append((start, m.end(), ordinal, kind))
-    for ordinal, (start, kind) in open_at.items():   # unterminated block
-        out.append((start, len(text), ordinal, kind))
     out.sort()
     return out
 
