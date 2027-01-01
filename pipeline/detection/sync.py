@@ -22,12 +22,20 @@ import socket
 import subprocess
 import tarfile
 import tempfile
+import threading
 import urllib.error
 import urllib.request
 import zlib
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit, urlunsplit
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover — non-POSIX platforms lack fcntl
+    fcntl = None  # type: ignore[assignment]
 
 from api.logging_config import get_logger
 from pipeline import web_capture
@@ -62,6 +70,50 @@ def _failed(what: str, exc: BaseException) -> tuple[bool, str]:
     text = redact(str(exc)).replace("\r", "\\r").replace("\n", "\\n")   # one log line: the URL is the caller's
     logger.warning(f"[corpora] {what}: {text}")
     return False, f"{what} (details in the server log)"
+
+
+_SWAP_LOCKS_GUARD = threading.Lock()
+_SWAP_LOCKS: dict[str, threading.Lock] = {}
+
+
+def _get_swap_lock(path: Path) -> threading.Lock:
+    """Return the process-local lock dedicated to the resolved corpus path."""
+    key = str(path.resolve())
+    with _SWAP_LOCKS_GUARD:
+        lock = _SWAP_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _SWAP_LOCKS[key] = lock
+        return lock
+
+
+@contextmanager
+def _corpus_swap_lock(path: Path) -> Iterator[None]:
+    """Serialize `.previous` recovery and atomic directory swap for one corpus.
+
+    Combines a process-local per-path ``threading.Lock`` (threads in the same
+    process) with a POSIX advisory ``fcntl.flock`` on ``.<name>.lock`` (other
+    worker processes, when ``fcntl`` is available). The lock file is kept on
+    disk because unlinking a flocked inode allows concurrent locks on distinct
+    inodes.
+    """
+    lock_path = path.parent / f".{path.name}.lock"
+    with _get_swap_lock(path):
+        if fcntl is None:
+            yield
+            return
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+        finally:
+            os.close(fd)
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -465,22 +517,35 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
     except CaptureError as e:
         return _failed("invalid tarball URL", e)
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    staging = path.parent / f".{path.name}.staging"
-    if staging.exists():
-        shutil.rmtree(staging)
-    # A run that died between moving the previous copy aside and swapping the new
-    # one in left only `.previous`: it is the corpus, put it back first.
-    previous = path.parent / f".{path.name}.previous"
-    if previous.exists() and not path.exists():
-        try:
-            previous.rename(path)
-        except OSError as e:
-            return _failed("could not restore the previous copy", e)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        return _failed("could not prepare corpus directory", e)
 
-    tmp = tempfile.NamedTemporaryFile(prefix="corpus-", suffix=".tar", dir=path.parent, delete=False)
-    archive: Path = Path(tmp.name)
-    tmp.close()
+    # A run that died between moving the previous copy aside and swapping the new
+    # one in left only `.previous`: it is the corpus, put it back first. Hold the
+    # per-corpus swap lock so recovery cannot race another run's swap (#1881).
+    previous = path.parent / f".{path.name}.previous"
+    try:
+        with _corpus_swap_lock(path):
+            if previous.exists() and not path.exists():
+                try:
+                    previous.rename(path)
+                except OSError as e:
+                    return _failed("could not restore the previous copy", e)
+    except OSError as e:
+        return _failed("could not lock corpus directory", e)
+
+    tmp_archive: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(prefix="corpus-", suffix=".tar", dir=path.parent, delete=False) as tmp:
+            tmp_archive = Path(tmp.name)
+    except OSError as e:
+        if tmp_archive is not None:
+            tmp_archive.unlink(missing_ok=True)
+        return _failed("could not create temporary archive", e)
+    archive: Path = tmp_archive
+    staging: Path | None = None
 
     try:
         try:
@@ -510,7 +575,12 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
         elif pinned != sha256:
             return False, f"checksum mismatch: the registry has sha256 {pinned[:80]}, downloaded {sha256}"
 
-        staging.mkdir(parents=True)
+        # Unique per-run staging dir ending in `.staging` so concurrent syncs
+        # never share or delete each other's staging directories (#1881).
+        try:
+            staging = Path(tempfile.mkdtemp(prefix=f".{path.name}.", suffix=".staging", dir=path.parent))
+        except OSError as e:
+            return _failed("could not create staging directory", e)
         try:
             tar = tarfile.open(archive, mode="r:*")
         except tarfile.TarError as e:
@@ -550,29 +620,37 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
             "files": len(members),
             "fetched_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
-        (staging / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        try:
+            (staging / MANIFEST_NAME).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        except OSError as e:
+            return _failed("could not write the manifest", e)
 
         # The previous copy is moved aside, not deleted, until the new one is in
         # place: a failed swap puts it back instead of leaving no corpus at all.
+        # Hold the per-corpus swap lock so concurrent runs serialize swaps (#1881).
         try:
-            if previous.exists():
-                shutil.rmtree(previous)
-            if path.exists():
-                path.rename(previous)
-        except OSError as e:
-            return _failed("could not move the previous copy aside", e)
-        try:
-            staging.rename(path)
-        except OSError as e:
-            if previous.exists() and not path.exists():
+            with _corpus_swap_lock(path):
                 try:
-                    previous.rename(path)
-                except OSError as restore_error:
-                    logger.error(f"[corpora] could not restore {path} from {previous}: {restore_error}")
-            return _failed("could not replace the previous copy", e)
-        shutil.rmtree(previous, ignore_errors=True)
-        if previous.exists():
-            logger.warning(f"[corpora] could not remove the replaced copy {previous}")
+                    if previous.exists():
+                        shutil.rmtree(previous)
+                    if path.exists():
+                        path.rename(previous)
+                except OSError as e:
+                    return _failed("could not move the previous copy aside", e)
+                try:
+                    staging.rename(path)
+                except OSError as e:
+                    if previous.exists() and not path.exists():
+                        try:
+                            previous.rename(path)
+                        except OSError as restore_error:
+                            logger.error(f"[corpora] could not restore {path} from {previous}: {restore_error}")
+                    return _failed("could not replace the previous copy", e)
+                shutil.rmtree(previous, ignore_errors=True)
+                if previous.exists():
+                    logger.warning(f"[corpora] could not remove the replaced copy {previous}")
+        except OSError as e:
+            return _failed("could not lock corpus directory", e)
 
         detail = f"fetched {size:,} bytes, {len(members)} files"
         if skipped > 0:
@@ -586,7 +664,7 @@ def fetch_tarball(corpus: dict, *, timeout: int = 900) -> tuple[bool, str]:
         return True, detail
     finally:
         archive.unlink(missing_ok=True)
-        if staging.exists():
+        if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)
 
 
