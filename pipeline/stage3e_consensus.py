@@ -7,8 +7,9 @@ signal.  This is a stronger, cheaper alternative to single-model self-verificati
 models disagreeing is a real signal.
 
 Reconciliation operates on relationships only — the highest-hallucination-risk
-output — keyed exactly like ``_merge_results`` in stage3_llm:
-    (source_value.lower(), relationship_type, target_value.lower())
+output — keyed with ``_claim_key`` like ``_merge_results`` in stage3_llm:
+    (source_value.lower(), relationship_type, target_value.lower(),
+     polarity == DENIED, assertion_doubt(modality, source))
 
 Opt-in via ENABLE_CONSENSUS=true; the second provider is CONSENSUS_PROVIDER.
 
@@ -93,10 +94,11 @@ def reconcile(
 ) -> LLMEnrichmentResult:
     """Keep all of ``primary`` but re-grade its relationships using ``secondary``.
 
-    - A relationship both models proposed gets a confidence boost.  A `gap`
-      proposal from the secondary (it could not find the claim in the text) is
-      not agreement: when every secondary proposal for the triplet is `gap`, the
-      relationship is left as it is (issue #399).
+    - A relationship both models proposed (same claim key: triple, polarity,
+      and doubt) gets a confidence boost.  A `gap` proposal from the secondary
+      (it could not find the claim in the text) is not agreement: when every
+      secondary proposal for the claim is `gap`, the relationship is left as it
+      is (issue #399).
     - A relationship only the primary proposed loses confidence and, if it was
       labelled "observed", is downgraded to "reported" so it can no longer
       auto-promote in the review UI on a single model's word.
@@ -106,20 +108,18 @@ def reconcile(
       None falls back to the env flag (default false: the -0.20 penalty).
     """
     from pipeline import llm_stats
-    from pipeline.stage3_llm import RelationshipReview
+    from pipeline.stage3_llm import RelationshipReview, _claim_key
 
     review = disagree_review_enabled() if disagree_review is None else disagree_review
-    sec_labels: dict[tuple[str, str, str], list[EvidenceLabel]] = {}
+    sec_labels: dict[tuple[str, str, str, bool, int], list[EvidenceLabel]] = {}
     for r in secondary.relationships:
-        key = (r.source_value.lower(), r.relationship_type, r.target_value.lower())
-        sec_labels.setdefault(key, []).append(r.evidence_label)
+        sec_labels.setdefault(_claim_key(r), []).append(r.evidence_label)
 
     agreed = 0
     kept = []
     held = list(primary.rel_review)
     for rel in primary.relationships:
-        key = (rel.source_value.lower(), rel.relationship_type, rel.target_value.lower())
-        proposed = sec_labels.get(key)
+        proposed = sec_labels.get(_claim_key(rel))
         if proposed is None:
             if review:
                 # A disagreement is a real signal, not a score: the claim waits
