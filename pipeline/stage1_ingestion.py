@@ -2238,28 +2238,29 @@ def _strict(raw: bytes, encoding: str) -> str | None:
 
 def _has_utf8_sequence(raw: bytes) -> bool:
     """True when the bytes hold at least one valid multi-byte UTF-8 sequence."""
-    return any(ord(char) > 0x7F for char in raw.decode("utf-8", errors="ignore"))
+    return not raw.decode("utf-8", errors="ignore").isascii()
 
 
-def _windows_1252(raw: bytes) -> str:
+def _windows_1252(raw: bytes, note: Callable[[str], None] = _html_note) -> str:
     text = _strict(raw, "cp1252")
     if text is None:
-        _html_note("fell back to Windows-1252; undefined bytes replaced")
+        note("fell back to Windows-1252; undefined bytes replaced")
         return raw.decode("cp1252", errors="replace")
-    _html_note("fell back to Windows-1252")
+    note("fell back to Windows-1252")
     return text
 
 
-def _damaged_utf8_or_windows_1252(raw: bytes) -> str:
+def _damaged_utf8_or_windows_1252(raw: bytes, note: Callable[[str], None] = _html_note) -> str:
     """For bytes that are not valid UTF-8 and have no usable declaration.  Any valid
     multi-byte sequence makes them damaged UTF-8: only the invalid bytes are replaced,
     so a page of accents with one bad byte loses one character.  With none, the page
     is Windows-1252 (a single accidental pair in such a page costs its accents, as
-    it did before, but never its IoCs)."""
+    it did before, but never its IoCs).  The note is the caller's (#1867: .txt and .md
+    say "text encoding: ", HTML says "HTML encoding: ")."""
     if _has_utf8_sequence(raw):
-        _html_note("UTF-8 bytes damaged: invalid bytes replaced")
+        note("UTF-8 bytes damaged: invalid bytes replaced")
         return raw.decode("utf-8", errors="replace")
-    return _windows_1252(raw)
+    return _windows_1252(raw, note)
 
 
 def _decode_html(raw: bytes, declared: str | None) -> str:
@@ -2359,22 +2360,30 @@ def _bomless_utf16(raw: bytes) -> str | None:
     return text.rstrip("\x00")
 
 
+def _text_note(reason: str) -> None:
+    _note_once(f"text encoding: {reason}")
+
+
 def _read_text(path: Path) -> str:
     """The text of a .txt or .md file.  A byte order mark or UTF-16 without one is decoded as
-    such (#1652): Notepad writes UTF-16 by default, and read as UTF-8 it came out as NUL-laden text."""
+    such (#1652): Notepad writes UTF-16 by default, and read as UTF-8 it came out as NUL-laden text.
+    Without one, the HTML rule applies (#1867): valid UTF-8, else damaged UTF-8, else Windows-1252."""
     raw = path.read_bytes()
     for bom, encoding in _TEXT_BOMS:
         if raw.startswith(bom):
             body = raw[len(bom):]
             text = _strict(body, encoding)
-            if text is None:
+            if text is None and encoding == "utf-8":
+                text = _damaged_utf8_or_windows_1252(body, _text_note)
+            elif text is None:
                 _note_once(f"text encoding: invalid {encoding} bytes replaced")
                 text = body.decode(encoding, errors="replace")
             break
     else:
         text = _bomless_utf16(raw)
         if text is None:
-            text = raw.decode("utf-8", errors="replace")
+            utf8 = _strict(raw, "utf-8")
+            text = utf8 if utf8 is not None else _damaged_utf8_or_windows_1252(raw, _text_note)
     if "\x00" in text:
         _note_once("text encoding: NUL characters in the text, the encoding may be misread")
     # Match the previous read_text() universal newline handling.
