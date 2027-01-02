@@ -1319,6 +1319,7 @@ class OpenCTIClient:
         refused_markings: set[str] = set()
 
         def refuse(obj: dict, error: str) -> None:
+            """Record one refused object, and a refused marking the destination does not hold."""
             result["refused"].append({"id": obj.get("id"), "type": obj.get("type"), "error": error})
             marking_id = obj.get("id")
             # A token without the right to write markings is refused one the destination already holds.
