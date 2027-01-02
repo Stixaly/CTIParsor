@@ -138,3 +138,23 @@ def test_start_patch_later_than_a_stored_stop_is_refused_and_keeps_the_row(temp_
     finally:
         probe.rollback()
         probe.close()
+
+
+def test_a_patch_cancelled_to_end_a_deadlock_is_run_again(temp_db, temp_db_client, monkeypatch):
+    import api.routes.relationships as rel_route
+
+    job_id, rid = _job_and_relationship(temp_db, temp_db_client)
+    real, calls = rel_route.renew_retention, []
+
+    def cancelled_once(conn, jid):
+        calls.append(jid)
+        if len(calls) == 1:
+            raise psycopg.errors.DeadlockDetected("deadlock detected")
+        return real(conn, jid)
+
+    monkeypatch.setattr(rel_route, "renew_retention", cancelled_once)
+    resp = temp_db_client.patch(f"/api/jobs/{job_id}/relationships/{rid}", json={"start_time": "2021-01-01"})
+
+    assert resp.status_code == 200, resp.text
+    assert len(calls) == 2
+    assert _stored_bounds(temp_db, rid) == [("start", "2021-01-01")]

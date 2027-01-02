@@ -366,6 +366,7 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
 
 
 @router.patch("/{rel_id}", response_model=RelationshipOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)
+@retry_on_deadlock
 def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     # `is not None`, not truthiness: '' used to skip this check and was stored as the verb (issue #438).
     """Change a relationship: its type, its ends, its dates or its decision. A correction (type,
