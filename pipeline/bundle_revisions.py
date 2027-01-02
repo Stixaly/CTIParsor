@@ -533,6 +533,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship the report says has ended ships as past, no longer as denied; \"may have\" is hypothetical, no "
      "longer probable; French words of time place a relationship in the past (#1835)",
      "extraction"),
+    ("41093ffd", "2027-01-02",
+     "A relationship the report denies is no longer a premise of transitive inference: \"M does not use A\" and "
+     "\"A exploits V\" no longer ship an affirmed \"M targets V\" (#1864)",
+     "mapping"),
 )
 
 
