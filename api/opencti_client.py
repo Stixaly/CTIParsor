@@ -60,6 +60,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import httpx
 
 from api.logging_config import get_logger
+from pipeline.baseline_stix import _KNOWN_MARKINGS, _looks_like_level, _marking_states
 from pipeline.env_flags import env_float, env_int
 from pipeline.stix_ids import js_trim
 
@@ -201,8 +202,8 @@ _BLOCKED_LITERAL_HOSTS = frozenset({
 # `context`), threatActorGroupAdd / threatActorIndividualAdd (the generic add
 # refuses Threat-Actor), and artifacts go through stixCyberObservableAdd with
 # hashes or url, the two elements OpenCTI requires of an Artifact.
-# TLP marking-definitions are not sent: the platform ships them under the same
-# well-known STIX ids, and object_marking_refs resolve against them.
+# The TLP and PAP markings the platform ships are not sent: they are under the same
+# well-known STIX ids, and object_marking_refs resolve against them (#1873).
 
 _SDO_ADD = "mutation($input: StixDomainObjectAddInput!){ stixDomainObjectAdd(input:$input){ id } }"
 _REPORT_ADD = "mutation($input: ReportAddInput!){ reportAdd(input:$input){ id } }"
@@ -239,17 +240,20 @@ _SCO_TYPES = {
     "x509-certificate": ("X509-Certificate", "X509Certificate", None),
 }
 
-# TLP marking-definition ids the platform ships by default (STIX 2.1 well-known
-# constants): never re-sent, the markings already resolve.
-_TLP_MARKING_IDS = frozenset({
-    "marking-definition--613f2e26-407d-48c7-9e0b-5f0c4b2f8b1a",   # TLP:CLEAR/WHITE
-    "marking-definition--34098fce-860f-48ae-8e50-ebd3cc5e41da",   # TLP:GREEN
-    "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",   # TLP:AMBER
-    "marking-definition--5e57c739-391a-4eb3-b6be-7d15ca92d5eb",   # TLP:AMBER+STRICT
-    "marking-definition--939a9414-2ddd-4d32-bb46-0c701a979dda",   # TLP:RED
-})
-
-_TLP_ORDER = {"clear": 0, "white": 0, "green": 1, "amber": 2, "amber+strict": 3, "red": 4}
+# The definition OpenCTI gives each level of its own TLP and PAP markings (identifier.js,
+# data-initialization.js).  A marking of another origin that states a level is sent
+# as this one: OpenCTI files it under the same (definition_type, definition) (#1873).
+_PLATFORM_DEFINITIONS: dict[tuple[str, str], tuple[str, str, int, str]] = {
+    ("tlp", "CLEAR"): ("TLP", "TLP:CLEAR", 1, "#ffffff"),
+    ("tlp", "GREEN"): ("TLP", "TLP:GREEN", 2, "#2e7d32"),
+    ("tlp", "AMBER"): ("TLP", "TLP:AMBER", 3, "#d84315"),
+    ("tlp", "AMBER+STRICT"): ("TLP", "TLP:AMBER+STRICT", 4, "#d84315"),
+    ("tlp", "RED"): ("TLP", "TLP:RED", 5, "#c62828"),
+    ("pap", "WHITE"): ("PAP", "PAP:CLEAR", 1, "#ffffff"),
+    ("pap", "GREEN"): ("PAP", "PAP:GREEN", 2, "#2e7d32"),
+    ("pap", "AMBER"): ("PAP", "PAP:AMBER", 3, "#d84315"),
+    ("pap", "RED"): ("PAP", "PAP:RED", 4, "#c62828"),
+}
 
 MAX_BUNDLE_OBJECTS = 2000       # hard cap on the objects one push may carry
 
@@ -856,20 +860,53 @@ def preview_entity_type(obj: dict) -> str | None:
     return _PREVIEW_TYPES.get(kind)
 
 
+def _shipped_by_platform(obj: dict) -> bool:
+    """Is this marking one the platform ships (its id is one of the nine of `_KNOWN_MARKINGS`)?"""
+    marking_id = obj.get("id")
+    return isinstance(marking_id, str) and marking_id in _KNOWN_MARKINGS
+
+
+def _marking_input(obj: dict) -> dict | None:
+    """The MarkingDefinitionAddInput of a marking the platform does not ship (#1873),
+    or None when its level or its definition cannot be read.  Only the fields of the
+    input are built: an untrusted bundle may hold anything else in the object."""
+    inp: dict[str, Any] = {"stix_id": obj.get("id"), "update": True}
+    if obj.get("created"):
+        inp["created"] = obj["created"]
+    if obj.get("modified"):
+        inp["modified"] = obj["modified"]
+    states = _marking_states(obj)
+    if len(states) > 1:
+        return None                                # half of a restriction is never dropped silently
+    if states:
+        definition_type, text, order, color = _PLATFORM_DEFINITIONS[next(iter(states))]
+        inp.update(definition_type=definition_type, definition=text, x_opencti_order=order, x_opencti_color=color)
+        return inp
+    if _looks_like_level(obj):
+        return None                                # presents itself as a TLP or a PAP, and states no level
+    definition = obj.get("definition")
+    definition_type = obj.get("definition_type")
+    if not isinstance(definition_type, str) or not definition_type:
+        definition_type = "statement"
+    text = definition.get(definition_type) if isinstance(definition, dict) else None
+    if not isinstance(text, str) or not text:
+        text = obj.get("name")
+    if not isinstance(text, str) or not text:
+        return None
+    inp.update(definition_type=definition_type, definition=text, x_opencti_order=0)
+    return inp
+
+
 def _mutation_for(obj: dict) -> tuple[str, dict] | None:
     """(query, variables) importing one STIX object, or None when the type is not
     one this MVP imports (the caller records it as refused — a partial result,
     never a silent drop)."""
     t = obj.get("type")
     if t == "marking-definition":
-        if obj.get("id") in _TLP_MARKING_IDS:
+        if _shipped_by_platform(obj):
             return None                            # shipped by the platform, same id
-        definition = obj.get("definition") or {}
-        tlp = str(definition.get("tlp", "")).lower()
-        return _MARKING_ADD, {"input": {**_common_input(obj),
-                                        "definition_type": obj.get("definition_type", "tlp"),
-                                        "definition": json.dumps(definition),
-                                        "x_opencti_order": _TLP_ORDER.get(tlp, 0)}}
+        inp = _marking_input(obj)
+        return None if inp is None else (_MARKING_ADD, {"input": inp})
     if t == "label":
         return _LABEL_ADD, {"input": {**_common_input(obj), "value": obj.get("value", ""),
                                       "color": obj.get("color", "#ffffff")}}
@@ -1263,9 +1300,12 @@ class OpenCTIClient:
                 continue
             built = _mutation_for(obj)
             if built is None:
-                if obj.get("type") == "marking-definition" and obj.get("id") in _TLP_MARKING_IDS:
+                if obj.get("type") == "marking-definition" and _shipped_by_platform(obj):
                     result["skipped"].append({"id": obj.get("id"), "type": obj.get("type"),
-                                              "reason": "TLP marking shipped by the platform"})
+                                              "reason": "marking shipped by the platform"})
+                elif obj.get("type") == "marking-definition":
+                    result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
+                                              "error": "the marking's level or definition cannot be read"})
                 else:
                     result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
                                               "error": "unsupported type or missing required field"})
