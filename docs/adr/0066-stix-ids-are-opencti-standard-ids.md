@@ -108,3 +108,32 @@ nothing.
 - **The SCO namespace is still used for domain objects**, as OpenCTI does.
   §2.9's MUST NOT is knowingly traded for OpenCTI's ids. A strict-spec reading
   would need a CTIParsor namespace, which matches nothing outside CTIParsor.
+
+## Amendment (2027-01-02, #1848): a rebuild keeps the ids and dates it can
+
+Point 3 is amended. The relationships and the Report keep a random UUIDv4 at
+the first build of a job, as before. A later build of the same job (a
+finalize, an export in another mode) takes the ids of the bundle stored for the
+job, and keeps `created`, the build-time dates and the `modified` of each object
+that says the same. Two builds of unchanged rows then agree on ids and dates,
+and OpenCTI sees no new object. A re-issued baseline Report is written as
+received, so its `modified` is still the build's stamp. `pipeline/bundle_continuity.py` does it, from the
+stored bundle and its mapping ledger only.
+
+Why not deterministic ids for these objects: a hash of the triple or of the
+content would change whenever the ends or the Report's references change, and
+two identical triples would share one id. Keeping the stored id follows the
+object, not its content.
+
+Limits:
+
+- An id that left the stored bundle (its row was rejected, say) and comes back
+  gets a new id. The old one is not reused for a different object.
+- A bundle stored in the `reviewed_only` mode holds only what was read: what it left
+  out gets new ids when the job is finalized in the `all` mode again.
+- Two builds of one job at the same revision, at the same time, each draw an id for
+  a relationship that is new in both; the last one stored stays.
+- A new run of the report (a new job, or a re-upload) starts from new ids.
+- Sending a bundle removes nothing at the destination. A changed object is
+  updated there under the kept id; an object that left the bundle stays there
+  until someone removes it.

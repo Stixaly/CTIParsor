@@ -468,6 +468,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "\"Us\" opening a sentence is no longer the location United States, and a .txt or .md file in UTF-16 is "
      "read as text (#1628, #1652)",
      "extraction"),
+    ("3b754aa7", "2027-01-02",
+     "A .txt or .md file in Windows-1252, without a byte order mark, keeps its accented letters: it was read as "
+     "UTF-8 with replacement characters (#1867)",
+     "extraction"),
     ("4e6a3d7a", "2026-12-26",
      "An address of the wrong family is no observable, and a technique named with and without its ATT&CK id is "
      "one attack-pattern (#1674, #1684)",
@@ -533,6 +537,10 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship the report says has ended ships as past, no longer as denied; \"may have\" is hypothetical, no "
      "longer probable; French words of time place a relationship in the past (#1835)",
      "extraction"),
+    ("41093ffd", "2027-01-02",
+     "A relationship the report denies is no longer a premise of transitive inference: \"M does not use A\" and "
+     "\"A exploits V\" no longer ship an affirmed \"M targets V\" (#1864)",
+     "mapping"),
 )
 
 

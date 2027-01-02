@@ -77,8 +77,12 @@ The two risks that shape the decision:
    imports a bundle: one typed mutation per object (`stixDomainObjectAdd`,
    `stixCyberObservableAdd`, `stixCoreRelationshipAdd`, `markingDefinitionAdd`,
    `labelAdd`, `externalReferenceAdd`) against `<base>/graphql`, bearer token,
-   upserting by STIX id. TLP marking-definitions are not re-sent (the platform
-   ships them under the same well-known ids). Per-object refusals are collected
+   upserting by STIX id. The TLP and PAP markings of the platform are not re-sent
+   (it ships them under the same well-known ids); another marking that states only
+   a level is sent as the platform's own definition, a marking that says more is
+   refused, and an object carrying a refused marking is refused too, unless the
+   destination already holds that marking
+   (#1873). Per-object refusals are collected
    into the partial result, never dropped silently; a transport failure fails the
    attempt and the whole push is retried — idempotent, since every object upserts
    by id, so a second push of the same bundle adds no duplicate. The bundle's

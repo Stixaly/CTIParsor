@@ -289,3 +289,36 @@ def test_a_finalize_that_succeeds_clears_an_earlier_failed_rebuild(temp_db, temp
         conn.commit()
     assert temp_db_client.post(f"/api/jobs/{job}/finalize?sync=1").status_code == 200
     assert temp_db_client.get(f"/api/jobs/{job}/bundle/status").json()["bundle_stale"] is False
+
+
+# ── #1874: the stored bundle says when it is older than the review ───────────
+
+def test_the_stored_bundle_says_when_it_is_older_than_the_review(temp_db, temp_db_client):
+    job = _run_job(temp_db)
+    eid = _entity(temp_db, job)
+    worker.re_run_final_stages(job, quick=True, mode="all")
+    assert temp_db_client.get(f"/api/jobs/{job}/bundle").headers["X-Bundle-Stale"] == "false"
+    temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": False})
+    resp = temp_db_client.get(f"/api/jobs/{job}/bundle")
+    assert resp.status_code == 200 and resp.headers["X-Bundle-Stale"] == "true"
+
+
+def test_a_matching_etag_does_not_hide_that_the_stored_bundle_is_stale(temp_db, temp_db_client):
+    job = _run_job(temp_db)
+    eid = _entity(temp_db, job)
+    worker.re_run_final_stages(job, quick=True, mode="all")
+    etag = temp_db_client.get(f"/api/jobs/{job}/bundle").headers["ETag"]
+    fresh = temp_db_client.get(f"/api/jobs/{job}/bundle", headers={"If-None-Match": etag})
+    assert fresh.status_code == 304 and fresh.headers["X-Bundle-Stale"] == "false"
+    temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": False})
+    stale = temp_db_client.get(f"/api/jobs/{job}/bundle", headers={"If-None-Match": etag})
+    assert stale.status_code == 304 and stale.headers["X-Bundle-Stale"] == "true"
+
+
+def test_an_export_built_for_a_mode_is_never_stale(temp_db, temp_db_client):
+    job = _run_job(temp_db)
+    eid = _entity(temp_db, job)
+    worker.re_run_final_stages(job, quick=True, mode="all")
+    temp_db_client.patch(f"/api/jobs/{job}/entities/{eid}", json={"accepted": False})
+    resp = temp_db_client.get(f"/api/jobs/{job}/bundle?mode=all")
+    assert resp.status_code == 200 and resp.headers["X-Bundle-Stale"] == "false"

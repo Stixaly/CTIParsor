@@ -51,7 +51,7 @@ def _sid(kind: str, name: str) -> str:
 def _bundle() -> dict:
     identity = {"type": "identity", "id": _sid("identity", "ctiparsor"), "name": "CTIParsor Test",
                 "identity_class": "organization"}
-    marking = {"type": "marking-definition", "id": "marking-definition--613f2e26-407d-48c7-9e0b-5f0c4b2f8b1a",
+    marking = {"type": "marking-definition", "id": "marking-definition--f88d31f6-486f-44da-b317-01333bde0b82",
                "definition_type": "tlp", "definition": {"tlp": "amber"}}
     indicator = {"type": "indicator", "id": _sid("indicator", "185.220.101.45"),
                  "pattern": "[ipv4-addr:value = '185.220.101.45']",
@@ -564,7 +564,7 @@ def test_the_marking_written_in_the_bundle_counts(temp_db, temp_db_client, token
 
 def test_a_bundle_whose_marking_is_unknown_is_not_exported(temp_db, temp_db_client, token_file, dev_allowlist):
     bundle = json.loads(BUNDLE_JSON)
-    bundle["objects"][1]["definition"] = {"tlp": "purple"}
+    _mark_with_an_unknown_level(bundle)
     _add_job(temp_db, "j-odd", bundle_json=json.dumps(bundle), bundle_validation="validated", tlp_level="GREEN")
     _add_destination(temp_db, "opencti", "http://127.0.0.1:4000", "RED")
     r = temp_db_client.post("/api/jobs/j-odd/export/opencti", json={"destination": "opencti"})
@@ -837,3 +837,12 @@ def test_push_to_real_opencti_objects_readable_no_duplicates(temp_db, temp_db_cl
     rows = temp_db_client.get("/api/jobs/j-real/export").json()
     assert {row["destination"] for row in rows} == {"opencti-test", "opencti-test-2"}
     assert all(row["status"] == "delivered" for row in rows)
+
+
+def _mark_with_an_unknown_level(bundle: dict) -> None:
+    """Replace the marking by one the platform does not know: its id is not a well-known one (#1873)."""
+    unknown = _sid("marking-definition", "purple")
+    bundle["objects"][1]["id"] = unknown
+    bundle["objects"][1]["definition"] = {"tlp": "purple"}
+    for obj in bundle["objects"][2:]:
+        obj["object_marking_refs"] = [unknown]

@@ -477,10 +477,11 @@ A non-admin importer needs, besides knowledge create and update:
 
 OpenCTI gives some objects its own `standard_id` (an intrusion set's, from its
 name) and keeps the bundle's id in `x_opencti_stix_ids`, so an id in the bundle
-and the same object's id in OpenCTI can differ. The relationship ids, and the
+and the same object's id in OpenCTI can differ. The relationship ids are drawn at random
+when a job is first built; a rebuild keeps them from the stored bundle (#1848). The
 attack-pattern ids of techniques the analyst annotated by hand (those no LLM TTP
-already built), are drawn at random and change between two builds of one job. OpenCTI attached the new ids to the
-existing objects as aliases, with no duplicate. Every other attack-pattern id is
+already built) are still drawn at random and change between two builds of one job.
+OpenCTI attached the new ids to the existing objects as aliases, with no duplicate. Every other attack-pattern id is
 computed: the ATT&CK id when there is one (a CAPEC id does not count), else the
 name.
 
@@ -569,6 +570,14 @@ comes from, as the code sets it (Stage 4 unless stated):
 A source the page or the analyst did not state is not written: no publisher is guessed from a host name or a
 title. A re-issued baseline Report (ADR-0090) keeps its own `external_references` and reliability; the source
 of the job is not added to it.
+
+## Ids and dates across rebuilds (#1848)
+
+A rebuild of a job keeps what did not change from the bundle stored for it (ADR-0066, amended
+2027-01-02). The relationships and the Report keep their ids, and each object keeps its `created`.
+A Report's `published` and an Indicator's `valid_from` keep the stored value when both builds
+took it from the build time. An object keeps its `modified` when it says the same. An object that
+left the stored bundle and comes back gets a new id.
 
 ## What the mapping ledger records
 

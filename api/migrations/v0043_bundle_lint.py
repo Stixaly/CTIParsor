@@ -5,14 +5,14 @@ statement that publishes the bundle, so it never describes another one.  `jobs.b
 is its number of findings per rule, which /metrics adds up without reading a report.  A bundle
 stored before this version has neither: its report is computed when someone asks for it.
 """
-from api.migrations import Migration, column_exists
+from api.migrations import Migration, columns_exist
 
 MIGRATION = Migration(
     version=43,
     name="bundle_lint",
     store="jobs",
     description="jobs.bundle_lint_json and jobs.bundle_lint_counts: the consistency report of the stored bundle",
-    is_applied=lambda conn: column_exists(conn, "jobs", "bundle_lint_counts"),
+    is_applied=lambda conn: columns_exist(conn, "jobs", "bundle_lint_json", "bundle_lint_counts"),
     statements=(
         "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bundle_lint_json TEXT",
         "ALTER TABLE jobs ADD COLUMN IF NOT EXISTS bundle_lint_counts JSONB",

@@ -105,3 +105,58 @@ describe('useSSE keeps what the pages read, not every event', () => {
     expect(result.current.events.map(e => e.stage ?? e.status)).toEqual([1, 3, 4, 'for_review'])
   })
 })
+
+// #1868: a job that waits in the queue sends `queued` once, when it enters the queue. It is
+// kept apart from `events`, which the pages read as the progress of the stages.
+describe('useSSE exposes the queued event (#1868)', () => {
+  it('exposes the position of a queued event, and keeps it out of events', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const { result } = renderHook(() => useSSE('job-1'))
+    act(() => { FakeEventSource.last!.emit('queued', { status: 'queued', position: 3 }) })
+    expect(result.current.queued).toEqual({ position: 3 })
+    expect(result.current.events).toEqual([])
+  })
+
+  it('ignores a queued event whose data is not JSON', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const { result } = renderHook(() => useSSE('job-1'))
+    act(() => { FakeEventSource.last!.listeners.get('queued')!({ data: '{not json' } as MessageEvent) })
+    expect(result.current.queued).toBeNull()
+  })
+
+  it.each([
+    ['zero', 0],
+    ['negative', -2],
+    ['fractional', 2.5],
+    ['a string', '3'],
+    ['missing', undefined],
+    ['null', null],
+  ])('keeps no position when it is %s', (_why, position) => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const { result } = renderHook(() => useSSE('job-1'))
+    act(() => { FakeEventSource.last!.emit('queued', { status: 'queued', position }) })
+    expect(result.current.queued).toEqual({ position: null })
+  })
+
+  it('forgets the queued event when the job changes, and removes its listener', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const { result, rerender } = renderHook(
+      ({ jobId }: { jobId: string | null }) => useSSE(jobId),
+      { initialProps: { jobId: 'job-1' as string | null } },
+    )
+    const first = FakeEventSource.last!
+    act(() => { first.emit('queued', { status: 'queued', position: 1 }) })
+    rerender({ jobId: 'job-2' })
+    expect(result.current.queued).toBeNull()
+    expect(first.listeners.has('queued')).toBe(false)
+  })
+
+  it('a queued event resets the error count, as the other events do', () => {
+    vi.stubGlobal('EventSource', FakeEventSource)
+    const { result } = renderHook(() => useSSE('job-1'))
+    act(() => { for (let i = 0; i < 4; i++) FakeEventSource.last!.onerror!() })
+    act(() => { FakeEventSource.last!.emit('queued', { status: 'queued', position: 1 }) })
+    act(() => { for (let i = 0; i < 4; i++) FakeEventSource.last!.onerror!() })
+    expect(result.current.lost).toBe(false)
+  })
+})

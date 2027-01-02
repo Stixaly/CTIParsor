@@ -891,6 +891,10 @@ def _infer_transitive(
     # The third element is a stix2 Relationship, duck-typed like the SDOs above.
     out_edges: dict[str, list[tuple[str, str, Any]]] = {}
     for r in rels:
+        # A relationship the report denies is never a premise (#1864, ADR-0119).
+        # `existing` below still counts it, so it blocks the same triple.
+        if denies(r):
+            continue
         out_edges.setdefault(r.get("source_ref"), []).append(
             (r.get("relationship_type"), r.get("target_ref"), r)
         )
