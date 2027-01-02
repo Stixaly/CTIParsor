@@ -541,6 +541,9 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship the report denies is no longer a premise of transitive inference: \"M does not use A\" and "
      "\"A exploits V\" no longer ship an affirmed \"M targets V\" (#1864)",
      "mapping"),
+    ("7ba50297", "2027-01-02",
+     "#1393: the quote of an indicator far into a list without full stops holds that indicator, "
+     "not the start of the list; a denial past the 400th character of a sentence is read", "extraction"),
 )
 
 
