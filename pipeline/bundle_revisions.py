@@ -541,6 +541,9 @@ BUNDLE_AFFECTING: tuple[tuple[str, str, str, str], ...] = (
      "A relationship the report denies is no longer a premise of transitive inference: \"M does not use A\" and "
      "\"A exploits V\" no longer ship an affirmed \"M targets V\" (#1864)",
      "mapping"),
+    ("40b857a0", "2027-01-02",
+     "#1395: an ATT&CK group or software id written alone in an ATT&CK context gives its entity",
+     "extraction"),
 )
 
 
