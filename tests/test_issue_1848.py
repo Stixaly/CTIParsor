@@ -53,6 +53,39 @@ def _ids(doc: dict) -> list[str]:
     return [o["id"] for o in doc["objects"]]
 
 
+def test_the_id_of_a_rejected_imported_relationship_goes_to_no_other_one():
+    # The analyst's own relationship was rejected; a relationship of the report with the same ends is not it.
+    prev = _doc(_rel("relationship--imported"))
+    doc = _doc(_rel("relationship--new"))
+
+    continuity.keep_identity(doc, None, prev, _ledger({"relationship--imported": {"origin": "baseline"}}),
+                             untouched=frozenset())
+
+    assert _ids(doc) == ["relationship--new"]
+
+
+def test_a_previous_modified_older_than_the_created_kept_is_not_put_back():
+    prev = _doc(_rel("relationship--r", created="2026-06-01T00:00:00.000Z"))        # `modified` is WHEN, before it
+    doc = _doc(_rel("relationship--r", created="2026-06-01T00:00:00.000Z", modified=NOW))
+
+    continuity.keep_unchanged(doc, prev, untouched=frozenset())
+
+    assert doc["objects"][0]["modified"] == NOW
+
+
+def test_thousands_of_duplicates_are_compared_once_each(monkeypatch):
+    calls = []
+    real = continuity._fingerprint
+    monkeypatch.setattr(continuity, "_fingerprint", lambda *a: calls.append(1) or real(*a))
+    prev = _doc(*(_rel(f"relationship--p{i}", description=str(i)) for i in range(300)))
+    doc = _doc(*(_rel(f"relationship--n{i}", description=str(299 - i)) for i in range(300)))
+
+    continuity.keep_identity(doc, None, prev, None, untouched=frozenset())
+
+    assert _ids(doc) == [f"relationship--p{299 - i}" for i in range(300)]
+    assert len(calls) == 600
+
+
 def test_a_process_takes_the_previous_id_when_it_is_the_only_one_that_says_the_same():
     prev = _doc(_obj("process--old", "process", pid=7, command_line="cmd"))
     doc = _doc(_obj("process--new", "process", pid=7, command_line="cmd"))

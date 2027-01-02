@@ -129,6 +129,10 @@ Limits:
 
 - An id that left the stored bundle (its row was rejected, say) and comes back
   gets a new id. The old one is not reused for a different object.
+- A bundle stored in the `reviewed_only` mode holds only what was read: what it left
+  out gets new ids when the job is finalized in the `all` mode again.
+- Two builds of one job at the same revision, at the same time, each draw an id for
+  a relationship that is new in both; the last one stored stays.
 - A new run of the report (a new job, or a re-upload) starts from new ids.
 - Sending a bundle removes nothing at the destination. A changed object is
   updated there under the kept id; an object that left the bundle stays there

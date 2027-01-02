@@ -39,11 +39,14 @@ def keep_identity(doc: dict, ledger: dict | None, previous: object, previous_led
     objects written as received: they are never changed, on either side."""
     old_objects = _objects(previous)
     old_ledger = _ledger_objects(previous_ledger)
+    # An id the analyst's STIX bundle gave is that object's: once rejected, it goes to no other one.
+    received = {oid for oid in old_ledger if _origin(old_ledger, oid) == "baseline"}
+    givable = [o for o in old_objects if o["id"] not in received]
 
-    processes = _unique_pairs(*_candidates(_objects(doc), old_objects, frozenset({"process"}), untouched))
+    processes = _unique_pairs(*_candidates(_objects(doc), old_objects, givable, frozenset({"process"}), untouched))
     _rename(doc, ledger, {new["id"]: old["id"] for new, old in processes})
 
-    relationships = _relationship_pairs(_objects(doc), old_objects, untouched)
+    relationships = _relationship_pairs(_objects(doc), old_objects, givable, untouched)
     _rename(doc, ledger, {new["id"]: old["id"] for new, old in relationships})
 
     report = _report_pairs(_objects(doc), old_objects, _ledger_objects(ledger), old_ledger, untouched)
@@ -83,8 +86,10 @@ def keep_unchanged(doc: dict, previous: object, *, untouched: frozenset[str]) ->
             continue
         if _fingerprint(obj, _SAME_IGNORE) != _fingerprint(prev, _SAME_IGNORE):
             continue
-        if isinstance(prev.get("modified"), str):
-            obj["modified"] = prev["modified"]
+        prev_modified, created = _instant(prev.get("modified")), _instant(obj.get("created"))
+        if prev_modified is None or (created is not None and prev_modified < created):
+            continue       # a damaged date, or one STIX refuses next to the `created` kept
+        obj["modified"] = prev["modified"]
         enrichment, prev_enrichment = obj.get(ENRICHMENT), prev.get(ENRICHMENT)
         if (isinstance(enrichment, dict) and "built_at" in enrichment
                 and isinstance(prev_enrichment, dict) and isinstance(prev_enrichment.get("built_at"), str)):
@@ -93,9 +98,10 @@ def keep_unchanged(doc: dict, previous: object, *, untouched: frozenset[str]) ->
 
 # ── Ids ──────────────────────────────────────────────────────────────────────
 
-def _relationship_pairs(objects: list[dict], old_objects: list[dict], untouched: frozenset[str]) -> list:
+def _relationship_pairs(objects: list[dict], old_objects: list[dict], givable: list[dict],
+                        untouched: frozenset[str]) -> list:
     """Relationships by (type, source, target), the ends as renamed so far."""
-    news, olds = _candidates(objects, old_objects, frozenset({"relationship"}), untouched)
+    news, olds = _candidates(objects, old_objects, givable, frozenset({"relationship"}), untouched)
     groups: dict[tuple, tuple[list, list]] = {}
     for obj in news:
         if (key := _triple(obj)) is not None:
@@ -112,21 +118,22 @@ def _relationship_pairs(objects: list[dict], old_objects: list[dict], untouched:
 def _report_pairs(objects: list[dict], old_objects: list[dict], ledger: dict[str, dict],
                   old_ledger: dict[str, dict], untouched: frozenset[str]) -> list:
     """Our own Report (ledger origin "report") takes the previous one's id, when each side has one."""
-    news, olds = _candidates(objects, old_objects, frozenset({"report"}), untouched)
+    news, olds = _candidates(objects, old_objects, old_objects, frozenset({"report"}), untouched)
     news = [o for o in news if _origin(ledger, o["id"]) == "report"]
     olds = [o for o in olds if _origin(old_ledger, o["id"]) == "report"]
     return [(news[0], olds[0])] if len(news) == 1 and len(olds) == 1 else []
 
 
-def _candidates(objects: list[dict], old_objects: list[dict], types: frozenset[str],
+def _candidates(objects: list[dict], old_objects: list[dict], givable: list[dict], types: frozenset[str],
                 untouched: frozenset[str]) -> tuple[list[dict], list[dict]]:
     """The objects of `types` that may be renamed, on each side: an id held once, not
-    held by the other bundle (an id both bundles hold is matched with itself), not untouched."""
+    held by the other bundle (an id both bundles hold is matched with itself), not untouched.
+    `givable` holds the old objects whose id another object may take."""
     new_count = Counter(o["id"] for o in objects)
     old_count = Counter(o["id"] for o in old_objects)
     news = [o for o in objects if _of_type(o, types) and new_count[o["id"]] == 1
             and o["id"] not in old_count and o["id"] not in untouched]
-    olds = [o for o in old_objects if _of_type(o, types) and old_count[o["id"]] == 1
+    olds = [o for o in givable if _of_type(o, types) and old_count[o["id"]] == 1
             and o["id"] not in new_count and o["id"] not in untouched]
     return news, olds
 
@@ -144,19 +151,22 @@ def _unique_pairs(news: list[dict], olds: list[dict]) -> list:
 def _pair_duplicates(news: list[dict], olds: list[dict]) -> list:
     """Relationships with the same triple: those that say the same apart from id first,
     then the one left on each side."""
+    if len(news) == 1 and len(olds) == 1:
+        return [(news[0], olds[0])]
     pairs: list = []
-    free_old = list(olds)
+    same: dict[str, list[dict]] = {}
+    for old in reversed(olds):
+        same.setdefault(_fingerprint(old, _IDENTITY_IGNORE), []).append(old)
     unpaired: list[dict] = []
     for new in news:
-        key = _fingerprint(new, _IDENTITY_IGNORE)
-        hit = next((old for old in free_old if _fingerprint(old, _IDENTITY_IGNORE) == key), None)
-        if hit is None:
-            unpaired.append(new)
+        hits = same.get(_fingerprint(new, _IDENTITY_IGNORE))
+        if hits:
+            pairs.append((new, hits.pop()))
         else:
-            pairs.append((new, hit))
-            free_old = [old for old in free_old if old is not hit]
-    if len(unpaired) == 1 and len(free_old) == 1:
-        pairs.append((unpaired[0], free_old[0]))
+            unpaired.append(new)
+    left = [old for hits in same.values() for old in hits]
+    if len(unpaired) == 1 and len(left) == 1:
+        pairs.append((unpaired[0], left[0]))
     return pairs
 
 
