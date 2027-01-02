@@ -44,7 +44,7 @@ from api.paths import output_dir, uploads_dir
 from api.run_config import BuildKind, build_record, run_build_record, utc_stamp
 from api.run_config_overrides import apply_run_overrides as _apply_run_overrides
 from models.schemas import EntityType, Mention, RawEntity, assertion_from_json, assertion_to_json
-from pipeline import baseline_stix, bundle_export, decisions
+from pipeline import baseline_stix, bundle_continuity, bundle_export, decisions
 from pipeline import report_source as report_source_module
 from pipeline.baseline_stix import BaselineBuild, BaselineError, BaselineIndex, Reconciliation
 from pipeline.decisions import BASELINE_STIX
@@ -1702,6 +1702,18 @@ def _review_moved_on(job_id: str, revision: int) -> bool:
 _MAX_REBUILDS = 3
 
 
+def _continuity_json(raw: str | None, job_id: str, what: str):
+    """The stored bundle or ledger, read for the ids and dates a rebuild keeps (#1848); None when it cannot be read."""
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (ValueError, RecursionError):
+        logger.warning("[finalize] job %s: the stored %s cannot be read: this build keeps no ids or dates from it",
+                       job_id, what)
+        return None
+
+
 def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = None,
                         publish: bool = True, _rebuilds: int = 0, _sink: dict | None = None) -> str | None:
     """
@@ -1801,6 +1813,9 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
                 job_id = job["id"]
                 report_text = job["report_text"] or ""
                 revision = job["review_revision"]
+                # The stored bundle and its ledger: the rebuild keeps their ids and dates (#1848).
+                previous_bundle = job["bundle_json"]
+                previous_ledger_json = job["bundle_ledger_json"]
 
                 # The export mode of this build (ADR-0111): the caller's `mode`, else
                 # the stored bundle's mode (a per-report setting sticks), else the
@@ -2260,6 +2275,13 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
         bundle_export.record_mode_exclusions(ledger_dict, excluded_entity_rows, withheld_rel_rows)
     bundle_export.stamp_export_props(doc, mode=mode, summary=summary,
                                      status_map=status_map, ledger=ledger_dict)
+    # #1848: the rebuild keeps the ids, `created` and build-time dates of the stored bundle it replaces.
+    # It runs after the stamp above, so both sides carry the same stamps when objects are compared; the
+    # baseline's objects as received keep their ids.  The ids move in the doc and the ledger alike.
+    previous = _continuity_json(previous_bundle, job_id, "bundle")
+    previous_ledger = _continuity_json(previous_ledger_json, job_id, "ledger")
+    untouched = frozenset(baseline_build.verbatim) if baseline_build is not None else frozenset()
+    bundle_continuity.keep_identity(doc, ledger_dict, previous, previous_ledger, untouched=untouched)
     bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
     ledger_json = json.dumps(ledger_dict)
 
@@ -2273,6 +2295,8 @@ def re_run_final_stages(job_id: str, quick: bool = False, *, mode: str | None = 
     # on the Report after Stage 5 judged the text — an x_ property cannot change
     # a schema verdict (STIX 2.1 allows custom properties).
     doc = bundle_export.stamp_export_props(doc, mode=mode, verdict=validation.status, ledger=ledger_dict)
+    # #1848: an object that says the same as the stored one keeps its stored `modified` (after the verdict stamp).
+    bundle_continuity.keep_unchanged(doc, previous, untouched=untouched)
     bundle_json = json.dumps(doc, indent=4, ensure_ascii=False)
 
     # One statement publishes the bundle with everything that describes it, and

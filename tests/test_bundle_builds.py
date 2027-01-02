@@ -658,7 +658,7 @@ def test_successive_finalizes_keep_the_source_publication_date(db, monkeypatch):
         reports.append(report)
 
     first, second = reports
-    assert first["id"] != second["id"]  # a fresh Report was built on each finalize
+    assert first["id"] == second["id"]  # the rebuild keeps the stored Report's id (#1848)
     assert first["published"] == second["published"]
     assert datetime.fromisoformat(first["published"].replace("Z", "+00:00")) == datetime(
         2023, 5, 4, tzinfo=timezone.utc,
