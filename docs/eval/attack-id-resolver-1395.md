@@ -144,3 +144,41 @@ with code `1`.
   contradiction flags, and typing rules; they do not measure real-world corpus
   recall or precision.
 - No live Stage 2 or Stage 4 pipeline defaults are modified by this harness.
+
+## Pipeline wiring (Stage 2b, `pipeline/attack_refs.py`)
+
+The production run applies the same context rules. Stage 2b calls
+`find_attack_refs` right after the gazetteer match (`pipeline/orchestrator.py`),
+on the bundled `gazetteer.json` of the ATT&CK release the run reads, with no
+network and no LLM. A resolved id becomes a gazetteer-style entity (canonical
+name, the gazetteer type, `mitre_id`, confidence 0.92) with the id's spans as
+mentions; an id the gazetteer already holds is merged into that entity. No
+relationship is created from a bare id. The stage report of 2b carries
+`attack_refs` (found, created, merged, no_context, unknown_id, name_mismatch,
+index_unavailable, examples) only when an id was found in an ATT&CK context.
+
+Differences from the harness:
+
+- The harness reads a synthetic catalog with statuses. The gazetteer has none:
+  a deprecated, revoked or ambiguous id resolves when the index holds it (G0088,
+  S0222, G0099, S0333, S0444 are in it) and is `unknown_id` only when absent.
+  Fixtures `id-09` to `id-11` therefore do not apply to the pipeline.
+- A label followed by several ids gives context to the first id only: in
+  `MITRE ATT&CK group G0007 and software S0002` the id S0002 has no context,
+  because another ATT&CK code sits between the label and it.
+- The label gap is counted from the end of the label to the start of the id
+  (at most 40 characters). Only an ATT&CK-shaped code (`G`, `S`, `T` or `TA`
+  followed by digits) between them refuses the label; a name such as `APT29`
+  does not.
+- A name clash is read in the same table row, or in the words directly before
+  `(ID)`, `[ID]`, `(ID: ID)` or the address of a Markdown link. It is a clash
+  when no name found there belongs to the id. Only names of the same family (G or S) clash: `Machete` (G0095 and
+  S0409) clashes with S0002, and `APT29` does not clash with S0002.
+- Stage 4 writes no `mitre-attack` external reference on a group or a software
+  (it writes one on TTPs only), so the bundle carries the id in the mention
+  sentence (`x_ctiparsor_mentions`), not in `external_references`.
+
+Limits: the resolution depends on the bundled release (an id newer than it is
+`unknown_id`, and a deprecated id of that release is not told apart); a name
+that is not in the gazetteer cannot clash; the mention cap (50 per entity) is
+logged when it cuts.

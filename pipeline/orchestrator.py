@@ -1180,13 +1180,18 @@ class _Run:
 
         # Stage 2b — gazetteer; regex wins a tie (more precise for exact values).
         from pipeline import gazetteer_policy
+        from pipeline.attack_refs import find_attack_refs
         from pipeline.stage2b_gazetteer import available as gaz_available
         from pipeline.stage2b_gazetteer import load_error, match_gazetteer_traced
         if self.gate("2b", gaz_available):
             t0 = time.monotonic()
             self.r.gazetteer, gaz_trace = match_gazetteer_traced(text)
+            # #1395: an ATT&CK id written alone ("G0007") names its entry, in an ATT&CK context only.
+            attack_created, attack_refs = find_attack_refs(text, self.r.gazetteer)
+            self.r.gazetteer.extend(attack_created)
             for ge in self.r.gazetteer:
                 best.setdefault(_dedup_key(ge), ge)
+            attack_details = {"attack_refs": attack_refs} if attack_refs["found"] else None
             # The ordinary-word policy's counts (docs/gazetteer-ordinary-words.md):
             # in shadow mode what it would withhold, in apply mode what it did.
             policy_mode = gazetteer_policy.mode()
@@ -1195,12 +1200,12 @@ class _Run:
             unreadable = load_error()
             if unreadable is not None:
                 self.record("2b", FAILED, f"gazetteer unreadable: {unreadable}",
-                            time.monotonic() - t0, entities=len(self.r.gazetteer),
-                            **gazetteer_policy.summary(gaz_trace))
+                            time.monotonic() - t0, details=attack_details,
+                            entities=len(self.r.gazetteer), **gazetteer_policy.summary(gaz_trace))
             else:
                 self.record("2b", RAN, "" if policy_mode == "off" else policy_note,
-                            time.monotonic() - t0, entities=len(self.r.gazetteer),
-                            **gazetteer_policy.summary(gaz_trace))
+                            time.monotonic() - t0, details=attack_details,
+                            entities=len(self.r.gazetteer), **gazetteer_policy.summary(gaz_trace))
         entities = list(best.values())
 
         # Stage 2c — semantic TTP detection (verify mode), or candidate
