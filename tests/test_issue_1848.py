@@ -86,6 +86,15 @@ def test_thousands_of_duplicates_are_compared_once_each(monkeypatch):
     assert len(calls) == 600
 
 
+def test_the_dates_of_an_old_row_have_the_same_ids_on_each_read():
+    from pipeline.temporal import legacy_assertions
+
+    first, again = (legacy_assertions("2022-04-08T00:00:00+00:00", "2022-04-08T00:00:00+00:00") for _ in range(2))
+
+    assert [a.id for a in first] == [a.id for a in again]
+    assert first[0].id != first[1].id          # the start and the end are two assertions
+
+
 def test_a_process_takes_the_previous_id_when_it_is_the_only_one_that_says_the_same():
     prev = _doc(_obj("process--old", "process", pid=7, command_line="cmd"))
     doc = _doc(_obj("process--new", "process", pid=7, command_line="cmd"))
