@@ -11,6 +11,7 @@ from uuid import uuid4
 import pytest
 
 from api import worker
+from api.db import EVENT_DONE
 from api.paths import output_dir, uploads_dir
 from pipeline import stage3_llm
 from pipeline.orchestrator import FileCheckpoint, PassagesChanged, RunOptions
@@ -361,6 +362,7 @@ def _parent_row(db, *, overrides: str | None = None) -> str:
                      "run_config_overrides_json, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)",
                      (job_id, "apt-report.txt", "for_review", "APT29 used SUNBURST.", "full", overrides, ts, ts))
         conn.commit()
+    uploads_dir().mkdir(parents=True, exist_ok=True)
     (uploads_dir() / f"{job_id}.txt").write_text("APT29 used SUNBURST.", encoding="utf-8")
     return job_id
 
@@ -453,3 +455,77 @@ def test_a_child_that_cannot_be_queued_leaves_no_file(temp_db, client, monkeypat
 
     assert resp.status_code == 503, resp.text
     assert {p.name for p in output_dir().iterdir()} == before
+
+
+# ── Removal: a deleted or cancelled report takes its answers with it (ADR-0160) ──────────────
+
+
+def _tmp_of(path):
+    return path.with_suffix(".tmp")
+
+
+def _done(db, job_id: str) -> list[dict]:
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT event_type, data FROM progress_events WHERE job_id=? ORDER BY id",
+                            (job_id,)).fetchall()
+    return [json.loads(r["data"]) for r in rows if r["event_type"] == EVENT_DONE]
+
+
+def test_deleting_a_report_removes_its_answers_and_not_another_reports(temp_db, temp_db_client):
+    parent, other = _parent_row(temp_db), _parent_row(temp_db)
+    _with_answers(parent)
+    _with_answers(other)
+    _tmp_of(_answers_file(parent)).write_text("{", encoding="utf-8")
+
+    resp = temp_db_client.delete(f"/api/jobs/{parent}")
+
+    assert resp.status_code == 200, resp.text
+    assert not _answers_file(parent).exists() and not _tmp_of(_answers_file(parent)).exists()
+    assert _answers_file(other).exists()
+
+
+def test_cancelling_a_report_removes_its_answers_and_keeps_its_source(temp_db, temp_db_client):
+    job, other = str(uuid4()), _parent_row(temp_db)
+    _queued(temp_db, job, "APT29 used SUNBURST.")
+    _with_answers(job)
+    _tmp_of(_answers_file(job)).write_text("{", encoding="utf-8")
+    _with_answers(other)
+
+    resp = temp_db_client.post(f"/api/jobs/{job}/cancel")
+
+    assert resp.status_code == 200, resp.text
+    assert not _answers_file(job).exists() and not _tmp_of(_answers_file(job)).exists()
+    assert (uploads_dir() / f"{job}.txt").exists()
+    assert _answers_file(other).exists()
+
+
+def test_a_run_cancelled_while_it_wrote_leaves_no_answers(temp_db):
+    cancelled, finished = _parent_row(temp_db), _parent_row(temp_db)
+    with temp_db.get_conn() as conn:
+        conn.execute("UPDATE jobs SET status='cancelled' WHERE id=?", (cancelled,))
+        conn.commit()
+    # The write that landed after the cancel, then the worker's own cleanup of its dead run.
+    for job in (cancelled, finished):
+        FileCheckpoint(worker._checkpoint_path(job), job).keep_answers("f", 1, {}, {})
+    worker._drop_dead_checkpoint(cancelled)
+    worker._drop_dead_checkpoint(finished)
+
+    assert not _answers_file(cancelled).exists()
+    assert _answers_file(finished).exists()     # a finished report keeps the answers its rerun needs
+
+
+def test_the_refusal_of_a_changed_text_reaches_the_done_event_in_its_own_words(
+        report, text, client, failed_parent, mock_llm, mock_llm_response, asked):
+    child = _child(client, failed_parent)
+    (uploads_dir() / f"{child}.txt").write_text(text.replace("Section 0", "Section 9"), encoding="utf-8")
+    _requeue(report, child, "w2")
+
+    _run(child, "w2")
+
+    assert _done(report, child) == [{"status": "failed", "error": str(PassagesChanged())}]
+
+
+def test_the_done_event_says_the_refusal_and_masks_any_other_error():
+    assert worker._done_error(PassagesChanged()) == str(PassagesChanged())
+    masked = worker._done_error(RuntimeError("APT29 used SUNBURST."))
+    assert "SUNBURST" not in masked and masked.startswith("RuntimeError")

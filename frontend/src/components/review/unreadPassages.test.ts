@@ -69,6 +69,16 @@ describe('unreadPassages', () => {
     expect(list(text, []).noneRead).toBe(false)
   })
 
+  it('counts every failed passage of the record, one that a neighbour read included (#1511)', () => {
+    const text = 'aaaa bbbb'
+    expect(list(text, [at(text, 0, 4, 'failed'), at(text, 5, 9, 'read_empty')]).failed).toBe(1)
+    // Over the same text, a passage that read it (read_empty) takes it: the failed one is not listed, but counted.
+    const covered = list(text, [at(text, 0, 4, 'read_empty'), at(text, 0, 4, 'failed'), at(text, 5, 9, 'not_sent', 'short')])
+    expect(covered.items.map(p => p.state)).toEqual(['read_empty', 'not_sent'])
+    expect(covered.failed).toBe(1)
+    expect(list(text, []).failed).toBe(0)
+  })
+
   it('never takes a missing or unknown record for "all read"', () => {
     expect(unreadPassages([{ stage: '3', status: 'ran' }], 'x')).toBe('unknown')
     expect(unreadPassages([{ stage: '3', status: 'ran',

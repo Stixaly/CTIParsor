@@ -181,9 +181,9 @@ def _done_error(exc: BaseException) -> str:
     quote the report, so it stays in the log, and only messages written here or about a
     setting are given."""
     from pipeline.egress import TlpRefused
-    from pipeline.orchestrator import StageRequired
+    from pipeline.orchestrator import PassagesChanged, StageRequired
 
-    if isinstance(exc, (_NoBundle, TlpRefused)):
+    if isinstance(exc, (_NoBundle, TlpRefused, PassagesChanged)):
         return redact(str(exc))
     if isinstance(exc, StageRequired):
         outcome = exc.outcome
@@ -241,8 +241,9 @@ def _checkpoint_path(job_id: str) -> Path:
 
 
 def _drop_dead_checkpoint(job_id: str) -> None:
-    """Delete the checkpoint of a job that was cancelled or deleted: this run may have saved one after the route
-    removed it.  A job that another worker took over keeps its own."""
+    """Delete the checkpoint, and the answers kept for a partial re-run (ADR-0160), of a job that was cancelled or
+    deleted: this run may have saved them after the route removed them.  A job that another worker took over keeps
+    its own."""
     try:
         with get_conn() as conn:
             row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
@@ -250,7 +251,9 @@ def _drop_dead_checkpoint(job_id: str) -> None:
         logger.warning(f"[cancel] job {job_id}: status not read, the checkpoint stays ({error_text(exc)})")
         return
     if row is None or row["status"] == "cancelled":
-        FileCheckpoint(_checkpoint_path(job_id), job_id).clear()
+        checkpoint = FileCheckpoint(_checkpoint_path(job_id), job_id)
+        checkpoint.clear()
+        checkpoint.drop_answers()
 
 
 def _finalize_job(

@@ -1,4 +1,7 @@
-import type { StageRecord } from '../../types'
+import { useRef, useState } from 'react'
+import { errorDetail, rerunJob } from '../../api/client'
+import type { RerunResult, StageRecord } from '../../types'
+import { useReadOnly } from './readOnly'
 import { filterOf, passageLabel, type PassageFilter, type PassageToCheck, type UnreadPassages } from './unreadPassages'
 
 interface Props {
@@ -11,6 +14,12 @@ interface Props {
   /** The place in `walk` of the passage last jumped to; null before the first jump. */
   current: number | null
   onStep: (dir: 1 | -1) => void
+  /** The report the passages belong to: its failed passages are read again in a child report (#1511). */
+  jobId: string
+  /** A run of this report is active: its passages cannot be read again yet. */
+  running: boolean
+  /** Called with the 202 answer: the parent navigates to the child report. */
+  onRerun: (result: RerunResult) => void
 }
 
 const FILTERS: Array<{ id: PassageFilter; label: string }> = [
@@ -26,6 +35,46 @@ const BAR = {
 const ROW = { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 } as const
 
 const plural = (n: number) => (n === 1 ? 'passage' : 'passages')
+
+/** Read the failed passages again (#1511, ADR-0160): a child report is created, this one does not change.
+ *  Nothing is sent before the click.  A second click while the first waits sends nothing. */
+function ReadFailedAgain({ jobId, failed, onRerun }: {
+  jobId: string
+  failed: number
+  onRerun: (result: RerunResult) => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const sending = useRef(false)
+
+  const send = async () => {
+    if (sending.current) return
+    sending.current = true
+    setBusy(true)
+    setError(null)
+    try {
+      onRerun(await rerunJob(jobId, { only_failed_passages: true }))
+    } catch (err) {
+      // A 409 says the whole report must be run again; the server's words are shown as they are.
+      setError(errorDetail(err))
+    } finally {
+      sending.current = false
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div style={{ marginTop: 3 }}>
+      <button className="btn-ghost" onClick={send} disabled={busy}>
+        {`Read the ${failed} failed ${plural(failed)} again`}
+      </button>
+      <span style={{ marginLeft: 8, color: 'var(--ink-3)' }}>
+        A new report is created; this one does not change. The review decisions of this report are carried over to it.
+      </span>
+      {error && <p className="error" role="alert">{error}</p>}
+    </div>
+  )
+}
 
 /** What became of the whole-document pass (3doc, #1403): it is not the passages —
  *  it can fail when they were all read, and the reverse. */
@@ -44,8 +93,11 @@ function documentPass(stages: StageRecord[] | undefined): { text: string; failed
 }
 
 /** The passages of the report the model did not read, or read without finding
- *  anything (#1381).  It only reads: nothing is sent to the server. */
-export default function PassagesToCheck({ stages, unread, filter, onFilter, walk, current, onStep }: Props) {
+ *  anything (#1381).  It reads nothing on its own: its one button sends a request, and only on a click,
+ *  to read the failed passages again (#1511).  A reader, or a report whose run is active, has no button. */
+export default function PassagesToCheck({ stages, unread, filter, onFilter, walk, current, onStep,
+                                          jobId, running, onRerun }: Props) {
+  const readOnly = useReadOnly()
   if (unread === 'not_run') {
     // Any other outcome of Stage 3 than "ran" is already said by the "no LLM" banner.
     if ((stages ?? []).some(s => s.stage === '3')) return null
@@ -65,7 +117,7 @@ export default function PassagesToCheck({ stages, unread, filter, onFilter, walk
   }
   // Every passage was read and something was found in each: only a failed
   // whole-document pass is left to say.
-  if (unread.items.length === 0 && !pass?.failed) return null
+  if (unread.items.length === 0 && unread.failed === 0 && !pass?.failed) return null
 
   const shown = unread.items.filter(p => filterOf(p.state) === filter)
   const byLabel = new Map<string, number>()
@@ -114,6 +166,9 @@ export default function PassagesToCheck({ stages, unread, filter, onFilter, walk
         <div style={{ marginTop: 3, color: 'var(--ink-3)' }}>
           {unplaced} {plural(unplaced)} without a recorded position, so not shown in the text.
         </div>
+      )}
+      {!readOnly && !running && unread.failed > 0 && (
+        <ReadFailedAgain key={jobId} jobId={jobId} failed={unread.failed} onRerun={onRerun} />
       )}
       {passLine}
     </div>

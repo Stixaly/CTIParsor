@@ -183,10 +183,13 @@ def _discard_child(conn, child_id: str, files: list[Path]) -> None:
                  400: {"description": "`run_config_overrides` holds a key the allow-list refuses, or a value "
                                       "that is not a clean scalar: `detail` is {\"rejected_keys\": [...], "
                                       "\"allowed_keys\": [...], \"reason\": ...}.  Also a `run_label` that "
-                                      "PostgreSQL cannot store."},
+                                      "PostgreSQL cannot store, or `only_failed_passages` given with "
+                                      "`run_config_overrides`."},
                  404: {"description": "No such job, an id that is not a UUID, or its source file is gone."},
                  409: {"description": "The job is uploaded, queued or processing — its run is active; wait for "
-                                      "it to finish before rerunning it."},
+                                      "it to finish before rerunning it.  With `only_failed_passages`: the job kept "
+                                      "no answers for its failed passages (ADR-0160), or the overrides it ran with "
+                                      "are refused today: re-run the whole report instead."},
                  503: {"description": "The processing queue is full, or the child job could not be started: "
                                       "the child job and its files were discarded, the parent is untouched (#1115)."},
              })
