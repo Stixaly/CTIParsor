@@ -154,14 +154,50 @@ that follows. No local GATE ran at the same time.
 | One decision | 1.9 / 1.6 ms | 32.7 / 12.7 ms |
 
 At 500 entities the ranges of the samples overlap: no gain is claimed there.
-Computing the highlight ranges took 0.9 ms at 5,000 entities. Building the
-paragraphs was not timed on its own. The updates that follow the first render
+Computing the highlight ranges took 0.9 ms at 5,000 entities. The updates that follow the first render
 stay near or under one 60 Hz frame (16.7 ms), so paragraphs were neither
 isolated nor virtualized.
 
 The harness mounts the reader alone, not the whole review page, and is not
-in the repository. Entities without served spans, which the reader searches
-for in the text, were not measured.
+in the repository.
+
+### Where the time goes, and entities without served spans
+
+Measured on 2027-01-02 at `f0924e53`, with the same recipe and another
+harness, in headless Chromium 161 on WSL2 (Core Ultra 9 185H, load under 1).
+Each figure is the median of 12 samples. The figures of the two sessions are
+not comparable. At 5,000 entities with served spans, in milliseconds:
+
+| Update | Total | Highlight ranges | Segments | Paragraphs | React and layout |
+|---|---:|---:|---:|---:|---:|
+| First render | 66.8 | 1.0 | 2.0 | 0.6 | 63.2 |
+| Hover | 10.7 | 0.0 | 3.2 | 0.6 | 7.0 |
+| Selection change | 11.4 | 0.0 | 3.6 | 0.6 | 7.4 |
+| One decision | 13.0 | 1.8 | 2.1 | 0.6 | 8.1 |
+
+An entity has no served span when the report was stored before the spans
+existed (#966), or when its value could not be placed. The reader then
+searches for it in the text:
+
+| Update | 500 entities, with / without spans | 5,000 entities, with / without spans |
+|---|---:|---:|
+| First render | 7.4 / 9.1 ms | 74.3 / 157.1 ms |
+| Hover | 2.0 / 1.8 ms | 9.7 / 10.4 ms |
+| Selection change | 2.3 / 1.9 ms | 12.5 / 11.0 ms |
+| One decision | 3.1 / 3.7 ms | 13.5 / 95.7 ms |
+
+**Decision: the reader is not changed.** Building the paragraphs is about
+5 % of an update, so isolating them has nothing to win there. With served
+spans every update after the first render fits in one 60 Hz frame at 5,000
+entities, so the list is not virtualized: that would break the browser's
+text search and a selection across paragraphs. Without spans, a decision at
+5,000 entities searches the whole text again for every entity (83 ms of the
+96). That is the one slow case. It needs a report of that size that was
+stored before #966; processing it again gives it spans.
+
+The synthetic text holds each entity once, ten to a paragraph, with no
+passage mark, evidence or relationship arrow. Hover is a state change, not a
+real pointer event. Painting is not counted.
 
 ## Opening the graph without the source file (#1405)
 
