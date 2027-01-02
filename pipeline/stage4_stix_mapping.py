@@ -954,6 +954,2242 @@ def _coref_chain_prop(rel: Any) -> list[dict[str, Any]] | None:
     return out or None
 
 
+class _BundleBuild:
+    """The state and the phases of build_stix_bundle (#1155).
+
+    build_stix_bundle() creates one _BundleBuild and calls run(), which runs the
+    phases in the order of run().  A phase reads what the phases before it left
+    on the object: the attributes set in __init__ and by each phase.  So the
+    order is part of the result: an object must be added before a phase
+    relates or stamps it, and the bundle lists the objects in the order they
+    were added.  Moving a phase can change the bundle.
+    """
+
+    def __init__(
+        self,
+        raw_entities: list[RawEntity],
+        llm_result: LLMEnrichmentResult,
+        report_name: str,
+        *,
+        report_text: str,
+        original_filename: str,
+        source_hash: str | None,
+        source_bytes: bytes | None,
+        cve_metadata: dict[str, dict] | None,
+        relationship_policy: dict | None,
+        tlp_level: str | None,
+        pap_level: str | None,
+        long_distance_infer: Any,
+        graph_completion: bool,
+        ledger: MappingLedger | None,
+        document_anchor: Any,
+        baseline: Any,
+        refused_relationships: list[RefusedRelationship] | None,
+        indicators: bool,
+        withheld_entity_names: Mapping[str, str] | None,
+        chosen_mentions: Mapping[str, list[Mention]] | None,
+        property_infer: Callable[[str, str, list[str]], str] | None,
+        generic_review: GenericReview | None,
+        report_source: SourceInfo | None,
+    ) -> None:
+        self.raw_entities = raw_entities
+        self.llm_result = llm_result
+        self.report_name = report_name
+        self.report_text = report_text
+        self.original_filename = original_filename
+        self.source_hash = source_hash
+        self.source_bytes = source_bytes
+        self.cve_metadata = cve_metadata
+        self.relationship_policy = relationship_policy
+        self.tlp_level = tlp_level
+        self.pap_level = pap_level
+        self.long_distance_infer = long_distance_infer
+        self.graph_completion = graph_completion
+        self.document_anchor = document_anchor
+        self.baseline = baseline
+        self.refused_relationships = refused_relationships
+        self.indicators = indicators
+        self.withheld_entity_names = withheld_entity_names
+        self.chosen_mentions = chosen_mentions
+        self.property_infer = property_infer
+        self.generic_review = generic_review
+        self.report_source = report_source
+        self.stix_objects: list = []
+        self._shipped_ids: set[Any] = set()
+        self.led = ledger if ledger is not None else MappingLedger()
+        self._pol_index: dict[str, dict]
+        self.name_to_stix: _NameIndex
+        self.value_to_sco: dict[str, object]
+        self.entity_scos: list[tuple[RawEntity, object]]
+        self.literal_scos: dict[str, dict[str, object]]
+        self.literal_ids: set[Any]
+        self.literal_folds: dict[str, set[str]]
+        self.literal_entity_by_id: dict[str, RawEntity]
+        self._role_ctx: ioc_role.ReportContext | None
+        self._lazy_report: Callable[[], tuple]
+        self._role_by_sco: dict[str, ioc_role.RoleDecision | None]
+        self._role_sco_ids: set[str]
+        self._entity_by_value: dict[str, RawEntity]
+        self._named_seen_ids: dict[str, object]
+        self.registered_names: dict[str, dict[str, None]]
+        self.ttp_evidence: dict[str, str]
+        self.seen_rel_keys: set[tuple]
+        self._time_state: dict[tuple, dict]
+        self._downgrades: dict[tuple[str, str, str], int]
+        self.sco_id_to_indicator: dict[str, object]
+        self.benign_sco_ids: set[str]
+        self.seen_indicators: set[str]
+        self.indicators_by_id: dict[str, object]
+        self.build_time: datetime
+        self.anchor_data: dict
+        self.publication_basis: str
+        self.publication_time: datetime
+        self.published_reason: str | None
+        self.ioc_value_by_key: dict[str, str]
+        self._held_rows: dict[int, _RowEdge]
+        self._forbidden: dict[tuple[str, str, str], str]
+        self._single_actor: bool
+        self._pending_product: list[tuple[str, Any, Any, str]]
+        self._pin_stats: PinStats
+        self.source_mime: str
+        self._completion_stats: CompletionStats
+        self.merge: Any
+        self.reissued_id: str | None
+        self.author: stix2.Identity
+        self.marking_defs: list
+        self.marking_refs: list[str]
+        self.skip_ids: frozenset[str]
+        self.describe: Callable[[dict], None] | None
+        self.names: dict[str, str]
+        self.mention_spans_by_id: dict[str, list[dict]]
+        self.mentions: dict[str, list[str]]
+        self.mention_text: dict[str, str | None]
+        self._export_mentions: bool
+        self.object_aliases: dict[str, list[str]]
+
+    def _ship(self, obj: Any) -> None:
+        """Add an object to the bundle.  An id that is already in it is logged; the object is added all the same."""
+        oid = _field(obj, "id")
+        if oid is not None and oid in self._shipped_ids:
+            logger.warning(f"[Stage 4] id shipped twice: {oid} ({_field(obj, 'type')})")
+        self._shipped_ids.add(oid)
+        self.stix_objects.append(obj)
+
+    def run(self) -> stix2.Bundle:
+        # A finalize reaches this without run_document, and Stage 4b catches its
+        # own errors: an unknown ATTACK_RELEASE stops the build here (ADR-0087).
+        attack_data.current()
+        self._index_scos()
+        self._decide_roles()
+        self._entity_sdos()
+        self._named_sdos()
+        self._ttp_and_campaign_sdos()
+        self._location_identity_coa_sdos()
+        self._indicator_sdos()
+        self._association_indicators()
+        self._ioc_and_rule_indicators()
+        self._relationship_landings()
+        self._sros()
+        self._sro_dates_and_pins()
+        self._baseline_and_report_sdo()
+        self._markings_and_provenance()
+        return self._properties_and_bundle()
+
+    def literal_candidates(self, value: str) -> dict[str, Any]:
+        """type -> literal object for `value`: its exact spelling first, else the one
+        spelling its case-folded name has; {} when there is none or several."""
+        if value in self.literal_scos:
+            return self.literal_scos[value]
+        spellings = self.literal_folds.get(value.lower(), set())
+        return self.literal_scos[next(iter(spellings))] if len(spellings) == 1 else {}
+
+    def candidates(self, value: str) -> dict[str, Any]:
+        return {**self.name_to_stix.candidates(value.lower()), **self.literal_candidates(value)}
+
+    def _index_scos(self) -> None:
+        # ── Pre-compute policy rule index ────────────────────────────────────────
+        # Keyed by "src_stix_type>tgt_stix_type" → rule dict.
+        # Only built when the policy is in "enforce" mode; ignored when "auto".
+        self._pol_index = {}
+        if self.relationship_policy and self.relationship_policy.get("global") != "auto":
+            for _rule in self.relationship_policy.get("rules", []) or []:
+                # Skip non-dict entries: the policy is operator-supplied JSON, and a
+                # malformed rule here used to abort the whole mapping stage.
+                if not isinstance(_rule, dict):
+                    continue
+                _src = _rule.get("src", "")
+                _tgt = _rule.get("tgt", "")
+                if _src and _tgt:
+                    self._pol_index[f"{_src}>{_tgt}"] = _rule
+
+        # Maps name/value (lowercase) → the STIX object of each type that bears it,
+        # used to resolve relationships
+        self.name_to_stix = _NameIndex()
+
+        # --- SCOs from technical IoCs ---
+        scos, self.value_to_sco, self.entity_scos = _map_iocs_to_scos_typed(self.raw_entities, ledger=self.led)
+        for sco in scos:
+            self._ship(sco)
+        self.literal_scos = {}
+        self.literal_ids = {_field(sco, "id") for entity, sco in self.entity_scos if has_literal_value(entity)}
+        for _value, _sco in self.value_to_sco.items():
+            if _field(_sco, "id") not in self.literal_ids:
+                self.name_to_stix.add(_value, _sco)
+        # Every observable under its value, one per type: a relationship naming
+        # "svchost.exe" can reach the mutex as well as the file (#289).
+        for _entity, _sco in self.entity_scos:
+            if _field(_sco, "id") in self.literal_ids:
+                self.literal_scos.setdefault(_entity.value, {})[str(_field(_sco, "type"))] = _sco
+            else:
+                self.name_to_stix.add(_entity.value.lower(), _sco)
+
+        # A literal artifact named in another case (a relationship or an association
+        # that wrote "CMD /C WHOAMI") is reached only when its spelling is the sole one
+        # of that case-folded name: two spellings that differ by case stay unresolved.
+        self.literal_folds = {}
+        for spelling in self.literal_scos:
+            self.literal_folds.setdefault(spelling.lower(), set()).add(spelling)
+        self.literal_entity_by_id = {str(_field(sco, "id")): entity
+                                     for entity, sco in self.entity_scos if has_literal_value(entity)}
+
+    def _role_of(self, sco, value_key: str, entity: RawEntity | None = None) -> ioc_role.RoleDecision | None:
+        """The role the report gives this observable, or None — the default
+        stays `malicious`, today's behaviour, so a missed rule costs nothing."""
+        if self._role_ctx is None:
+            return None
+        sco_id = str(_field(sco, "id"))
+        if sco_id not in self._role_by_sco:
+            ent = entity or self._entity_by_value.get(value_key)
+            self._role_by_sco[sco_id] = ioc_role.role_for_entity(ent, self._role_ctx) if ent is not None else None
+        return self._role_by_sco[sco_id]
+
+    def _figure_origins(self, entity: RawEntity | None) -> list[str] | None:
+        """#958 item 4: the figures (`figure:N`) the report's text cites the
+        observable in, so a value the vision model transcribed is visible as
+        such on the review graph.  None when no mention is in a figure."""
+        if self._role_ctx is None or entity is None:
+            return None
+        if entity.mentions and has_literal_value(entity):
+            positions = [m.start for m in entity.mentions if m.mapped and m.start is not None]
+        else:
+            positions = self._role_ctx.mention_positions(entity.value)
+        ords = sorted(set(self._role_ctx.figure_ordinals(positions)))
+        return [f"figure:{o}" for o in ords] or None
+
+    def _hold_by_role(self, sco, decision: ioc_role.RoleDecision, value: str | None = None, **extra) -> None:
+        """Record that `sco` ships without an Indicator because its role in the
+        report is not malicious: on the SCO's ledger entry, and as a dropped
+        indicator row when an IoC association named the value."""
+        sco_id = str(_field(sco, "id"))
+        self._role_sco_ids.add(sco_id)
+        self.led.annotate(sco_id, no_indicator=f"role:{decision.role}", role=decision.role,
+                          role_reason=decision.reason, role_matched=decision.matched,
+                          role_section=decision.section or None,
+                          role_sentence=(decision.sentence or "")[:200] or None,
+                          figures=extra.pop("figures", None))
+        if value is not None:
+            self.led.entity(value, "indicator", "dropped", reason=f"role:{decision.role}",
+                            role=decision.role, role_reason=decision.reason, **extra)
+
+    def _decide_roles(self) -> None:
+        # --- #958 part 1: each observable's role in the sentence that cites it ---
+        # Decided from the report's own words (pipeline/ioc_role.py), before any
+        # Indicator is built, and only after the list filter (benign_reason, below)
+        # had its say.  A non-malicious role holds the Indicator back: the SCO
+        # ships, the ledger says the role and why (ADR-0095's shape, ADR-0082's
+        # "a reason, visible").
+        self._role_ctx = ioc_role.ReportContext(self.report_text) if (ioc_role.enabled() and self.report_text) else None
+        # for the first Indicator that needs it
+        self._lazy_report = functools.cache(lambda: _live_report(self.report_text))
+        if self._role_ctx is not None:
+            # One pass over the report indexes every observable value's mentions.
+            self._role_ctx.index_values([e.value for e in self.raw_entities
+                                         if e.entity_type in _OBSERVABLE_IOC_TYPES
+                                         and not (e.mentions and has_literal_value(e))])
+        self._role_by_sco = {}
+        self._role_sco_ids = set()          # SCOs held back from an Indicator by their role
+        # #1263, #1421: a URL is reached under its `_url_key` form first.  Lower-cased, /A would
+        # take the key of /a, and give it its role; that key is only for a URL no other one is.
+        self._entity_by_value = {_url_value_key(e.value): e for e in self.raw_entities
+                                 if e.entity_type in _OBSERVABLE_IOC_TYPES}
+        for e in self.raw_entities:
+            if e.entity_type == EntityType.URL and e.entity_type in _OBSERVABLE_IOC_TYPES:
+                self._entity_by_value.setdefault(e.value.lower(), e)
+
+    def _register_named(self, name: str, stix_type: str, factory, entity_type: str):
+        # The STIX type is passed to both lookups (ADR-0021): 23 gazetteer
+        # surface forms denote two different MITRE objects — "snake" is both the
+        # Turla group and the Uroburos malware — and resolving them type-blind
+        # renamed the SDO after the wrong one *and* registered that object's
+        # entire alias set here, mis-wiring every later relationship endpoint.
+        canon = canonical_name(name, stix_type)
+        det_id = stix_ids.named_object_id(stix_type, canon)
+        self.registered_names.setdefault(det_id, {})[name] = None
+        obj = self._named_seen_ids.get(det_id)
+        if obj is None:
+            obj = factory(canon, det_id)
+            self._ship(obj)
+            self._named_seen_ids[det_id] = obj
+            # A name MITRE files in the other family (an actor named after a
+            # malware) keeps its name; the review says what MITRE calls it
+            # (audit B 8.1.8).
+            conflict = type_conflict(name, stix_type)
+            if conflict:
+                self.led.entity(name, entity_type, "emitted", obj=obj, reason="type_conflict",
+                                mitre_ids=[mid for mid, _ in conflict],
+                                mitre_types=sorted({t for _, t in conflict}))
+            else:
+                self.led.entity(name, entity_type, "emitted", obj=obj,
+                                reason="alias_canonical" if canon.lower() != name.lower() else None)
+            self.led.object(obj, "entity")
+        else:
+            # Same name twice, or two aliases of one MITRE object.
+            self.led.entity(name, entity_type, "merged", obj=obj,
+                            reason="same_value" if str(_field(obj, "name")).lower() == name.lower()
+                            else "alias_canonical")
+        # Resolve this entity by the emitted name, its canonical, and every alias,
+        # under its own STIX type: another type's object of the same name stays.
+        self.name_to_stix.add(name.lower(), obj)
+        self.name_to_stix.add(canon.lower(), obj, alias=True)
+        for form in alias_surface_forms(name, stix_type):
+            self.name_to_stix.add(form, obj, alias=True)
+        return obj
+
+    def _entity_sdos(self) -> None:
+        # --- SDOs from pipeline-detected entity types (infrastructure, intrusion_set, etc.) ---
+        _sdo_entity_types = {
+            EntityType.INFRASTRUCTURE,
+            EntityType.INTRUSION_SET,
+            EntityType.LOCATION,
+            EntityType.IDENTITY,
+            EntityType.CAMPAIGN,
+            EntityType.INCIDENT,
+        }
+        # The STIX type each of them becomes: a same-named object of another type
+        # (a DOMAIN example.com) is not this one (#782).
+        _sdo_stix_type = {
+            EntityType.INFRASTRUCTURE: "infrastructure",
+            EntityType.INTRUSION_SET: "intrusion-set",
+            EntityType.LOCATION: "location",
+            EntityType.IDENTITY: "identity",
+            EntityType.CAMPAIGN: "campaign",
+            EntityType.INCIDENT: "incident",
+        }
+        for entity in self.raw_entities:
+            if entity.entity_type not in _sdo_entity_types:
+                continue
+            key = _key(entity.value)
+            existing = self.name_to_stix.of_type(key, _sdo_stix_type[entity.entity_type])
+            if existing is not None:
+                self.led.entity(entity.value, entity.entity_type.value, "merged",
+                                obj=existing, reason="same_value")
+                continue
+            sdo = _entity_to_sdo(entity)
+            if sdo is not None:
+                self._ship(sdo)
+                self.name_to_stix.add(key, sdo)
+                self.led.entity(entity.value, entity.entity_type.value, "emitted", obj=sdo)
+                self.led.object(sdo, "entity")
+            else:
+                # A Location needs an ISO country (STIX 2.1 forbids a name-only
+                # one); every other type here only fails on invalid input.
+                self.led.entity(entity.value, entity.entity_type.value, "dropped",
+                                reason="no_iso_country" if entity.entity_type == EntityType.LOCATION
+                                else "not_representable")
+
+        # --- SDOs from LLM results ---
+        # Deduplicate case-insensitively AND canonicalise MITRE aliases before
+        # creating SDOs, so that "APT29"/"apt29" — and "APT34"/"OilRig" (the same
+        # MITRE group G0049) — collapse into a SINGLE SDO instead of two nodes.
+        #
+        # The deterministic id is derived from the *canonical* name, so every alias
+        # of the same entity resolves to one id.  Every alias surface form is also
+        # registered in name_to_stix, so a relationship that names the entity by any
+        # alias still resolves to this node (fixes the dangling edges the grounding
+        # benchmark surfaced — ADR-0012).
+        self._named_seen_ids = {}
+        self.registered_names = {}
+
+    def _named_sdos(self) -> None:
+        for actor_name in self.llm_result.threat_actors:
+            # ADR-0142: a group the ATT&CK gazetteer knows (G… id) ships as
+            # intrusion-set; an unknown group stays threat-actor.  The ledger keeps
+            # the extracted entity's type (threat_actor, as the raw-entity branch
+            # below does): the review rows in the DB are keyed by (value,
+            # entity_type) and bundle_export joins on it; the shipped type is on
+            # the entry as `stix_type`.
+            _actor_type = actor_stix_type(actor_name)
+            self._register_named(
+                actor_name, _actor_type,
+                (lambda n, i: stix2.IntrusionSet(name=n, id=i)) if _actor_type == "intrusion-set"
+                else (lambda n, i: stix2.ThreatActor(name=n, id=i)),
+                EntityType.THREAT_ACTOR.value,
+            )
+
+        for malware_name in self.llm_result.malware_families:
+            self._register_named(
+                malware_name, "malware",
+                lambda n, i: stix2.Malware(name=n, is_family=True, id=i),
+                EntityType.MALWARE.value,
+            )
+
+        for tool_name in self.llm_result.tools:
+            self._register_named(
+                tool_name, "tool",
+                lambda n, i: stix2.Tool(name=n, id=i),
+                EntityType.TOOL.value,
+            )
+
+        # Named entities reach this function through the LLM's lists only.  A
+        # pipeline run also passes the NER/gazetteer ones as raw entities, and
+        # nothing here maps those: one the LLM did not echo is not in this bundle
+        # (finalize routes every stored row into the lists, so a rebuild has it).
+        # Say so instead of letting it vanish (ADR-0061).
+        _named_stix_type = {EntityType.MALWARE: "malware", EntityType.THREAT_ACTOR: "threat-actor",
+                            EntityType.TOOL: "tool"}
+        for entity in self.raw_entities:
+            _want = _named_stix_type.get(entity.entity_type)
+            if _want is None:
+                continue
+            if entity.entity_type == EntityType.THREAT_ACTOR:
+                # ADR-0142: the raw actor row meets the object under the type the
+                # gazetteer rule gives it (intrusion-set for a G… id).
+                _want = actor_stix_type(entity.value, entity.mitre_id)
+            _hit = self.name_to_stix.of_type(entity.value.lower(), _want)
+            if _hit is not None:
+                self.led.entity(entity.value, entity.entity_type.value, "merged", obj=_hit,
+                                reason="same_value" if str(_field(_hit, "name")).lower() == entity.value.lower()
+                                else "alias_canonical")
+            else:
+                self.led.entity(entity.value, entity.entity_type.value, "dropped",
+                                reason="not_in_llm_lists")
+
+        _ttp_seen_ids: dict[str, object] = {}
+        # The verbatim quote Stage 3f verified for each technique, by the attack-pattern's
+        # id: it goes into the object's description when the bundle is stamped (ADR-0107).
+        self.ttp_evidence = {}
+        _ids_by_name = _attack_ids_by_name(self.llm_result.ttps)
+        for ttp in self.llm_result.ttps:
+            external_refs = []
+            # The same technique named once with its id and once without is one object (#1684).
+            ttp_mitre_id = attack_ids.reference_id(ttp.mitre_id if (ttp.mitre_id or "").strip() else _ids_by_name.get(
+                ttp.technique_name.strip().lower()))
+            if ttp_mitre_id:
+                # stripped: attack_pattern_id() below normalises the same way, so a
+                # padded id ("T1566.001 ") is the same technique — its external_id
+                # and url must not carry the padding (#1264).
+                mid = ttp_mitre_id.strip()
+                # Route by ID family:
+                #   CAPEC-NNN  → Common Attack Pattern Enumeration and Classification
+                #   TA0NNN     → MITRE ATT&CK tactic
+                #   T1NNN[.NNN] → MITRE ATT&CK technique / sub-technique
+                #
+                # The stix2validator enforces that external references whose external_id
+                # matches CAPEC-N+ format MUST have source_name="capec" (not "mitre-attack").
+                # Routing CAPEC IDs to source_name="mitre-attack" is the STIX 2.1 spec
+                # violation that marks the bundle Invalid with error {104}.
+                if mid.upper().startswith("CAPEC-"):
+                    capec_num = mid.split("-", 1)[1]
+                    ref_source = "capec"
+                    ref_url = f"https://capec.mitre.org/data/definitions/{capec_num}.html"
+                elif mid.upper().startswith("TA"):
+                    ref_source = "mitre-attack"
+                    ref_url = f"https://attack.mitre.org/tactics/{mid}/"
+                else:
+                    ref_source = "mitre-attack"
+                    ref_url = f"https://attack.mitre.org/techniques/{mid.replace('.', '/')}/"
+                external_refs.append(
+                    stix2.ExternalReference(
+                        source_name=ref_source,
+                        external_id=mid,
+                        url=ref_url,
+                    )
+                )
+            # The ATT&CK id when there is one, else the name — as OpenCTI (ADR-0066)
+            ttp_id = stix_ids.attack_pattern_id(ttp.technique_name, ttp_mitre_id)
+            # Two TTPs with the same ATT&CK id (or the same name) are one object (#777):
+            # both names resolve to it, and the ids in the bundle stay unique.
+            seen = _ttp_seen_ids.get(ttp_id)
+            if seen is not None:
+                # The first TTP with this id wins: the duplicate's description and
+                # external_refs are not merged into it. The ledger keeps "merged".
+                # Its verified quote is kept when the first one has none (#1684).
+                if ttp.evidence_text and ttp.evidence_text.strip():
+                    self.ttp_evidence.setdefault(ttp_id, ttp.evidence_text)
+                self.name_to_stix.add(ttp.technique_name.lower(), seen)
+                if ttp_mitre_id:
+                    self.name_to_stix.add(ttp_mitre_id.lower(), seen)
+                self.led.entity(ttp.technique_name, EntityType.TTP.value, "merged", obj=seen,
+                                reason="same_technique" if ttp_mitre_id else "same_value",
+                                mitre_id=ttp_mitre_id)
+                continue
+            obj = stix2.AttackPattern(
+                id=ttp_id,
+                **_attack_pattern_kwargs(ttp.technique_name, ttp_mitre_id, external_refs,
+                                         description=ttp.description or ""),
+            )
+            if ttp.evidence_text and ttp.evidence_text.strip():
+                self.ttp_evidence[ttp_id] = ttp.evidence_text
+            _ttp_seen_ids[ttp_id] = obj
+            self._ship(obj)
+            self.name_to_stix.add(ttp.technique_name.lower(), obj)
+            if ttp_mitre_id:
+                self.name_to_stix.add(ttp_mitre_id.lower(), obj)
+            self.led.entity(ttp.technique_name, EntityType.TTP.value, "emitted", obj=obj,
+                            mitre_id=ttp_mitre_id, malformed_id=_refused_id(ttp.mitre_id))
+            self.led.object(obj, "entity", no_tactic=no_tactic_reason(ttp_mitre_id))
+
+        # Manually annotated technique / tactic / procedure / ttp entities → AttackPattern SDOs.
+        # Guard: skip if an AttackPattern with the same name or MITRE ID was already created
+        # by the llm_result.ttps loop above — avoids duplicate SDOs in the bundle.
+        # The ids are standard ids too: two values the name keys tell apart ("Foo",
+        # "Foo ") can still be one object, and one id must not ship twice.
+
+    def _ttp_and_campaign_sdos(self) -> None:
+        attack_patterns = {o.id: o for o in self.stix_objects if _field(o, "type") == "attack-pattern"}
+        for entity in self.raw_entities:
+            if entity.entity_type in (EntityType.TECHNIQUE, EntityType.TACTIC,
+                                       EntityType.PROCEDURE, EntityType.TTP):
+                # A revoked id (#980) is the technique that replaced it: the object is
+                # that one, and the id the report wrote stays on it as a reference.
+                revoked = _revoked_id(entity.value, entity.mitre_id)
+                value, row_mitre = entity.value, entity.mitre_id
+                if revoked is not None:
+                    if entity.value.isascii() and _BARE_TECHNIQUE_ID.fullmatch(entity.value.strip()):
+                        value = revoked.mitre_id
+                    row_mitre = revoked.mitre_id
+                name, mitre_id, renamed = _technique_identity(value, row_mitre)
+                ap_id = stix_ids.attack_pattern_id(name, mitre_id)
+                key = value.lower()
+                id_key = mitre_id.lower() if mitre_id else None
+                by_name = self.name_to_stix.of_type(key, "attack-pattern")
+                by_id = self.name_to_stix.of_type(id_key, "attack-pattern") if id_key else None
+                # Its standard id under another value ("Foo "), or its ATT&CK name
+                # already here without the id: one object still, which this row's
+                # value and id now resolve to as well.
+                by_identity = attack_patterns.get(ap_id) or (
+                    self.name_to_stix.of_type(name.lower(), "attack-pattern") if renamed else None)
+                hit = by_name or by_id or by_identity
+                if hit:
+                    # already created from llm_result.ttps
+                    if not (by_name or by_id):
+                        self.name_to_stix.add(key, hit)
+                        if id_key:
+                            self.name_to_stix.add(id_key, hit)
+                    if revoked is not None and not _cites(hit, revoked.written):
+                        hit = _cite_revoked_id(hit, _revoked_reference(revoked, revoked.mitre_id), self.stix_objects,
+                                               self.name_to_stix, attack_patterns)
+                    if revoked is not None:
+                        # A relationship the model wrote to the revoked id ("uses T1562")
+                        # resolves its end by that id: it names this object too.
+                        self.name_to_stix.add(revoked.written.lower(), hit)
+                    self.led.entity(entity.value, entity.entity_type.value, "merged", obj=hit,
+                                    reason=("attack_id_revoked" if revoked is not None else
+                                            "same_value" if by_name or not mitre_id else "same_technique"),
+                                    mitre_id=entity.mitre_id, **_revoked_info(revoked))
+                    continue
+                ext_refs = []
+                if mitre_id:
+                    mid = mitre_id
+                    # Same CAPEC / tactic / technique routing as the LLM TTP loop above.
+                    # CAPEC IDs require source_name="capec"; mixing them with "mitre-attack"
+                    # triggers stix2validator error {104} and marks the bundle Invalid.
+                    if mid.upper().startswith("CAPEC-"):
+                        capec_num = mid.split("-", 1)[1]
+                        ref_source = "capec"
+                        ref_url = f"https://capec.mitre.org/data/definitions/{capec_num}.html"
+                    elif mid.upper().startswith("TA"):
+                        ref_source = "mitre-attack"
+                        ref_url = f"https://attack.mitre.org/tactics/{mid}/"
+                    else:
+                        ref_source = "mitre-attack"
+                        ref_url = f"https://attack.mitre.org/techniques/{mid.replace('.', '/')}/"
+                    ext_refs.append(stix2.ExternalReference(
+                        source_name=ref_source,
+                        external_id=mid,
+                        url=ref_url,
+                    ))
+                if revoked is not None:
+                    ext_refs.append(_revoked_reference(revoked, revoked.mitre_id))
+                # OpenCTI's standard id, as for the LLM TTPs above (ADR-0066): the
+                # same technique lands on the same object from one build to the next.
+                obj = stix2.AttackPattern(
+                    id=ap_id,
+                    **_attack_pattern_kwargs(name, mitre_id, ext_refs),
+                )
+                self._ship(obj)
+                attack_patterns[ap_id] = obj
+                self.name_to_stix.add(key, obj)
+                self.name_to_stix.add(name.lower(), obj)
+                if id_key:
+                    self.name_to_stix.add(id_key, obj)
+                if revoked is not None:
+                    self.name_to_stix.add(revoked.written.lower(), obj)   # "uses T1562" ends here too
+                # A rename is a rewrite: the ledger says which release named it (ADR-0061),
+                # and a revoked id says what the report wrote and what replaced it (#980).
+                rename_info = _revoked_info(revoked) or {
+                    "attack_release": attack_data.current().version if renamed else None}
+                self.led.entity(entity.value, entity.entity_type.value, "emitted", obj=obj,
+                                reason=("attack_id_revoked" if revoked is not None else
+                                        "attack_id_named" if renamed else None),
+                                mitre_id=mitre_id, malformed_id=_refused_id(entity.mitre_id), **rename_info)
+                self.led.object(obj, "entity", no_tactic=no_tactic_reason(mitre_id))
+
+        for entity in self.raw_entities:
+            if entity.entity_type == EntityType.CVE:
+                # Whitespace is not part of the CVE: named_object_id() strips, so
+                # the dedup key, the id and every emitted field must strip too —
+                # else "CVE-2024-1234 " slips past the key check and ships a second
+                # SDO under the same id, with an invalid NVD url (#1264).
+                val = entity.value.strip()
+                key = val.lower()
+                vuln_id = stix_ids.named_object_id("vulnerability", val)
+                existing = self.name_to_stix.of_type(key, "vulnerability") or next(
+                    (o for o in self.stix_objects if getattr(o, "id", None) == vuln_id), None)
+                if existing:
+                    # same CVE from a second source — don't create duplicate SDO
+                    self.led.entity(entity.value, EntityType.CVE.value, "merged",
+                                    obj=existing, reason="same_value")
+                    continue
+                # `x_cvss_*`, not `x_mitre_cvss_*`: this comes from CIRCL/NVD, and the
+                # `x_mitre_` namespace would assert a MITRE provenance the value does
+                # not have.  The vector is only emitted when present — a null custom
+                # property is worse than an absent one for a consumer.
+                kwargs: dict = {}
+                if self.cve_metadata and val in self.cve_metadata:
+                    meta = self.cve_metadata[val]
+                    if meta.get("description"):
+                        kwargs["description"] = meta["description"]
+                    if meta.get("cvss_score") is not None:
+                        custom: dict = {"x_cvss_v3_score": meta["cvss_score"]}
+                        if meta.get("cvss_vector"):
+                            custom["x_cvss_v3_vector"] = meta["cvss_vector"]
+                        kwargs["custom_properties"] = custom
+
+                obj = stix2.Vulnerability(
+                    name=val,
+                    external_references=[
+                        stix2.ExternalReference(
+                            source_name="cve",
+                            external_id=val,
+                            url=f"https://nvd.nist.gov/vuln/detail/{val}",
+                        )
+                    ],
+                    id=vuln_id,
+                    **kwargs
+                )
+                self._ship(obj)
+                self.name_to_stix.add(key, obj)
+                self.led.entity(entity.value, EntityType.CVE.value, "emitted", obj=obj)
+                self.led.object(obj, "entity")
+
+        # #977 — one Campaign SDO per campaign the report names: the `campaigns`
+        # list, plus the legacy `campaign_name` slot when it names another one.
+        _campaign_names: list[str] = []
+        for _c in getattr(self.llm_result, "campaigns", ()) or ():
+            if _c.name and _c.name.strip() and _c.name.strip().lower() not in {n.lower() for n in _campaign_names}:
+                _campaign_names.append(_c.name.strip())
+        if self.llm_result.campaign_name and self.llm_result.campaign_name.strip() \
+                and self.llm_result.campaign_name.strip().lower() not in {n.lower() for n in _campaign_names}:
+            _campaign_names.insert(0, self.llm_result.campaign_name.strip())
+        # ADR-0052 on the #977 list: an active deny row on a campaign name removes it
+        # here as well — `without_denied_listed` does not read `campaigns`, and this
+        # stamping is the one gate every path (pipeline, CLI, finalize) crosses.
+        from pipeline.overrides import is_denied
+        _kept_campaign_names: list[str] = []
+        for _n in _campaign_names:
+            if is_denied(_n, "campaign"):
+                self.led.entity(_n, EntityType.CAMPAIGN.value, "dropped", reason="denied")
+            else:
+                _kept_campaign_names.append(_n)
+        _campaign_names = _kept_campaign_names
+        for _camp_name in _campaign_names:
+            _camp_key = _camp_name.lower()
+            campaign_id = stix_ids.named_object_id("campaign", _camp_name)
+            # A raw Campaign entity of that name may already be in the bundle, spelt
+            # differently (the id is normalised, the key is not): find it by id too.
+            _camp_existing = (self.name_to_stix.of_type(_camp_key, "campaign")
+                              or next((o for o in self.stix_objects if getattr(o, "id", None) == campaign_id), None))
+            if _camp_existing is None:
+                obj = stix2.Campaign(name=_camp_name, id=campaign_id)
+                self._ship(obj)
+                self.name_to_stix.add(_camp_key, obj)
+                self.led.entity(_camp_name, EntityType.CAMPAIGN.value, "emitted", obj=obj)
+                self.led.object(obj, "entity")
+            else:
+                self.led.entity(_camp_name, EntityType.CAMPAIGN.value, "merged",
+                                obj=_camp_existing, reason="same_value")
+
+    def _note_downgrade(self, src_type: str, verb: str, tgt_type: str) -> None:
+        key = (src_type, verb, tgt_type)
+        self._downgrades[key] = self._downgrades.get(key, 0) + 1
+
+    def _based_on(self, indicator, sco) -> None:
+        rel = _add_relationship(self.stix_objects, indicator, "based-on", sco, confidence=0.9,
+                                pol_index=None, seen=self.seen_rel_keys, custom=_EV_OBSERVED,
+                                ledger=self.led, downgrades=self._downgrades)
+        if rel is not None:
+            self.led.object(rel, "ioc_based_on")
+
+    def _location_identity_coa_sdos(self) -> None:
+        # --- Location SDOs (targeted countries) ---
+        # One stix2.Location per country; linked via targets SRO from threat actors later.
+        # These come from the LLM's targeted_countries list, not from entity rows:
+        # the ledger records them with input="targeted_country" (ADR-0061).
+        for country in self.llm_result.targeted_countries:
+            try:
+                iso2 = _COUNTRY_ISO.get(country.strip().lower())
+                if not iso2:
+                    # Skip countries we can't map to a valid ISO code; using
+                    # region="unknown" is not in the STIX 2.1 vocabulary and would
+                    # fail strict validation.
+                    self.led.entity(country, EntityType.LOCATION.value, "dropped",
+                                    reason="no_iso_country", input="targeted_country")
+                    continue
+                # Dedup: a Location for this country may already exist — from a
+                # pipeline LOCATION RawEntity (stored under the bare value key) or
+                # from an earlier iteration of this loop.  Creating a second one
+                # produces a duplicate STIX object with an identical deterministic id
+                # (and a duplicated entry in Report.object_refs), which fails STIX
+                # validation.  Reuse the existing object and register it under the
+                # "location:" key so the targets SRO below still resolves it.
+                existing = (self.name_to_stix.of_type(f"location:{_key(country)}", "location")
+                            or self.name_to_stix.of_type(_key(country), "location"))
+                if existing is not None:
+                    self.name_to_stix.add(f"location:{_key(country)}", existing)
+                    self.led.entity(country, EntityType.LOCATION.value, "merged", obj=existing,
+                                    reason="same_value", input="targeted_country")
+                    continue
+                location_id = stix_ids.location_id(country)
+                obj = stix2.Location(name=country, country=iso2, id=location_id)
+                self._ship(obj)
+                self.name_to_stix.add(f"location:{_key(country)}", obj)
+                self.led.entity(country, EntityType.LOCATION.value, "emitted", obj=obj,
+                                input="targeted_country")
+                self.led.object(obj, "targeted_country")
+            except Exception:
+                self.led.entity(country, EntityType.LOCATION.value, "dropped",
+                                reason="not_representable", input="targeted_country")
+
+        # --- Identity SDOs (targeted sectors) ---
+        # Represents a class of organisations in that sector
+        for sector in self.llm_result.targeted_sectors:
+            try:
+                # Dedup: an Identity for this sector may already exist — from a
+                # pipeline IDENTITY RawEntity (stored under the bare value key) or
+                # from an earlier iteration of this loop.  See the targeted_countries
+                # dedup above — a duplicate identical-id Identity fails validation.
+                existing = (self.name_to_stix.of_type(f"identity:{_key(sector)}", "identity")
+                            or self.name_to_stix.of_type(_key(sector), "identity"))
+                if existing is not None:
+                    self.name_to_stix.add(f"identity:{_key(sector)}", existing)
+                    self.led.entity(sector, EntityType.IDENTITY.value, "merged", obj=existing,
+                                    reason="same_value", input="targeted_sector")
+                    continue
+                identity_id = stix_ids.identity_id(sector, "class")
+                obj = stix2.Identity(name=sector, identity_class="class", id=identity_id)
+                self._ship(obj)
+                self.name_to_stix.add(f"identity:{_key(sector)}", obj)
+                self.led.entity(sector, EntityType.IDENTITY.value, "emitted", obj=obj,
+                                input="targeted_sector")
+                self.led.object(obj, "targeted_sector")
+            except Exception:
+                self.led.entity(sector, EntityType.IDENTITY.value, "dropped",
+                                reason="not_representable", input="targeted_sector")
+
+        # --- CourseOfAction SDOs (recommended mitigations) ---
+        _coa_seen_ids: dict[str, object] = {}
+        for coa in self.llm_result.course_of_action:
+            try:
+                coa_id = stix_ids.course_of_action_id(coa)
+                # "Enable MFA" and "enable mfa" are one mitigation: one object (#780)
+                seen = _coa_seen_ids.get(coa_id)
+                if seen is not None:
+                    self.name_to_stix.add(f"coa:{coa.lower()}", seen)
+                    self.led.entity(coa, "course-of-action", "merged", obj=seen,
+                                    reason="same_value", input="course_of_action")
+                    continue
+                obj = stix2.CourseOfAction(name=coa, id=coa_id)
+                _coa_seen_ids[coa_id] = obj
+                self._ship(obj)
+                self.name_to_stix.add(f"coa:{coa.lower()}", obj)
+                self.led.object(obj, "course_of_action")
+            except Exception as exc:
+                # Never silently (ADR-0061): the review graph shows the row, the
+                # bundle does not have it, and the ledger says why.
+                logger.warning(f"[Stage 4] course of action not built: {coa!r}: {type(exc).__name__}: {exc}")
+                self.led.entity(coa, "course-of-action", "dropped", reason="build_failed",
+                                input="course_of_action", error=f"{type(exc).__name__}: {exc}")
+
+        # Shared dedup set for ALL Relationship SROs created below (indicates,
+        # based-on, targets, and the semantic relationships loop).  Keyed by
+        # (source_id, rel_type, target_id) so a repeated logical edge is emitted once.
+        self.seen_rel_keys = set()
+        # rel_key -> the dates every row landing on that edge carried (ADR-0063 §6):
+        # the SRO's index, the union of their assertions, and each row's ledger
+        # entry with its own assertions.  Applied once, after the loop, so an edge
+        # a later duplicate merges into keeps every date — including an edge Stage
+        # 4 generated (a `targets` from the targeted-country lists) that an LLM row
+        # with dates repeats.
+        self._time_state = {}
+        # #963 — every relation rewritten to `related-to` (verb not suggested for the
+        # pair), counted by (source type, asked verb, target type) and published on the
+        # Report's x_synthesis_stats as related_to_downgrades.
+        self._downgrades = {}
+
+
+
+        # Indicator ─based-on→ SCO, directly (ADR-0061).  This used to go through an
+        # ObservedData wrapper (SCO ◄─object_refs─ observed-data ◄─based-on─
+        # indicator), the chain STIX 2.1 suggests.  That ObservedData asserted a
+        # sighting nobody made — first/last_observed were the build time — and hid
+        # the observable the analyst extracted behind an object they never saw.
+        # The direct edge is spec-legal; only the strict best-practice check ({202})
+        # reports it.  No policy override: this edge is the Indicator's derivation,
+        # not a claim a pinned rule may rewrite.
+
+    # --- Relationship rows: how each one resolves ---
+    # Defined before the IoC associations, which resolve the rows that do not
+    # ship as each Indicator is built (`_association_refused`, below); the
+    # relationship loop further down resolves every row through the same code.
+    # An end that names objects of several types (two of the LLM's lists, or a
+    # list and a technique or a raw entity) is resolved to the type the verb
+    # expects (stix_rel_spec.rel_is_allowed).  When several types remain
+    # possible, or none, the row is dropped as `ambiguous_name` rather than hung
+    # on whichever object was written last.
+    def _verb_fits(self, s, verb: str, t) -> bool:
+        # What the loop below does to the pair, so that "fits" means "the verb
+        # would ship as written".  The verb judged is the row's, not a policy
+        # pin: a pin is the operator's override of a pair already resolved.
+        if _is_spurious_observable_ttp_edge(s, t):
+            if verb != "indicates":
+                return False
+            if getattr(s, "type", "") == "attack-pattern":
+                s, t = t, s
+        verb, _ = _effective_verb(getattr(s, "type", ""), verb, getattr(t, "type", ""))
+        s, t = _route_observables_through_indicators(s, verb, t, self.sco_id_to_indicator)
+        return (s is not None and t is not None
+                and rel_is_allowed(getattr(s, "type", ""), verb, getattr(t, "type", "")))
+
+
+    def _pick_by_verb(self, src_cands: dict, relationship_type: str, tgt_cands: dict):
+        if len(src_cands) == 1 and len(tgt_cands) == 1:
+            return next(iter(src_cands.values())), next(iter(tgt_cands.values()))
+        asked = relationship_type.strip().lower()
+        verb = asked if asked in VALID_REL_TYPES else "related-to"
+        fits = [(s, t) for s in src_cands.values() for t in tgt_cands.values()
+                if self._verb_fits(s, verb, t)]
+        # An object paired with itself says nothing and is dropped below as a
+        # self-loop: it is a reading only when no other pair fits.
+        fits = [(s, t) for s, t in fits if s is not t] or fits[:1]
+        return fits[0] if len(fits) == 1 else (None, None)
+
+
+    def _targeted_candidates(self, value: str) -> dict:
+        key = value.lower()
+        obj = (self.name_to_stix.of_type(f"location:{key}", "location")
+               or self.name_to_stix.of_type(f"identity:{key}", "identity"))
+        return {} if obj is None else {_field(obj, "type"): obj}
+
+
+    def _resolve_row(self, rel, targeted: bool = False) -> _RowEdge:
+        """Where a relationship row lands: its endpoints and verb once resolved,
+        routed and checked, each rewrite in `changes`; or, when it cannot ship,
+        why (`dropped`) with the ledger facts that go with it.  The rows that
+        ship and the ones Stage 4 may not build back (ADR-0013, amendment
+        2026-10-26) go through it alike, so both name one triple.
+
+        `targeted` also finds a name only the targeted-country and -sector
+        lists put in the bundle (keyed `location:` / `identity:`, not by bare
+        name): a row that does not ship is matched against the targets product,
+        which builds edges to those objects."""
+        src_cands = self.candidates(rel.source_value)
+        tgt_cands = self.candidates(rel.target_value)
+        if targeted:
+            src_cands = src_cands or self._targeted_candidates(rel.source_value)
+            tgt_cands = tgt_cands or self._targeted_candidates(rel.target_value)
+
+        if not src_cands or not tgt_cands:
+            return _RowEdge(dropped="unresolved_both" if not src_cands and not tgt_cands
+                            else "unresolved_source" if not src_cands else "unresolved_target")
+
+        source, target = self._pick_by_verb(src_cands, rel.relationship_type, tgt_cands)
+        if source is None:
+            return _RowEdge(dropped="ambiguous_name",
+                            info={"source_candidates": sorted(o.id for o in src_cands.values()),
+                                  "target_candidates": sorted(o.id for o in tgt_cands.values())})
+
+        # An edge from an object to itself says nothing.  It is not the LLM
+        # inventing one: `name_to_stix` resolves aliases, so two distinct
+        # surface forms in the same sentence collapse onto one id — measured on
+        # the stored bundles, "Sandworm" / "Sandworm Team" and an EXARAMEL alias
+        # pair produced `related-to` and `drops` edges onto themselves.  The
+        # `seen_rel_keys` dedup cannot catch these: each is a single edge, not a
+        # repeat.  `_pin_edge_key` and `_rewrite_refs` already refuse self-pairs;
+        # this is the path that did not.
+        if source.id == target.id:
+            return _RowEdge(dropped="self_loop", info={"stix_ref": source.id})
+
+        changes: list[dict] = []
+
+        # Precision guard: drop spurious observable-SCO ↔ attack-pattern edges
+        # (e.g. "domain communicates-with T1071.001") rather than emitting them
+        # as a noisy `related-to`.  See _is_spurious_observable_ttp_edge.
+        # `indicates` is the exception (ADR-0065): STIX lists `indicator
+        # indicates attack-pattern`, so the observable's Indicator states it —
+        # routed below like any observable opposite an SDO.  It used to be
+        # dropped too, so an analyst's accepted "IoC indicates technique" never
+        # shipped.  Written the other way round, the row is turned around.
+        if _is_spurious_observable_ttp_edge(source, target):
+            if rel.relationship_type.strip().lower() != "indicates":
+                return _RowEdge(dropped="observable_to_attack_pattern",
+                                info={"source_ref": source.id, "target_ref": target.id})
+            if getattr(source, "type", "") == "attack-pattern":
+                changes.append({"kind": "direction", "from": source.id, "to": target.id})
+                source, target = target, source
+
+        # Normalise and validate relationship type against the STIX 2.1 spec
+        asked = rel.relationship_type.strip().lower()
+        rel_type = asked
+        if rel_type not in VALID_REL_TYPES:
+            rel_type = "related-to"   # safe fallback for any LLM hallucination
+            changes.append({"kind": "verb", "from": asked, "to": rel_type,
+                            "reason": "unknown_verb"})
+
+        # #977: a verb STIX does not list for the direct pair first tries its
+        # suggested fallback (beacons-to/exfiltrates-to towards an observable →
+        # communicates-with), so the edge keeps a typed verb on the observable
+        # instead of being routed to its Indicator and degraded to related-to.
+        _fb_verb, _fb_reason = _effective_verb(getattr(source, "type", ""), rel_type,
+                                               getattr(target, "type", ""))
+        if _fb_verb != rel_type:
+            changes.append({"kind": "verb", "from": rel_type, "to": _fb_verb, "reason": _fb_reason})
+            rel_type = _fb_verb
+
+        # ADR-0041, amended by ADR-0062: an observable opposite an SDO is
+        # replaced by its Indicator (or the edge is dropped) unless STIX lists
+        # the verb for the direct pair.  The verb judged is the one the direct
+        # edge would carry: the row's, or the policy's pin for that pair of
+        # types.  A routed edge then takes the policy of the pair it lands on.
+        orig_source, orig_target = source, target
+        source, target = _route_observables_through_indicators(
+            source, _apply_policy(rel_type, source, target, self._pol_index), target,
+            self.sco_id_to_indicator,
+        )
+        if source is None or target is None:
+            benign_end = orig_source.id in self.benign_sco_ids or orig_target.id in self.benign_sco_ids
+            role_end = orig_source.id in self._role_sco_ids or orig_target.id in self._role_sco_ids
+            dropped = ("benign_observable" if benign_end
+                       else "role_observable" if role_end else "no_indicator")
+            return _RowEdge(dropped=dropped,
+                            info={"source_ref": orig_source.id, "target_ref": orig_target.id})
+        if source.id == target.id:
+            return _RowEdge(dropped="self_loop", info={"stix_ref": source.id})
+        if source.id != orig_source.id:
+            changes.append({"kind": "reroute", "end": "source",
+                            "from": orig_source.id, "to": source.id})
+        if target.id != orig_target.id:
+            changes.append({"kind": "reroute", "end": "target",
+                            "from": orig_target.id, "to": target.id})
+
+        # Apply relationship policy (may override the inferred verb)
+        if self._pol_index:
+            before = rel_type
+            rel_type = _apply_policy(rel_type, source, target, self._pol_index)
+            if rel_type != before:
+                changes.append({"kind": "verb", "from": before, "to": rel_type,
+                                "reason": "policy_pin"})
+
+        # STIX 2.1 best-practice: if the verb is not a *suggested* relationship
+        # for this (source-type → target-type) pair, fall back to the universal
+        # 'related-to' so the bundle stays within the spec's relationship model.
+        if not rel_is_allowed(getattr(source, "type", ""), rel_type, getattr(target, "type", "")):
+            changes.append({"kind": "verb", "from": rel_type, "to": "related-to",
+                            "reason": "not_suggested"})
+            rel_type = "related-to"
+
+        return _RowEdge(source, rel_type, target, changes)
+
+    def _forbidden_triples(self, refused, shipping) -> dict[tuple[str, str, str], str]:
+        """The triples the `refused` rows resolve to, a rejection outranking a
+        hold on one triple, with the reverse of each whose verb names no
+        direction.  A triple a row of `shipping` also names is not refused:
+        that row says it, and no row's decision outranks another's (the job
+        store can hold two rows with one triple).  Both are resolved
+        `targeted`, so a row whose end only the targeted lists name lets the
+        product build it."""
+        forbidden: dict[tuple[str, str, str], str] = {}
+        for row in refused:
+            edge = self._resolve_row(row, targeted=True)
+            if edge.dropped is None:
+                key = (edge.source.id, edge.rel_type, edge.target.id)
+                if forbidden.get(key) != REJECTED_BY_ANALYST:
+                    forbidden[key] = row.reason
+        if forbidden:
+            forbidden = both_directions(forbidden)
+            for row in shipping:
+                edge = self._resolve_row(row, targeted=True)
+                if edge.dropped is None:
+                    forbidden.pop((edge.source.id, edge.rel_type, edge.target.id), None)
+        return forbidden
+
+
+    def _row_edge_of(self, rel) -> _RowEdge:
+        # A `targets` row may name a country or sector that only the targeted
+        # lists put in the bundle, as the targets product does (issue #383).
+        return self._resolve_row(rel, targeted=rel.relationship_type.strip().lower() == "targets")
+
+
+    def _hold_generic_rows(self) -> dict[int, _RowEdge]:
+        """The rows of `generic_review` that end as a `related-to` nobody decided (ADR-0146).
+        A row whose triple a decided row also names is no news: it merges into that one."""
+        if self.generic_review is None:
+            return {}
+        generic: dict[int, _RowEdge] = {}
+        decided: set[tuple[str, str, str]] = set()
+        for i, rel in enumerate(self.llm_result.relationships):
+            edge = self._row_edge_of(rel)
+            if edge.dropped is not None or edge.rel_type != GENERIC_VERB:
+                continue
+            if i in self.generic_review.decided or _policy_pins(edge.source, edge.target, self._pol_index):
+                decided.add((edge.source.id, edge.rel_type, edge.target.id))
+            else:
+                generic[i] = edge
+        held = {i: e for i, e in generic.items() if (e.source.id, e.rel_type, e.target.id) not in decided}
+        self.generic_review.held = {i: HELD_REASONS[origin_of(e.changes)] for i, e in held.items()}
+        return held
+
+
+    def _refused_by_review(self, src, verb: str, tgt, origin: str,
+                                 forbidden: dict[tuple[str, str, str], str], **info: Any) -> bool:
+        """True when the edge `_add_relationship` would build from these (the
+        policy's pin applied) is a `forbidden` triple the bundle does not
+        already have.  The ledger lists it under `refused` with `origin`."""
+        if not forbidden:
+            return False
+        key = _pin_edge_key(src, _apply_policy(verb, src, tgt, self._pol_index), tgt)
+        if key is None or key not in forbidden or key in self.seen_rel_keys:
+            return False
+        self.led.refused_edge(key[0], key[1], key[2], origin=origin, reason=forbidden[key], **info)
+        return True
+
+
+    def _association_refused(self, sco, indicator, malware, assoc) -> bool:
+        """True when the `indicates` edge an IoC association would build from
+        `indicator`, the Indicator of `sco`, is the triple of a row that does
+        not ship (ADR-0013, amendment 2026-10-26).  `_forbidden` is computed
+        after the Indicators, since a row naming an observable resolves through
+        its Indicator; this runs while they are being built.  Only a row with
+        `sco` among an end's candidates can land on its Indicator, and its
+        Indicator exists now, so those rows resolve here as they will there."""
+        sco_id = getattr(sco, "id", None)
+        if not self.refused_relationships or sco_id is None:
+            return False
+
+        def names_it(row) -> bool:
+            return any(_field(obj, "id") == sco_id
+                       for value in (row.source_value, row.target_value)
+                       for obj in self.candidates(value).values())
+
+        refused = [row for row in self.refused_relationships if names_it(row)]
+        if not refused:
+            return False
+        forbidden = self._forbidden_triples(refused, (r for r in self.llm_result.relationships if names_it(r)))
+        return self._refused_by_review(indicator, "indicates", malware, "ioc_association", forbidden,
+                                       ioc_value=assoc.ioc_value, malware_name=assoc.malware_name)
+
+    def _indicator_sdos(self) -> None:
+        # --- Indicator SDOs for IoCs linked to malware ---
+        # Each ioc_association becomes: Indicator (pattern) --indicates--> Malware
+        self.seen_indicators = set()
+
+        # sco.id -> its Indicator, for _route_observables_through_indicators below
+        # (ADR-0041). Populated directly at each Indicator's creation, below --
+        # NOT by re-deriving it later from name_to_stix's f"indicator:{key}" /
+        # {key} prefix pairing, which silently picks the wrong SCO whenever an
+        # IOC value and some other entity name normalize to the same lowercase
+        # key.
+        self.sco_id_to_indicator = {}
+        # indicator id -> its Indicator.  Two observables whose patterns are the same
+        # share one Indicator, not two objects with one id (#365).
+        self.indicators_by_id = {}
+        # Date the Report and IoC Indicators together, even across midnight UTC.
+        self.build_time = datetime.now(timezone.utc)
+        self.anchor_data = _anchor_data(self.document_anchor)
+        self.publication_time, self.publication_basis, self.published_reason = _publication_time(
+            self.anchor_data, self.build_time)
+        # Observables shipped without an Indicator because the report names them
+        # without accusing them (pipeline/benign.py, audit B 8.1.7).
+        self.benign_sco_ids = set()
+        # The IoC as the report spells it, by value-index key: an association's
+        # pattern is built on it, as the loop below and verify_ioc_coverage build theirs.
+        # A URL is keyed by its `_url_key` form so case-distinct paths stay distinct (#1263).
+        self.ioc_value_by_key = {}
+        folded_spellings: dict[str, str] = {}
+        for entity in self.raw_entities:
+            if entity.entity_type in _OBSERVABLE_IOC_TYPES:
+                key = _value_index_key(entity)
+                self.ioc_value_by_key.setdefault(key, entity.value)
+                folded = entity.value.lower()
+                if folded != key:
+                    folded_spellings.setdefault(folded, entity.value)
+        # #1263: the folded spelling is a fallback only — registered after every
+        # case-distinct key, so /Path and /path each keep their own spelling.
+        for folded, spelling in folded_spellings.items():
+            self.ioc_value_by_key.setdefault(folded, spelling)
+
+        if not self.indicators:
+            for _, sco in self.entity_scos:
+                self.led.annotate(_field(sco, "id"), no_indicator="out_of_scope")
+
+    def _association_indicators(self) -> None:
+        for assoc in (self.llm_result.ioc_associations if self.indicators else ()):
+            if not assoc.ioc_value or not assoc.malware_name:
+                continue
+            # #1263: resolve by the URL form when the value is a URI (path case
+            # kept), so /Path and /path reach their own SCO; a spelling whose case
+            # no entity carries falls back to the case-folded key, as before.
+            ioc_key = _url_value_key(assoc.ioc_value)
+            sco = self.value_to_sco.get(ioc_key)
+            if sco is None and ioc_key != assoc.ioc_value.lower():
+                ioc_key = assoc.ioc_value.lower()
+                sco = self.value_to_sco.get(ioc_key)
+            literal = self.literal_candidates(assoc.ioc_value)
+            literal_value = None
+            if literal:
+                # The literal artifact the name denotes, by the rule relationships use.
+                # Its Indicator is keyed by its own id, so two spellings never share one.
+                sco = next(iter(literal.values())) if len(literal) == 1 else None
+                if sco is not None:
+                    ioc_key = f"literal:{_field(sco, 'id')}"
+                    literal_value = _object_name(sco)
+            elif _field(sco, "id") in self.literal_ids:
+                sco = None
+            if not sco and not self.candidates(assoc.ioc_value):
+                self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="ioc_not_in_bundle",
+                                input="ioc_association", malware_name=assoc.malware_name)
+                continue
+
+            # The field is "the malware family this IoC belongs to": the malware of
+            # that name when there is one.  Else the object the name stands for; when
+            # it stands for several (an actor and a tool, say), the one an Indicator
+            # can indicate, if only one can be.
+            malware_key = assoc.malware_name.lower()
+            malware = self.name_to_stix.of_type(malware_key, "malware")
+            if malware is None:
+                cands = self.name_to_stix.candidates(malware_key)
+                if len(cands) > 1:
+                    cands_ok = {t: o for t, o in cands.items() if rel_is_allowed("indicator", "indicates", t)}
+                    if len(cands_ok) != 1:
+                        self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="ambiguous_name",
+                                        input="ioc_association", malware_name=assoc.malware_name,
+                                        candidates=sorted(o.id for o in cands.values()))
+                        continue
+                    cands = cands_ok
+                malware = next(iter(cands.values()), None)
+            if not malware:
+                self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="malware_not_in_bundle",
+                                input="ioc_association", malware_name=assoc.malware_name)
+                continue
+            if not sco:
+                # The value names an object that is not an observable (a CVE, a
+                # country): no pattern can be built on it.
+                self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="no_pattern",
+                                input="ioc_association", malware_name=assoc.malware_name)
+                continue
+
+            if ioc_key in self.seen_indicators:
+                # Indicator already created for this IoC — just add another indicates rel if needed
+                existing_indicator = self.name_to_stix.of_type(f"indicator:{ioc_key}", "indicator")
+                if existing_indicator and not self._association_refused(sco, existing_indicator,
+                                                                        malware, assoc):
+                    rel = _add_relationship(
+                        self.stix_objects, existing_indicator, "indicates", malware,
+                        confidence=0.8, pol_index=self._pol_index, seen=self.seen_rel_keys,
+                        custom=_association_evidence(assoc), ledger=self.led, downgrades=self._downgrades,
+                    )
+                    if rel is not None:
+                        self.led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
+                                        malware_name=assoc.malware_name, basis=assoc.evidence_basis,
+                                        evidence_line=assoc.evidence_line)
+                continue
+
+            # #958 item 4: the figure origin is visible on the SCO's ledger entry on
+            # every path — benign, held by role, or indicated here.  `literal_…`
+            # only holds command lines and mutexes, so fall back to the value's
+            # own entity, exactly as `_role_of` does.
+            fig_entity = (self.literal_entity_by_id.get(str(_field(sco, "id")))
+                          or self._entity_by_value.get(ioc_key))
+            figs = self._figure_origins(fig_entity)
+            if figs:
+                self.led.annotate(_field(sco, "id"), figures=figs)
+
+            why = _benign(sco)
+            if why:
+                self.benign_sco_ids.add(str(_field(sco, "id")))
+                self.led.annotate(_field(sco, "id"), no_indicator="benign", benign=why)
+                self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="benign", benign=why,
+                                input="ioc_association", malware_name=assoc.malware_name)
+                continue
+
+            # #958: the lists had their say; now the report's own words — a value
+            # cited as the victim's, sinkholed, or a reference link gets no Indicator.
+            role_decision = self._role_of(sco, ioc_key, fig_entity)
+            if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
+                self._hold_by_role(sco, role_decision, assoc.ioc_value,
+                                   input="ioc_association", malware_name=assoc.malware_name,
+                                   figures=figs)
+                continue
+
+            pattern = _build_stix_pattern(literal_value or self.ioc_value_by_key.get(ioc_key, assoc.ioc_value), sco)
+            if not pattern:
+                self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="no_pattern",
+                                input="ioc_association", malware_name=assoc.malware_name)
+                continue
+
+            try:
+                indicator_id = stix_ids.indicator_id(pattern)
+                if indicator_id in self.indicators_by_id:
+                    # #778: another spelling of the same pattern (HKLM\... and
+                    # HKEY_LOCAL_MACHINE\...) already made this Indicator: one object
+                    # per id, and the malware edge is added only if it is not there.
+                    indicator = self.indicators_by_id[indicator_id]
+                    self.name_to_stix.add(f"indicator:{ioc_key}", indicator)
+                    self.seen_indicators.add(ioc_key)
+                    self.led.entity(assoc.ioc_value, "indicator", "merged", obj=indicator,
+                                    reason="same_observable", malware_name=assoc.malware_name)
+                    if hasattr(sco, "id"):
+                        _set_sco_indicator(self.sco_id_to_indicator, sco.id, indicator,
+                                           _schemeless_url_path(assoc.ioc_value) is not None)
+                    if not self._association_refused(sco, indicator, malware, assoc):
+                        rel = _add_relationship(
+                            self.stix_objects, indicator, "indicates", malware,
+                            confidence=0.8, pol_index=self._pol_index, seen=self.seen_rel_keys,
+                            custom=_association_evidence(assoc), ledger=self.led, downgrades=self._downgrades,
+                        )
+                        if rel is not None:
+                            self.led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
+                                            malware_name=assoc.malware_name, basis=assoc.evidence_basis,
+                                            evidence_line=assoc.evidence_line)
+                    # Same as a new Indicator: its SCO is based-on it (a no-op when
+                    # the SCO is the one already linked, which the seen set decides).
+                    self._based_on(indicator, sco)
+                    continue
+                indicator = stix2.Indicator(
+                    name=f"Malicious IoC: {assoc.ioc_value}",
+                    pattern=pattern,
+                    pattern_type="stix",
+                    valid_from=self.publication_time,
+                    indicator_types=["malicious-activity"],
+                    id=indicator_id,
+                    **_schemeless_url_indicator_props(
+                        literal_value or self.ioc_value_by_key.get(ioc_key, assoc.ioc_value), self.report_text,
+                        live=self._lazy_report),
+                )
+                self._ship(indicator)
+                self.indicators_by_id[indicator_id] = indicator
+                self.name_to_stix.add(f"indicator:{ioc_key}", indicator)
+                self.seen_indicators.add(ioc_key)
+                if hasattr(sco, "id"):
+                    _set_sco_indicator(self.sco_id_to_indicator, sco.id, indicator,
+                                       _schemeless_url_path(assoc.ioc_value) is not None)
+                self.led.object(indicator, "ioc_indicator", ioc_value=assoc.ioc_value,
+                                sco_id=getattr(sco, "id", None), valid_from_basis=self.publication_basis)
+
+                # A refused edge leaves the Indicator: the analyst refused the
+                # link to this malware, not the IoC, which its own row decides.
+                if not self._association_refused(sco, indicator, malware, assoc):
+                    rel = _add_relationship(self.stix_objects, indicator, "indicates", malware,
+                                            confidence=0.8, pol_index=self._pol_index,
+                                            seen=self.seen_rel_keys, custom=_association_evidence(assoc),
+                                            ledger=self.led,
+                                            downgrades=self._downgrades)
+                    if rel is not None:
+                        self.led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
+                                        malware_name=assoc.malware_name, basis=assoc.evidence_basis,
+                                        evidence_line=assoc.evidence_line)
+                self._based_on(indicator, sco)
+            except Exception as exc:
+                logger.warning(f"[Stage 4] indicator not built for {assoc.ioc_value!r}: "
+                               f"{type(exc).__name__}: {exc}")
+                self.led.entity(assoc.ioc_value, "indicator", "dropped", reason="build_failed",
+                                input="ioc_association", malware_name=assoc.malware_name,
+                                error=f"{type(exc).__name__}: {exc}")
+
+    def _ioc_and_rule_indicators(self) -> None:
+        # --- Indicator SDOs for remaining IoCs (not already covered by ioc_associations) ---
+        # Research best-practice: every accepted IoC should have a machine-readable pattern
+        for entity, sco in (self.entity_scos if self.indicators else ()):
+            ioc_key = _value_index_key(entity)
+            sco_id = str(_field(sco, "id"))
+            # #1006: a host+path without a scheme shares its host's domain-name SCO, so
+            # the SCO's id is already taken — by the domain's own Indicator, which keeps
+            # the routing; this entity still gets its LIKE Indicator below.
+            schemeless = entity.entity_type == EntityType.URL and _schemeless_url_path(entity.value) is not None
+            if sco_id in self.benign_sco_ids or sco_id in self._role_sco_ids:
+                continue  # benign, or its role (#958) holds the indicator back
+            if sco_id in self.sco_id_to_indicator and not schemeless:
+                continue  # this observable already has an indicator
+            # #958 item 4: annotate the figure origin before the benign check, so a
+            # value the vision model transcribed shows it however the SCO is held.
+            figs = self._figure_origins(entity)
+            if figs:
+                self.led.annotate(_field(sco, "id"), figures=figs)
+            why = _benign(sco)
+            if why:
+                self.benign_sco_ids.add(str(_field(sco, "id")))
+                self.led.annotate(_field(sco, "id"), no_indicator="benign", benign=why)
+                continue
+            role_decision = self._role_of(sco, ioc_key, entity)
+            if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
+                self._hold_by_role(sco, role_decision, figures=figs)
+                continue
+            pattern = _build_stix_pattern(entity.value, sco)
+            if not pattern:
+                self.led.annotate(_field(sco, "id"), no_indicator="no_pattern")
+                continue
+            try:
+                indicator_id = stix_ids.indicator_id(pattern)
+                if indicator_id in self.indicators_by_id:
+                    # #365: the same pattern is already an Indicator (another observable
+                    # of the same value and protocol).  One object per id: this observable
+                    # is based on it, as the first one was.
+                    indicator = self.indicators_by_id[indicator_id]
+                    self.name_to_stix.add(f"indicator:{ioc_key}", indicator)
+                    self.seen_indicators.add(ioc_key)
+                    _set_sco_indicator(self.sco_id_to_indicator, sco_id, indicator, schemeless)
+                    self.led.annotate(sco_id, shared_indicator=indicator_id)
+                    self._based_on(indicator, sco)
+                    continue
+                indicator = stix2.Indicator(
+                    name=f"Indicator: {entity.value}",
+                    pattern=pattern,
+                    pattern_type="stix",
+                    valid_from=self.publication_time,
+                    indicator_types=["malicious-activity"],
+                    id=indicator_id,
+                    **_schemeless_url_indicator_props(entity.value, self.report_text,
+                                                      written=entity.written,
+                                                      evidence_text=entity.evidence_text,
+                                                      live=self._lazy_report),
+                )
+                self._ship(indicator)
+                self.indicators_by_id[indicator_id] = indicator
+                self.name_to_stix.add(f"indicator:{ioc_key}", indicator)
+                self.seen_indicators.add(ioc_key)
+                _set_sco_indicator(self.sco_id_to_indicator, sco_id, indicator, schemeless)
+                self.led.object(indicator, "ioc_indicator", ioc_value=entity.value, sco_id=_field(sco, "id"),
+                                valid_from_basis=self.publication_basis)
+                self._based_on(indicator, sco)
+            except Exception as exc:
+                logger.warning(f"[Stage 4] indicator not built for {entity.value!r}: "
+                               f"{type(exc).__name__}: {exc}")
+                self.led.entity(entity.value, "indicator", "dropped", reason="build_failed",
+                                input=entity.entity_type.value, sco_id=_field(sco, "id"),
+                                error=f"{type(exc).__name__}: {exc}")
+
+        # --- Indicator SDOs for detection rules embedded verbatim in the report (ADR-0042) ---
+        seen_embedded_rule_ids: set[str] = set()
+
+        # At most _MAX_EMBEDDED_RULES quoted rules are read, all formats together: each
+        # check runs a parser on report text.  A rule beyond the bound is not exported.
+        _yara_rules = [r for r in split_rules(self.report_text) if not r.is_private]
+        _net_rules = _find_embedded_net_rules(self.report_text)
+        _unchecked = max(0, len(_yara_rules) - _MAX_EMBEDDED_RULES)
+        _yara_rules = _yara_rules[:_MAX_EMBEDDED_RULES]
+        _budget = _MAX_EMBEDDED_RULES - len(_yara_rules)
+        _unchecked += max(0, len(_net_rules) - _budget)
+        _net_rules = _net_rules[:_budget]
+        _sigma_rules, _sigma_skipped = _scan_embedded_sigma_rules(self.report_text, limit=_budget - len(_net_rules))
+        _unchecked += sum(1 for _, _reason in _sigma_skipped if _reason == _RULE_LIMIT)
+        _sigma_skipped = [s for s in _sigma_skipped if s[1] != _RULE_LIMIT]
+        if _unchecked:
+            logger.warning(f"[Stage 4] {_unchecked} quoted detection rules beyond the bounds were not "
+                           "checked and are not exported")
+            self.led.entity(f"{_unchecked} quoted detection rules", "indicator", "dropped", reason=_RULE_LIMIT)
+        if not self.indicators:
+            # ADR-0117: a rule the report quotes and the bundle does not carry is said, with why.
+            for _ptype, _title in (
+                *(("yara", r.name) for r in _yara_rules),
+                *((t, title) for t, _, title in _net_rules),
+                *(("sigma", str(doc.get("title", ""))) for _, doc in _sigma_rules),
+            ):
+                self.led.entity(_title, "indicator", "dropped", reason="out_of_scope", pattern_type=_ptype)
+            _yara_rules, _net_rules, _sigma_rules, _sigma_skipped = [], [], [], []
+
+        # A rule that does not compile is left out (ADR-0067): OpenCTI refuses the
+        # Indicator, then every edge to it.  The layout's damage is repaired first.
+        for _rule in _yara_rules:
+            _prepared = prepare_embedded_rule(_rule.body, _rule.imports)
+            if _prepared.status in (DOES_NOT_COMPILE, TOO_LARGE):
+                self.led.left_out(stix_ids.indicator_id(_prepared.pattern), "object",
+                                  TOO_LARGE if _prepared.status == TOO_LARGE else "rule_does_not_compile",
+                                  name=f"Yara rule: {_rule.name}",
+                                  error=_prepared.error, **_prepared.ledger_info())
+                continue
+            _add_embedded_rule_indicator(
+                self.stix_objects, self.name_to_stix, seen_embedded_rule_ids,
+                pattern_type="yara", pattern=_prepared.pattern, title=_rule.name,
+                llm_result=self.llm_result, pol_index=self._pol_index, seen_rel_keys=self.seen_rel_keys,
+                valid_from=self.publication_time, valid_from_basis=self.publication_basis,
+                ledger=self.led, ledger_info=_prepared.ledger_info(),
+            )
+
+        # The same gate for the other formats, with OpenCTI's own parsers (ADR-0070).
+        for _ptype, _pattern, _title in _net_rules:
+            _ptype, _status, _error, _retyped = net_rule_dialect(_ptype, _pattern)
+            if _status == PATTERN_REFUSED:
+                self.led.left_out(stix_ids.indicator_id(_pattern), "object", "rule_does_not_parse",
+                                  name=f"{_ptype.capitalize()} rule: {_title}", error=_error)
+                continue
+            _add_embedded_rule_indicator(
+                self.stix_objects, self.name_to_stix, seen_embedded_rule_ids,
+                pattern_type=_ptype, pattern=_pattern, title=_title,
+                llm_result=self.llm_result, pol_index=self._pol_index, seen_rel_keys=self.seen_rel_keys,
+                valid_from=self.publication_time, valid_from_basis=self.publication_basis,
+                ledger=self.led, ledger_info=pattern_ledger_info(_status, _retyped),
+            )
+
+        for _title, _reason in _sigma_skipped:
+            # A rule the report states and the bundle does not carry: said, with why (#997).
+            self.led.entity(_title, "indicator", "dropped", reason=_reason, pattern_type="sigma")
+        for _yaml_text, _doc in _sigma_rules:
+            _status, _error = check_pattern("sigma", _yaml_text)
+            if _status == PATTERN_REFUSED:
+                self.led.left_out(stix_ids.indicator_id(_yaml_text), "object", "rule_does_not_parse",
+                                  name=f"Sigma rule: {_doc.get('title', '')}", error=_error)
+                continue
+            _add_embedded_rule_indicator(
+                self.stix_objects, self.name_to_stix, seen_embedded_rule_ids,
+                pattern_type="sigma", pattern=_yaml_text, title=str(_doc.get("title", "")),
+                llm_result=self.llm_result, pol_index=self._pol_index, seen_rel_keys=self.seen_rel_keys,
+                valid_from=self.publication_time, valid_from_basis=self.publication_basis,
+                ledger=self.led, ledger_info=pattern_ledger_info(_status),
+            )
+
+    def _existing_rel_id(self, key: tuple) -> str | None:
+        for o in reversed(self.stix_objects):
+            if _field(o, "type") == "relationship" and (
+                o.source_ref, o.relationship_type, o.target_ref
+            ) == key:
+                return o.id
+        return None
+
+    def _is_denial(self, stix_id: str) -> bool:
+        return any(denies(o) for o in self.stix_objects if _field(o, "id") == stix_id)
+
+    def _product_edge(self, actor_name: str, actor, tgt, target_name: str) -> None:
+        if self._refused_by_review(actor, "targets", tgt, "targeted_location", self._forbidden,
+                                   actor=actor_name, target=target_name):
+            return
+        if not self._single_actor:
+            self._pending_product.append((actor_name, actor, tgt, target_name))
+            return
+        rel = _add_relationship(self.stix_objects, actor, "targets", tgt,
+                                pol_index=self._pol_index, seen=self.seen_rel_keys,
+                                custom=_EV_REPORTED, ledger=self.led, downgrades=self._downgrades)
+        if rel is not None:
+            self.led.object(rel, "targeted_location", actor=actor_name, target=target_name)
+
+    def _relationship_landings(self) -> None:
+        # --- Relationship rows: where each one lands ---
+        # These are the job store's relationship rows.  Each one's fate — the SRO it
+        # became and what was rewritten on the way, the edge it duplicates, or why
+        # it is not in the bundle — goes to the ledger (ADR-0061): the review graph
+        # draws the rows, and must be able to say which of them ship as drawn.
+
+
+        # A rejected relationship stays rejected, and a held one waits for its
+        # analyst (ADR-0013, amendment 2026-10-26): each row that does not ship is
+        # resolved as if it did, and none of the builders that have no row of
+        # their own — an IoC association (checked in its loop, above), the targets
+        # product, a pinned rule, graph completion — builds its triple, nor the
+        # reverse of one whose verb names no direction.
+        self._held_rows = self._hold_generic_rows()
+        self._forbidden = self._forbidden_triples(
+            [*(self.refused_relationships or ()),
+             *(RefusedRelationship(r.source_value, r.relationship_type, r.target_value, HELD_FOR_REVIEW)
+               for i, r in enumerate(self.llm_result.relationships) if i in self._held_rows)],
+            [r for i, r in enumerate(self.llm_result.relationships) if i not in self._held_rows])
+
+        # --- Targets SROs: the report's only threat actor → targets → locations and sectors ---
+        # The LLM's lists say what the report targets, not which actor targets it,
+        # so the actor × target product is built only when the report names one
+        # actor (origin "targeted_location", ADR-0061).  With two or more distinct
+        # actors it would be an attribution by co-mention: nothing is built here.
+        # The pairs wait in `_pending_product` until Stage 4b has merged the
+        # aliases, since two spellings of one actor are one actor (resolved below,
+        # after graph completion).  A `targets` row the report states still ships,
+        # whatever the number of actors.
+        # ADR-0142: the actor may ship as an intrusion-set (G… group), not only a
+        # threat-actor — the product reads the object under either type.
+        _actors = [(name, obj) for name in self.llm_result.threat_actors
+                   if (obj := (self.name_to_stix.of_type(name.lower(), "threat-actor")
+                               or self.name_to_stix.of_type(name.lower(), "intrusion-set")))]
+        self._single_actor = len({_field(obj, "id") for _, obj in _actors}) == 1
+        self._pending_product = []
+
+
+        for actor_name, actor in _actors:
+            for country in self.llm_result.targeted_countries:
+                location = self.name_to_stix.of_type(f"location:{country.lower()}", "location")
+                if location:
+                    self._product_edge(actor_name, actor, location, country)
+            for sector in self.llm_result.targeted_sectors:
+                identity = self.name_to_stix.of_type(f"identity:{sector.lower()}", "identity")
+                if identity:
+                    self._product_edge(actor_name, actor, identity, sector)
+
+    def _sros(self) -> None:
+        # --- SROs — semantic relationships (deduplicated, spec-validated) ---
+        # Reuses the shared seen_rel_keys set so a semantic edge that duplicates a
+        # targets/indicates edge created above is also collapsed.
+        # The denials come last, and the doubtful claims after the sure ones, so the
+        # row that ships for a triple is already there, whatever their order (ADR-0156).
+        _row_claims: dict[tuple, tuple[bool, int]] = {}      # triple -> (denied, doubt) of the row that ships for it
+        for _row, rel in sorted(enumerate(self.llm_result.relationships),
+                                key=lambda item: (_denied(item[1]), _row_doubt(item[1]))):
+            if _row in self._held_rows and self.generic_review is not None:
+                _held = self._held_rows[_row]
+                self.led.relationship(rel, "dropped", reason=HELD_FOR_REVIEW, detail=self.generic_review.held[_row],
+                                      source_ref=_held.source.id, target_ref=_held.target.id, changes=_held.changes)
+                continue
+            row_edge = self._row_edge_of(rel)
+            if row_edge.dropped is not None:
+                self.led.relationship(rel, "dropped", reason=row_edge.dropped, **row_edge.info)
+                continue
+            source, rel_type, target = row_edge.source, row_edge.rel_type, row_edge.target
+            changes = row_edge.changes
+            rel_key = (source.id, rel_type, target.id)
+            # #963 — this row ships as related-to because its verb is not suggested for
+            # the pair: count it once, by (source type, asked verb, target type).
+            for _ch in changes:
+                if _ch.get("reason") == "not_suggested":
+                    self._note_downgrade(getattr(source, "type", ""), str(_ch.get("from", rel_type)),
+                                         getattr(target, "type", ""))
+                    break
+
+            try:
+                # Evidence label has no native STIX 2.1 field — carry it as a custom
+                # property (x_ prefix is spec-legal; requires allow_custom=True).
+                _label = getattr(rel, "evidence_label", "reported")
+                _label = getattr(_label, "value", _label)  # EvidenceLabel enum → str
+                # ADR-0134 (#934): an LLM edge not stated in a cited sentence never
+                # reaches the auto-accept tier — cap it fail-closed (0.89).
+                _evidence = getattr(rel, "evidence_text", None)
+                _mode = "stated" if _evidence and str(_evidence).strip() else None
+                _rel_kwargs: dict = dict(
+                    relationship_type=rel_type,
+                    source_ref=source.id,
+                    target_ref=target.id,
+                    confidence=max(0, min(100, round(cap_confidence(rel.confidence, _mode) * 100))),
+                    allow_custom=True,
+                    x_evidence_label=str(_label),
+                )
+                # ADR-0119 (#954): the assertion status of the claim, as four short
+                # whitelisted strings.  The founding word and the named party stay
+                # in x_evidence_text and in the DB row (capped), not as extra STIX
+                # properties.  A denied relationship ships with polarity "denied".
+                _assertion = getattr(rel, "assertion", None)
+                if _assertion is not None:
+                    _rel_kwargs.update(
+                        x_assertion_polarity=str(getattr(_assertion.polarity, "value", _assertion.polarity)),
+                        x_assertion_modality=str(getattr(_assertion.modality, "value", _assertion.modality)),
+                        x_assertion_epoch=str(getattr(_assertion.epoch, "value", _assertion.epoch)),
+                        x_assertion_source=str(getattr(_assertion.source, "value", _assertion.source)),
+                    )
+                # The verbatim quote the LLM copied to support the claim goes in
+                # `x_evidence_text`, the key Stage 4b uses for its long-distance links.
+                # `description` is not set here: every SRO gets one when the bundle
+                # is stamped, and it quotes this sentence (ADR-0093).
+                if getattr(rel, "evidence_text", None):
+                    _rel_kwargs["x_evidence_text"] = rel.evidence_text
+                # #1268 (#951 chain): the resolved coreference chain of the quote,
+                # emitted as `x_coref_chain` — the key pipeline/edge_justification.py
+                # reads to justify the anaphors of the quoted sentence.
+                _chain = _coref_chain_prop(rel)
+                if _chain:
+                    _rel_kwargs["x_coref_chain"] = _chain
+                # start_time / stop_time and x_temporal_assertions are set after
+                # the loop, from the union of every row on this edge (ADR-0063).
+                relationship = stix2.Relationship(**_rel_kwargs)
+            except Exception as exc:
+                self.led.relationship(rel, "dropped", reason="invalid", detail=str(exc)[:200],
+                                      source_ref=source.id, target_ref=target.id)
+                continue
+
+            _row_times = list(getattr(rel, "times", None) or [])
+            _existing_id = self._existing_rel_id(rel_key) if rel_key in self.seen_rel_keys else None
+            if rel_key in self.seen_rel_keys and _existing_id is None:
+                # #1238: the triple is marked seen but no SRO in the bundle carries
+                # it -- a builder's stix2.Relationship call failed after the key was
+                # added to `seen`.  This row duplicates nothing: it is emitted
+                # normally below, never "merged" into a null stix_id.
+                logger.warning(f"[Stage 4] seen triple {rel_key} has no SRO in the bundle; "
+                               f"emitting this row instead of merging into None")
+            _shipped = _row_claims.get(rel_key) if _existing_id is not None else None
+            if (_existing_id is not None and _denied(rel) and not self._is_denial(_existing_id)
+                    and (_shipped is not None
+                         or self.led.objects.get(_existing_id, {}).get("origin") != "targeted_location")):
+                # ADR-0156: the bundle states this relationship.  A denial of it is
+                # not a copy: it gives the edge neither its dates nor its quote.
+                self.led.relationship(rel, "dropped", reason=OPPOSITE_POLARITY, source_ref=source.id,
+                                      target_ref=target.id)
+                continue
+            if _shipped is not None and _row_doubt(rel) > _shipped[1]:
+                # The same for "may use" beside "uses": the sure claim keeps its own dates.
+                self.led.relationship(rel, "dropped", reason=WEAKER_ASSERTION, source_ref=source.id,
+                                      target_ref=target.id)
+                continue
+            _row_claims.setdefault(rel_key, (_denied(rel), _row_doubt(rel)))
+            if self.generic_review is not None:
+                self.generic_review.shipped.add(_row)
+            if _existing_id is not None:
+                # A duplicate (source, type, target) triple -- normally just noise
+                # (two chunks reporting the same edge), but can also be two DB rows
+                # for the same relationship left behind by a reclaimed job (see
+                # _finalize_job / _current_owner in api/worker.py).  The first SRO
+                # stays; this row's dates join it (ADR-0063 §6) instead of the
+                # copy that carried dates replacing the one that did not.
+                existing_id = _existing_id
+                entry = self.led.relationship(rel, "merged", stix_id=existing_id, merged_with=existing_id,
+                                              final_type=rel_type, source_ref=source.id,
+                                              target_ref=target.id, changes=changes)
+                # The exception to "the first stays": an edge the targets product
+                # built from the lists has no quote and the product's confidence, so
+                # this row's quote and confidence replace it under the same id, at
+                # the same place in the bundle; the edge then has this row's origin
+                # (issue #383).
+                if (existing_id is not None
+                        and self.led.objects.get(existing_id, {}).get("origin") == "targeted_location"):
+                    existing_idx = next((i for i in range(len(self.stix_objects) - 1, -1, -1)
+                                         if getattr(self.stix_objects[i], "id", None) == existing_id), None)
+                    if existing_idx is not None:
+                        self.stix_objects[existing_idx] = stix2.Relationship(**{**_rel_kwargs, "id": existing_id})
+                        # The ledger keeps the replaced origin under its own key: `changes`
+                        # is the Graph page's sign of a rewrite, and this is not one.
+                        self.led.objects.pop(existing_id)
+                        self.led.object(self.stix_objects[existing_idx], ORIGIN_EXTRACTED,
+                                        replaces="targeted_location")
+                if _row_times:
+                    state = self._time_state.get(rel_key)
+                    if state is None:
+                        idx = next((i for i in range(len(self.stix_objects) - 1, -1, -1)
+                                    if getattr(self.stix_objects[i], "id", None) == existing_id), None)
+                        state = self._time_state[rel_key] = {"idx": idx, "times": [], "entries": []}
+                    state["times"] = merge_times(state["times"], _row_times)
+                    state["entries"].append((entry, _row_times))
+                continue
+
+            self.seen_rel_keys.add(rel_key)
+            if _row_times:
+                self._time_state[rel_key] = {"idx": len(self.stix_objects), "times": merge_times([], _row_times),
+                                             "entries": []}
+            self._ship(relationship)
+            self.led.object(relationship, ORIGIN_EXTRACTED)
+            entry = self.led.relationship(rel, "emitted", stix_id=relationship.id, final_type=rel_type,
+                                          source_ref=source.id, target_ref=target.id, changes=changes)
+            if _row_times:
+                self._time_state[rel_key]["entries"].append((entry, _row_times))
+
+    def _sro_dates_and_pins(self) -> None:
+        # --- Relationship dates (ADR-0063 §7) ---
+        # Each edge's assertions go on the SRO; the native bounds only where the
+        # policy's mode allows; every decision to the ledger row it came from.
+        _mode = export_mode(self.relationship_policy)
+        for _state in self._time_state.values():
+            _idx = _state["idx"]
+            if _idx is None or not _state["times"]:
+                continue
+            _plan = export_plan(_state["times"], _mode)
+            try:
+                self.stix_objects[_idx] = _with_temporal(self.stix_objects[_idx], _plan)
+            except Exception as exc:   # a date must never cost the edge
+                logger.warning(f"[Stage 4] relationship dates not applied: {exc}")
+                continue
+            # Beside `changes`, not in it: the Graph page reads any change as a
+            # rewrite of the row (ADR-0061), and a withheld date rewrites nothing.
+            _by_identity = {temporal_identity(a): d
+                            for a, d in zip(_state["times"], _plan.decisions, strict=True)}
+            for _entry, _own in _state["entries"]:
+                for a in _own:
+                    decision = _by_identity.get(temporal_identity(a))
+                    if decision is not None:
+                        _entry.setdefault("times", []).append(decision)
+
+        # --- Policy-forced relationships (enforce mode, "pin" rules) ---
+        # Budget is split across rules by max-min fair share, not first-come-first-
+        # served: see _materialise_pinned_edges and ADR-0026.
+        self._pin_stats = _materialise_pinned_edges(
+            self.stix_objects, self.relationship_policy, self.seen_rel_keys, self.report_text,
+            sco_id_to_indicator=self.sco_id_to_indicator, forbidden=self._forbidden, ledger=self.led,
+            downgrades=self._downgrades,
+        )
+        for _r in self._pin_stats.refused:
+            self.led.refused_edge(_r["source_ref"], _r["relationship_type"], _r["target_ref"],
+                                  origin="policy_pin", reason=_r["reason"], rule=_r["rule"])
+
+        # --- Artifact SCO for the source document (ADR-0043) ---
+        # Represents the original ingested file (PDF, DOCX, …) as a STIX 2.1
+        # artifact object (§4.4), embedding its content so the bundle is
+        # self-contained. Gated on source_bytes, not source_hash: STIX 2.1
+        # requires exactly one of payload_bin/url on an Artifact, so a hash alone
+        # (the previous behaviour) can never produce a valid object —
+        # stix2.Artifact(hashes=...) raises MutuallyExclusivePropertiesError,
+        # which the try/except below used to swallow silently on every job.
+        # The source's MIME type, for the artifact and for the file the Report attaches.
+        suffix = ("." + self.original_filename.rsplit(".", 1)[-1].lower()) if "." in self.original_filename else ""
+        self.source_mime = _MIME_TYPES.get(suffix, "application/octet-stream")
+        artifact_obj = None
+        if self.source_bytes:
+            try:
+                artifact_kwargs: dict = {
+                    "mime_type": self.source_mime,
+                    "payload_bin": base64.b64encode(self.source_bytes).decode("ascii"),
+                }
+                if self.source_hash:
+                    artifact_kwargs["hashes"] = {"SHA-256": self.source_hash}
+                artifact_obj = stix2.Artifact(**artifact_kwargs)
+                self._ship(artifact_obj)
+                self.led.object(artifact_obj, "source_artifact")
+            except Exception as exc:
+                # The bundle is then not self-contained: say so (ADR-0043, ADR-0061).
+                logger.warning(f"[Stage 4] source file not embedded: {self.original_filename!r}: "
+                               f"{type(exc).__name__}: {exc}")
+                self.led.entity(self.original_filename, "artifact", "dropped", reason="build_failed",
+                                input="source_artifact", error=f"{type(exc).__name__}: {exc}")
+                artifact_obj = None
+
+        # --- Graph completion (Stage 4b) — alias merge + inferred edges ---
+        # Runs here, before the Report SDO wraps object_refs and before provenance
+        # stamping, so any edges it adds are stamped like every other object.  The
+        # ones the report does not state (MITRE's, and those composed from two
+        # others) ship in the bundle but stay out of the Report's object_refs:
+        # OpenCTI would otherwise file them as contained in this report (audit
+        # B 8.4.2, 8.4.3).  MITRE's reference edges ship only when the policy's
+        # completion.reference is on (default off since #666/ADR-0106); when off
+        # they are withheld to the ledger as candidates for Review, so no export
+        # path carries them.  Append-only + spec-guarded: see
+        # stage4b_graph_completion and ADR-0013.  Governed by the policy
+        # "completion" block; pinned rules win.
+        if self.graph_completion:
+            # No engine adds a forbidden triple back (see `_forbidden` above).
+            self._completion_stats = complete_graph(
+                self.stix_objects,
+                policy=self.relationship_policy,
+                report_text=self.report_text,
+                long_distance_infer=self.long_distance_infer,
+                forbidden=self._forbidden,
+                generic_links=self.generic_review is None,
+            )
+        else:
+            # Turned off for this run (an ablation, ADR-0059): nothing added.
+            self._completion_stats = CompletionStats()
+            self._completion_stats.notes.append("graph completion disabled for this run")
+        # The alias merge is the one destructive completion step: carry what it
+        # absorbed, dropped and rewired into the ledger.
+        self.led.apply_alias_merge(self._completion_stats.merged_ids,
+                                   self._completion_stats.removed_relationships,
+                                   self._completion_stats.remapped_relationships,
+                                   self._completion_stats.merged_names)
+        self.led.refused_inferences(self._completion_stats.refused)
+        # ATT&CK reference edges the policy keeps out of the exported bundle
+        # (#666, ADR-0106): candidates in the ledger, for Review to show.
+        self.led.withheld_reference_edges(self._completion_stats.reference_withheld)
+
+        # --- Targets product with several actors, after the alias merge ---
+        # Two spellings of one actor are one actor once Stage 4b has merged them:
+        # count the actors that are left, and build the product when it is one.
+        # Otherwise each pair that no edge of the bundle already covers (a row of
+        # the report, a pinned rule, graph completion) is listed as ambiguous.
+        if self._pending_product:
+            _merged = self._completion_stats.merged_ids
+            _live = {getattr(o, "id", None): o for o in self.stix_objects}
+            _present = {(o["source_ref"], o["relationship_type"], o["target_ref"])
+                        for o in self.stix_objects if _field(o, "type") == "relationship"}
+            _banned = {(_merged.get(s, s), v, _merged.get(t, t)): why for (s, v, t), why in self._forbidden.items()}
+            _pairs = []
+            for actor_name, actor, tgt, target_name in self._pending_product:
+                actor = _live.get(_merged.get(actor.id, actor.id))
+                tgt = _live.get(_merged.get(tgt.id, tgt.id))
+                if actor is not None and tgt is not None:
+                    _pairs.append((actor_name, actor, tgt, target_name))
+            _one_actor = len({actor.id for _, actor, _, _ in _pairs}) == 1
+            for actor_name, actor, tgt, target_name in _pairs:
+                pair_key = _pin_edge_key(actor, _apply_policy("targets", actor, tgt, self._pol_index), tgt)
+                if pair_key is None or pair_key in _present:
+                    continue
+                if pair_key in _banned:
+                    self.led.refused_edge(pair_key[0], pair_key[1], pair_key[2], origin="targeted_location",
+                                          reason=_banned[pair_key], actor=actor_name, target=target_name)
+                elif not _one_actor:
+                    self.led.refused_edge(pair_key[0], pair_key[1], pair_key[2], origin="targeted_location",
+                                          reason=AMBIGUOUS_ACTOR, actor=actor_name, target=target_name)
+                else:
+                    rel = _add_relationship(self.stix_objects, actor, "targets", tgt,
+                                            pol_index=self._pol_index, seen=set(_present),
+                                            custom=_EV_REPORTED, ledger=self.led, downgrades=self._downgrades)
+                    if rel is not None:
+                        _present.add(pair_key)
+                        self.led.object(rel, "targeted_location", actor=actor_name, target=target_name)
+
+    def _baseline_and_report_sdo(self) -> None:
+        # --- Baseline merge (ADR-0090, lot 4) — only with a baseline ---
+        # After 4b, so graph completion only ever saw CTIParsor's own objects.
+        self.merge = None
+        if self.baseline is not None:
+            from pipeline.baseline_stix import merge_baseline, reissue_report
+            self.merge = merge_baseline(self.stix_objects, self.baseline)
+            self.led.apply_baseline_merge(self.merge)
+            by_id = {getattr(o, "id", None): o for o in self.stix_objects}
+            for oid in sorted(self.merge.kept):
+                self.led.baseline_object(by_id[oid], status="matched" if oid in self.merge.stated else "only")
+            for oid, (_, gained) in sorted(self.merge.upserted.items()):
+                self.led.baseline_upsert(oid, gained)
+            # A re-issued relationship (#492) ships as re-issued, and Stage 5 checks it:
+            # it is no longer the object validated at intake.
+            self.baseline.verbatim.update({
+                i: self.merge.upserted[i][0] if i in self.merge.upserted else self.baseline.objects[i]
+                for i in self.merge.kept})
+            self.baseline.trusted = frozenset(self.merge.kept - self.merge.upserted.keys())
+
+        # --- Report SDO wrapping all objects ---
+        # description : the source, the count of each object type and the text, as
+        #               Markdown (ADR-0093)
+        # x_opencti_files : the source file itself (ADR-0093)
+        # external_references : filename + hash for tracing back to the source file
+        # With a baseline whose chosen Report is in scope, that Report is re-issued
+        # instead (an OpenCTI upsert, ADR-0090 D1) and no CTIParsor Report is built.
+        self.reissued_id = None
+        if self.stix_objects:
+            if self.merge is None:
+                in_report = [obj.id for obj in self.stix_objects
+                             if hasattr(obj, "id") and stated_by_the_report(obj)]
+            else:
+                in_report = [obj.id for obj in self.stix_objects
+                             if hasattr(obj, "id") and obj.id not in self.merge.kept and stated_by_the_report(obj)]
+                in_report += sorted(self.merge.stated)
+            # The chosen Report, re-issued below when it is in scope and not excluded.
+            chosen = self.baseline.index.scope_report_id if self.merge is not None else None
+            if chosen is not None and (chosen not in self.baseline.objects or chosen in self.baseline.excluded):
+                chosen = None
+            listed = set(self.baseline.objects[chosen].get("object_refs", [])) if chosen is not None else set()
+            for obj in self.stix_objects:
+                if not hasattr(obj, "id"):
+                    continue
+                # A kept baseline object the document does not state is outside the
+                # Report too, unless the re-issued Report already lists it.
+                if not stated_by_the_report(obj) or (self.merge is not None and obj.id in self.merge.kept
+                                                     and obj.id not in self.merge.stated and obj.id not in listed):
+                    self.led.outside_report(obj)
+            report_core = {
+                "name":         self.report_name,
+                "published":    self.publication_time,
+                # The same build time as `published` and the Indicators' valid_from
+                # when no source date is usable (one clock reading per build, #978).
+                "created":      self.build_time,
+                "modified":     self.build_time,
+                "report_types": ["threat-report"],
+                "object_refs":  in_report,
+            }
+            report_kwargs = dict(report_core)
+            publication = {"published_basis": self.publication_basis}
+            if self.published_reason is not None:
+                publication["published_reason"] = self.published_reason
+
+            # The source document, as the Report's Markdown description and as the
+            # file itself, attached on import (ADR-0093).  The file is the one the
+            # artifact embeds; its MIME type is the artifact's.
+            _src_pub = _source_published(self.anchor_data)
+            files = ([opencti_file(self.original_filename or "source-document", self.source_bytes, self.source_mime)]
+                     if self.source_bytes else [])
+            report_md = report_description(
+                self.report_text, filename=self.original_filename, source_hash=self.source_hash, published=_src_pub,
+                counts=Counter(i.split("--", 1)[0] for i in in_report), file_attached=bool(files),
+            )
+            if report_md:
+                report_kwargs["description"] = report_md
+            if files:
+                report_kwargs["x_opencti_files"] = files
+
+            ext_refs = []
+            source_ref = None
+            if self.original_filename:
+                ref_kwargs: dict = {
+                    "source_name": "original_document",
+                    "description": f"Original CTI report: {_markdown_filename(self.original_filename)}",
+                }
+                if self.source_hash:
+                    ref_kwargs["hashes"] = {"SHA-256": self.source_hash}
+                ext_refs.append(stix2.ExternalReference(**ref_kwargs))
+                source_ref = json.loads(ext_refs[-1].serialize())
+            if ext_refs:
+                report_kwargs["external_references"] = ext_refs
+
+            # Synthesis accounting (ADR-0026) — what the two edge synthesisers did,
+            # carried in the bundle so it survives export.  ADR-0024 made each edge
+            # say where it came from; this says what the pass as a whole did, which
+            # is the only way to see a rule that produced nothing.
+            synthesis = {
+                "pin": self._pin_stats.to_dict(),
+                "completion": {
+                    "aliases_merged":        self._completion_stats.aliases_merged,
+                    "reference_added":       self._completion_stats.reference_added,
+                    "reference_withheld":    len(self._completion_stats.reference_withheld),
+                    "transitive_added":      self._completion_stats.transitive_added,
+                    "long_distance_added":   self._completion_stats.long_distance_added,
+                    "skipped_not_suggested": self._completion_stats.skipped_not_suggested,
+                    "capped":                self._completion_stats.capped,
+                    "notes":                 list(self._completion_stats.notes),
+                },
+                # #963 — relations rewritten to related-to, per type pair.
+                "related_to_downgrades": _publish_downgrades(self._downgrades),
+            }
+            report_kwargs["allow_custom"] = True
+            report_kwargs["x_synthesis_stats"] = synthesis
+            # Preserve the source date and its provenance separately from the native
+            # `published` timestamp (ADR-0063, ADR-0120). File metadata is excluded.
+            if _src_pub:
+                report_kwargs["x_source_published"] = _src_pub
+
+            enrichment: dict = {}
+            if self.merge is not None:
+                enrichment = {
+                    "baseline_sha256": self.baseline.index.sha256,
+                    "baseline_bundle_id": self.baseline.index.bundle_id,
+                    "built_at": self.build_time.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+                    "counts": {
+                        "baseline_kept": len(self.merge.kept),
+                        "baseline_stated": len(self.merge.stated),
+                        "baseline_dropped": len(self.merge.dropped),
+                        "merged_into_baseline": len(self.merge.remap),
+                    },
+                    "synthesis": synthesis,
+                }
+            d: dict | None = None
+            if chosen is not None:
+                # The chosen Report is re-issued under its own id: what the document
+                # states that is not in it yet is added (D1), baseline objects and edges
+                # alike (in_report holds both, once each); only the refs to baseline
+                # objects that no longer ship (an analyst rejection) leave it.
+                added = [i for i in dict.fromkeys(in_report) if i not in listed]
+                d = reissue_report(self.baseline.objects[chosen], self.merge.kept, added, enrichment,
+                                   source_ref, self.build_time)
+                if not d["object_refs"]:
+                    # Everything it lists was rejected and the document adds nothing:
+                    # a Report needs one reference (STIX 2.1), so it does not ship.
+                    logger.warning(f"[Stage 4] the chosen Report {chosen} is not re-issued: "
+                                   f"none of its references ships")
+                    self.led.left_out(chosen, "baseline", "baseline_report_empty")
+                    d = None
+            if d is not None:
+                attached_file = None
+                if files:
+                    # The source file joins the re-issued Report, unless the baseline
+                    # already attaches a file of that name (an OpenCTI export has its own).
+                    attached = [f for f in d.get("x_opencti_files") or [] if isinstance(f, dict)]
+                    if not any(f.get("name") == files[0]["name"] for f in attached):
+                        d["x_opencti_files"] = attached + files
+                        attached_file = files[0]["name"]
+                bundle_ids = {o.id for o in self.stix_objects}
+                removed_refs = [r for r in self.baseline.objects[chosen].get("object_refs", [])
+                                if r not in self.merge.kept and r not in bundle_ids]
+                reissued = stix2.parse(d, allow_custom=True)
+                self._ship(reissued)
+                # The one property this ADR adds to the Report as received (ADR-0093).
+                # added_refs counts the refs the Report did not list before (the stated
+                # ones it already listed are not new).
+                self.led.object(reissued, "baseline_report_upsert", added_refs=len(added), removed_refs=removed_refs,
+                                attached_file=attached_file)
+                self.baseline.verbatim[chosen] = d
+                self.reissued_id = chosen
+            elif not in_report:
+                # Only kept baseline objects the document does not state: a Report
+                # with no reference is not STIX, so the bundle has none.
+                logger.warning("[Stage 4] no Report: the document states nothing the bundle holds")
+            else:
+                if self.merge is not None:
+                    report_kwargs["x_ctiparsor_enrichment"] = enrichment
+                # The source the page or the analyst gave (#978), after the original document.
+                publisher_ref = source_reference(self.report_source)
+                if publisher_ref is not None:
+                    ext_refs.append(stix2.ExternalReference(**publisher_ref))
+                    report_kwargs["external_references"] = ext_refs
+                reliability = source_reliability(self.report_source)
+                if reliability is not None:
+                    report_kwargs["x_opencti_reliability"] = reliability
+                try:
+                    report = stix2.Report(**report_kwargs)
+                    self._ship(report)
+                    self.led.object(report, "report", **publication)
+                except Exception as exc:
+                    # Fallback without optional fields if stix2 rejects them.  Every
+                    # optional field outside report_core is lost; the log and ledger
+                    # say which ones and why.
+                    dropped = sorted(set(report_kwargs) - report_core.keys())
+                    logger.warning(f"[Stage 4] report built without its optional fields {dropped}: "
+                                   f"{type(exc).__name__}: {exc}")
+                    report = stix2.Report(**report_core)
+                    self._ship(report)
+                    self.led.object(report, "report", fallback="optional_fields_dropped",
+                                    dropped_fields=dropped, error=f"{type(exc).__name__}: {exc}", **publication)
+
+    def _add_mentions(self, known: list[dict], new: list[dict]) -> None:
+        """Two rows of one name (two types, two extractors) hold the same occurrences: each once."""
+        known.extend(m for m in new if m not in known)
+
+    def _mention_dicts(self, ms) -> list[dict]:
+        return [{"start": m.start, "end": m.end, "sentence": m.sentence, "mapped": m.mapped}
+                for m in ms]
+
+    def _describe(self, d: dict) -> None:
+        # #966 — x_ctiparsor_mentions: the entity's mention spans in the
+        # report's original coordinates (x_ prefix is spec-legal; the parse
+        # below runs with allow_custom=True).  Unmapped mentions carry
+        # null start/end and mapped=false — never an invented position.
+        _ms = self.mention_spans_by_id.get(str(d.get("id") or ""))
+        if _ms and self._export_mentions:
+            d["x_ctiparsor_mentions"] = _ms
+        if d["type"] == "relationship":
+            d["description"] = justify(d, self.led.objects.get(d["id"]), self.names)
+        elif d["type"] == "attack-pattern":
+            # The quote Stage 3f verified comes first, then the report's
+            # sentences that name the technique; the model's summary follows,
+            # marked as such (ADR-0107).
+            quotes: list[str] = []
+            evidence = self.ttp_evidence.get(d["id"])
+            if evidence:
+                quotes.append(evidence)
+            seen_quotes = {quote_key(q) for q in quotes}
+            for sentence in self.mentions.get(d["id"], []):
+                if quote_key(sentence) not in seen_quotes:
+                    seen_quotes.add(quote_key(sentence))
+                    quotes.append(sentence)
+            described = technique_description(self.report_name, quotes, d.get("description") or "")
+            if described:
+                d["description"] = described
+        elif self.mention_text.get(d["id"]) and not d.get("description"):
+            d["description"] = self.mention_text[d["id"]]
+
+    def _markings_and_provenance(self) -> None:
+        # --- Provenance + sharing markings — stamp every object ---
+        # Authoring Identity (created_by_ref) + TLP/PAP object markings.  The author
+        # Identity and marking-definitions are added to the bundle but kept OUT of
+        # the Report's object_refs (bundle-level provenance, not report contents).
+        self.author = _authoring_identity()
+
+        self.marking_defs = []
+        self.marking_refs = []
+
+        # Per-job tlp_level wins; otherwise the STIX_TLP default.  Always one
+        # marking: an unknown level raised above this line (ADR-0073).
+        tlp_marking = _tlp_marking(self.tlp_level)
+        self.marking_defs.append(tlp_marking)
+        self.marking_refs.append(tlp_marking.id)
+
+        pap_marking = _pap_marking(self.pap_level)
+        if pap_marking is not None:
+            self.marking_defs.append(pap_marking)
+            self.marking_refs.append(pap_marking.id)
+
+        # The baseline's kept objects keep their own markings and author, and the
+        # re-issued Report is not stamped either (ADR-0090, §4.5).
+        self.skip_ids = frozenset(self.merge.kept) if self.merge is not None else frozenset()
+        if self.reissued_id is not None:
+            self.skip_ids |= {self.reissued_id}
+
+        # The context ADR-0093 writes into each object: a relationship says why it
+        # exists, and a named object the report never describes quotes the report's
+        # sentences about it.  Neither touches a kept baseline object or the re-issued
+        # Report (`skip_ids`), which go out as they are.
+        self.describe = None
+        try:
+            self.names = _display_names(self.stix_objects)
+            # #966 — x_ctiparsor_mentions: every mention span of the entity behind an
+            # object, as offsets in the ORIGINAL report text.  Raw entities carry
+            # the spans their extractor recorded; a name that only the LLM's lists
+            # hold is located in the report text here, once (its citation from
+            # entity_quotes when it has one).
+
+
+            mentions_by_key: dict[str, list[dict]] = {}
+            for e in self.raw_entities:
+                if e.mentions and not has_literal_value(e):
+                    self._add_mentions(mentions_by_key.setdefault(_url_value_key(e.value), []),
+                                       self._mention_dicts(e.mentions))
+            _quotes = {q.name.lower(): (q.evidence_text or "").strip()
+                       for q in getattr(self.llm_result, "entity_quotes", []) if q.name}
+            _llm_names = {n for n in (*self.llm_result.threat_actors, *self.llm_result.malware_families,
+                                      *self.llm_result.tools) if n}
+            if self.llm_result.campaign_name:
+                _llm_names.add(self.llm_result.campaign_name)
+            for _c in getattr(self.llm_result, "campaigns", ()) or ():
+                if _c.name:
+                    _llm_names.add(_c.name)
+            for t in self.llm_result.ttps:
+                if t.technique_name:
+                    _llm_names.add(t.technique_name)
+            _index = MentionIndex(self.report_text) if self.report_text else None
+            for name in _llm_names:
+                key = name.lower()
+                if key not in mentions_by_key and self.report_text:
+                    _ms = entity_mentions(self.report_text, name, quote=_quotes.get(key) or None, index=_index)
+                    if _ms:
+                        mentions_by_key[key] = self._mention_dicts(_ms)
+            del _index              # as large as the report, and of no use below
+            self.mention_spans_by_id = {}
+            for entity, sco in self.entity_scos:
+                if not entity.mentions or not has_literal_value(entity):
+                    continue
+                sco_id = str(_field(sco, "id"))
+                self.mention_spans_by_id.setdefault(sco_id, []).extend(self._mention_dicts(entity.mentions))
+                indicator = self.sco_id_to_indicator.get(sco_id)
+                if indicator is not None:
+                    self.mention_spans_by_id[str(_field(indicator, "id"))] = self.mention_spans_by_id[sco_id]
+            for o in self.stix_objects:
+                oid = str(_field(o, "id") or "")
+                if oid in self.mention_spans_by_id:
+                    continue
+                nm = str(_field(o, "name") or "")
+                keys = [nm.lower()]
+                # An attack-pattern is also keyed by its ATT&CK id (#966): a Stage 2
+                # TTP row's value is the id, not the technique's name.
+                for ref in _field(o, "external_references") or []:
+                    ext = _field(ref, "external_id")
+                    if ext:
+                        keys.append(str(ext).lower())
+                # An Indicator reads "Indicator: <value>" / "Malicious IoC: <value>".
+                if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
+                    keys.append(_url_value_key(nm.split(":", 1)[1].strip()))
+                for key in keys:
+                    if key in mentions_by_key:
+                        self.mention_spans_by_id[oid] = mentions_by_key[key]
+                        break
+            # An object can carry another name than the report writes ("Play" ships as Playcrypt), and two
+            # names can be one object: the ledger says which rows it comes from (#966).
+            _typed = {str(_field(o, "id")): _field(o, "type") for o in self.stix_objects}
+            for entry in self.led.entities:
+                oid, written = str(entry.get("stix_id") or ""), mentions_by_key.get(_url_value_key(entry["value"]))
+                if not written or _typed.get(oid) not in MENTION_TYPES or self.mention_spans_by_id.get(oid) is written:
+                    continue
+                merged = list(self.mention_spans_by_id.get(oid, []))
+                self._add_mentions(merged, written)
+                self.mention_spans_by_id[oid] = sorted(
+                    merged, key=lambda m: (m["start"] is None, m["start"] or 0))[:MENTION_CAP]
+            # #1396: the ledger says which object each entity became, under any name.  Two
+            # objects of one name keep their own passages.
+            chosen_by_id: dict[str, list[dict]] = {}
+            read_by_analyst = self.chosen_mentions or {}
+            for entry in self.led.entities if read_by_analyst else ():
+                chosen = read_by_analyst.get(f"{entry['entity_type']}:{entry['value'].lower()}")
+                if not chosen or not entry.get("stix_id"):
+                    continue
+                targets = [entry["stix_id"]]
+                # One observable can have several Indicators (a domain, a URL without its
+                # scheme): the passage goes to the one of this value.
+                for o in self.stix_objects:
+                    if (_field(o, "type") == "indicator"
+                            and str(_field(o, "name")).partition(": ")[2].lower() == entry["value"].lower()):
+                        targets.append(str(_field(o, "id")))
+                for target in targets:
+                    _add_passages(chosen_by_id.setdefault(target, []), self._mention_dicts(chosen))
+            for oid, passages in chosen_by_id.items():
+                _add_passages(passages, self.mention_spans_by_id.get(oid, []))
+                self.mention_spans_by_id[oid] = passages[:MENTION_CAP]
+            self.mentions = find_mentions(self.report_text, {
+                str(_field(o, "id")): _mention_names(o)
+                for o in self.stix_objects
+                if _field(o, "type") in MENTION_TYPES and _field(o, "id") not in self.skip_ids
+                # A technique is searched even when it already carries the model's
+                # summary: the report's sentences are what justify it (ADR-0107).
+                and (_field(o, "type") == "attack-pattern" or not _field(o, "description"))
+            }, cased=_cased_forms())
+            self.mention_text = {oid: mention_description(self.report_name, s) for oid, s in self.mentions.items()}
+
+            self._export_mentions = export_mentions()
+
+            self.describe = self._describe
+        except Exception as exc:
+            # Context must never cost the bundle; without names, a description
+            # would show ids, so none is written.
+            logger.warning(f"[Stage 4] no context written: {type(exc).__name__}: {exc}")
+
+        # Names of the rows that do not ship come from withheld_entity_names (None = unknown)
+        # and from Stage 4's own held rows; the baseline's rejected objects are always known.
+        self.object_aliases = collect_object_aliases(
+            [self.author, *self.stix_objects], self.registered_names, self.report_text, self.led,
+            skip_ids=self.skip_ids,
+            withheld_entities=self.withheld_entity_names,
+            held_names=[row.name for row in self.llm_result.entity_review if row.verified_type is None],
+            rejected_objects=[] if self.baseline is None else
+            [self.baseline.objects[oid] for oid in sorted(self.baseline.excluded) if oid in self.baseline.objects],
+            other_objects=[] if self.baseline is None else
+            [self.baseline.objects[oid] for oid in sorted(self.baseline.index.imported_ids)
+             if oid in self.baseline.objects],
+        )
+
+    def _prop_mention_names(self, o) -> list[str]:
+        names = _mention_names(o)
+        nm = str(_field(o, "name") or "")
+        if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
+            names = [*names, nm.split(":", 1)[1].strip()]
+        return names
+
+    def _indicator_role(self, sco_id: str) -> tuple[str, str | None]:
+        decision = self._role_by_sco.get(sco_id)
+        # No role context (IOC_ROLE_FILTER off): today's behaviour is malicious.
+        return (decision.role, decision.sentence) if decision is not None else ("malicious", None)
+
+    def _properties_and_bundle(self) -> stix2.Bundle:
+        # ── #975 lot 2 — governed object properties with citations (ADR-0139) ──
+        # The mention sentences of every object the pass governs (named objects and
+        # Indicators: an Indicator also reads as the IoC value it carries).  A
+        # value is written only with the sentence that states it; Indicators get
+        # their base indicator_types from the observable's role (#958), cited by
+        # the role's sentence or the first mention sentence.
+
+        _prop_names = {
+            str(_field(o, "id")): self._prop_mention_names(o)
+            for o in self.stix_objects
+            if _field(o, "type") in PROPERTIES_BY_STIX_TYPE and _field(o, "id") not in self.skip_ids
+        }
+        _prop_sentences = find_mentions(self.report_text, _prop_names, cased=_cased_forms()) if self.report_text else {}
+
+        _indicator_roles = {
+            str(_field(indicator, "id")): self._indicator_role(sco_id)
+            for sco_id, indicator in self.sco_id_to_indicator.items()
+        }
+        object_props = collect_object_properties(
+            self.stix_objects, self.report_text, self.led,
+            mention_sentences=_prop_sentences,
+            skip_ids=self.skip_ids,
+            property_infer=self.property_infer,
+            indicator_roles=_indicator_roles,
+        )
+        stamped = _stamp_objects(self.stix_objects, self.author.id, self.marking_refs, skip_ids=self.skip_ids,
+                                 describe=self.describe, ledger=self.led, object_aliases=self.object_aliases,
+                                 object_properties=object_props)
+        self.led.object(self.author, "author_identity")
+        for _m in self.marking_defs:
+            self.led.object(_m, "marking")
+        self.led.finalize(self.stix_objects)
+
+        # A baseline can hold CTIParsor's own identity or marking (the same id, the
+        # same content, checked at intake): the first one stays, and a bundle never
+        # holds two objects of one id.  Only with a baseline: a full build ships
+        # exactly what it shipped before (ADR-0090 I1).
+        shipped: list = [self.author, *self.marking_defs, *stamped]
+        if self.merge is not None:
+            unique: dict[str, Any] = {}
+            for obj in shipped:
+                unique.setdefault(obj.id, obj)
+            shipped = list(unique.values())
+
+        # allow_custom so Relationship x_evidence_label (and any x_ props) pass
+        # through Bundle construction + serialization without rejection.
+        return stix2.Bundle(objects=shipped, allow_custom=True)
+
+
 def build_stix_bundle(
     raw_entities: list[RawEntity],
     llm_result: LLMEnrichmentResult,
@@ -1109,2061 +3345,32 @@ def build_stix_bundle(
       STIX routes through an Indicator is dropped as `no_indicator`.  The
       baseline's own Indicators are untouched.
     """
-    # A finalize reaches this without run_document, and Stage 4b catches its
-    # own errors: an unknown ATTACK_RELEASE stops the build here (ADR-0087).
-    attack_data.current()
-    stix_objects: list = []
-    led = ledger if ledger is not None else MappingLedger()
 
-    # ── Pre-compute policy rule index ────────────────────────────────────────
-    # Keyed by "src_stix_type>tgt_stix_type" → rule dict.
-    # Only built when the policy is in "enforce" mode; ignored when "auto".
-    _pol_index: dict[str, dict] = {}
-    if relationship_policy and relationship_policy.get("global") != "auto":
-        for _rule in relationship_policy.get("rules", []) or []:
-            # Skip non-dict entries: the policy is operator-supplied JSON, and a
-            # malformed rule here used to abort the whole mapping stage.
-            if not isinstance(_rule, dict):
-                continue
-            _src = _rule.get("src", "")
-            _tgt = _rule.get("tgt", "")
-            if _src and _tgt:
-                _pol_index[f"{_src}>{_tgt}"] = _rule
-
-    # Maps name/value (lowercase) → the STIX object of each type that bears it,
-    # used to resolve relationships
-    name_to_stix = _NameIndex()
-
-    # --- SCOs from technical IoCs ---
-    scos, value_to_sco, entity_scos = _map_iocs_to_scos_typed(raw_entities, ledger=led)
-    stix_objects.extend(scos)
-    literal_scos: dict[str, dict[str, object]] = {}
-    literal_ids = {_field(sco, "id") for entity, sco in entity_scos if has_literal_value(entity)}
-    for _value, _sco in value_to_sco.items():
-        if _field(_sco, "id") not in literal_ids:
-            name_to_stix.add(_value, _sco)
-    # Every observable under its value, one per type: a relationship naming
-    # "svchost.exe" can reach the mutex as well as the file (#289).
-    for _entity, _sco in entity_scos:
-        if _field(_sco, "id") in literal_ids:
-            literal_scos.setdefault(_entity.value, {})[str(_field(_sco, "type"))] = _sco
-        else:
-            name_to_stix.add(_entity.value.lower(), _sco)
-
-    # A literal artifact named in another case (a relationship or an association
-    # that wrote "CMD /C WHOAMI") is reached only when its spelling is the sole one
-    # of that case-folded name: two spellings that differ by case stay unresolved.
-    literal_folds: dict[str, set[str]] = {}
-    for spelling in literal_scos:
-        literal_folds.setdefault(spelling.lower(), set()).add(spelling)
-    literal_entity_by_id = {str(_field(sco, "id")): entity
-                            for entity, sco in entity_scos if has_literal_value(entity)}
-
-    def literal_candidates(value: str) -> dict[str, Any]:
-        """type -> literal object for `value`: its exact spelling first, else the one
-        spelling its case-folded name has; {} when there is none or several."""
-        if value in literal_scos:
-            return literal_scos[value]
-        spellings = literal_folds.get(value.lower(), set())
-        return literal_scos[next(iter(spellings))] if len(spellings) == 1 else {}
-
-    def candidates(value: str) -> dict[str, Any]:
-        return {**name_to_stix.candidates(value.lower()), **literal_candidates(value)}
-
-    # --- #958 part 1: each observable's role in the sentence that cites it ---
-    # Decided from the report's own words (pipeline/ioc_role.py), before any
-    # Indicator is built, and only after the list filter (benign_reason, below)
-    # had its say.  A non-malicious role holds the Indicator back: the SCO
-    # ships, the ledger says the role and why (ADR-0095's shape, ADR-0082's
-    # "a reason, visible").
-    _role_ctx = ioc_role.ReportContext(report_text) if (ioc_role.enabled() and report_text) else None
-    _lazy_report = functools.cache(lambda: _live_report(report_text))     # for the first Indicator that needs it
-    if _role_ctx is not None:
-        # One pass over the report indexes every observable value's mentions.
-        _role_ctx.index_values([e.value for e in raw_entities
-                                if e.entity_type in _OBSERVABLE_IOC_TYPES
-                                and not (e.mentions and has_literal_value(e))])
-    _role_by_sco: dict[str, ioc_role.RoleDecision | None] = {}
-    _role_sco_ids: set[str] = set()          # SCOs held back from an Indicator by their role
-    # #1263, #1421: a URL is reached under its `_url_key` form first.  Lower-cased, /A would
-    # take the key of /a, and give it its role; that key is only for a URL no other one is.
-    _entity_by_value = {_url_value_key(e.value): e for e in raw_entities
-                        if e.entity_type in _OBSERVABLE_IOC_TYPES}
-    for e in raw_entities:
-        if e.entity_type == EntityType.URL and e.entity_type in _OBSERVABLE_IOC_TYPES:
-            _entity_by_value.setdefault(e.value.lower(), e)
-
-    def _role_of(sco, value_key: str, entity: RawEntity | None = None) -> ioc_role.RoleDecision | None:
-        """The role the report gives this observable, or None — the default
-        stays `malicious`, today's behaviour, so a missed rule costs nothing."""
-        if _role_ctx is None:
-            return None
-        sco_id = str(_field(sco, "id"))
-        if sco_id not in _role_by_sco:
-            ent = entity or _entity_by_value.get(value_key)
-            _role_by_sco[sco_id] = ioc_role.role_for_entity(ent, _role_ctx) if ent is not None else None
-        return _role_by_sco[sco_id]
-
-    def _figure_origins(entity: RawEntity | None) -> list[str] | None:
-        """#958 item 4: the figures (`figure:N`) the report's text cites the
-        observable in, so a value the vision model transcribed is visible as
-        such on the review graph.  None when no mention is in a figure."""
-        if _role_ctx is None or entity is None:
-            return None
-        if entity.mentions and has_literal_value(entity):
-            positions = [m.start for m in entity.mentions if m.mapped and m.start is not None]
-        else:
-            positions = _role_ctx.mention_positions(entity.value)
-        ords = sorted(set(_role_ctx.figure_ordinals(positions)))
-        return [f"figure:{o}" for o in ords] or None
-
-    def _hold_by_role(sco, decision: ioc_role.RoleDecision, value: str | None = None, **extra) -> None:
-        """Record that `sco` ships without an Indicator because its role in the
-        report is not malicious: on the SCO's ledger entry, and as a dropped
-        indicator row when an IoC association named the value."""
-        sco_id = str(_field(sco, "id"))
-        _role_sco_ids.add(sco_id)
-        led.annotate(sco_id, no_indicator=f"role:{decision.role}", role=decision.role,
-                     role_reason=decision.reason, role_matched=decision.matched,
-                     role_section=decision.section or None,
-                     role_sentence=(decision.sentence or "")[:200] or None,
-                     figures=extra.pop("figures", None))
-        if value is not None:
-            led.entity(value, "indicator", "dropped", reason=f"role:{decision.role}",
-                       role=decision.role, role_reason=decision.reason, **extra)
-
-    # --- SDOs from pipeline-detected entity types (infrastructure, intrusion_set, etc.) ---
-    _sdo_entity_types = {
-        EntityType.INFRASTRUCTURE,
-        EntityType.INTRUSION_SET,
-        EntityType.LOCATION,
-        EntityType.IDENTITY,
-        EntityType.CAMPAIGN,
-        EntityType.INCIDENT,
-    }
-    # The STIX type each of them becomes: a same-named object of another type
-    # (a DOMAIN example.com) is not this one (#782).
-    _sdo_stix_type = {
-        EntityType.INFRASTRUCTURE: "infrastructure",
-        EntityType.INTRUSION_SET: "intrusion-set",
-        EntityType.LOCATION: "location",
-        EntityType.IDENTITY: "identity",
-        EntityType.CAMPAIGN: "campaign",
-        EntityType.INCIDENT: "incident",
-    }
-    for entity in raw_entities:
-        if entity.entity_type not in _sdo_entity_types:
-            continue
-        key = _key(entity.value)
-        existing = name_to_stix.of_type(key, _sdo_stix_type[entity.entity_type])
-        if existing is not None:
-            led.entity(entity.value, entity.entity_type.value, "merged",
-                       obj=existing, reason="same_value")
-            continue
-        sdo = _entity_to_sdo(entity)
-        if sdo is not None:
-            stix_objects.append(sdo)
-            name_to_stix.add(key, sdo)
-            led.entity(entity.value, entity.entity_type.value, "emitted", obj=sdo)
-            led.object(sdo, "entity")
-        else:
-            # A Location needs an ISO country (STIX 2.1 forbids a name-only
-            # one); every other type here only fails on invalid input.
-            led.entity(entity.value, entity.entity_type.value, "dropped",
-                       reason="no_iso_country" if entity.entity_type == EntityType.LOCATION
-                       else "not_representable")
-
-    # --- SDOs from LLM results ---
-    # Deduplicate case-insensitively AND canonicalise MITRE aliases before
-    # creating SDOs, so that "APT29"/"apt29" — and "APT34"/"OilRig" (the same
-    # MITRE group G0049) — collapse into a SINGLE SDO instead of two nodes.
-    #
-    # The deterministic id is derived from the *canonical* name, so every alias
-    # of the same entity resolves to one id.  Every alias surface form is also
-    # registered in name_to_stix, so a relationship that names the entity by any
-    # alias still resolves to this node (fixes the dangling edges the grounding
-    # benchmark surfaced — ADR-0012).
-    _named_seen_ids: dict[str, object] = {}
-    registered_names: dict[str, dict[str, None]] = {}
-
-    def _register_named(name: str, stix_type: str, factory, entity_type: str):
-        # The STIX type is passed to both lookups (ADR-0021): 23 gazetteer
-        # surface forms denote two different MITRE objects — "snake" is both the
-        # Turla group and the Uroburos malware — and resolving them type-blind
-        # renamed the SDO after the wrong one *and* registered that object's
-        # entire alias set here, mis-wiring every later relationship endpoint.
-        canon = canonical_name(name, stix_type)
-        det_id = stix_ids.named_object_id(stix_type, canon)
-        registered_names.setdefault(det_id, {})[name] = None
-        obj = _named_seen_ids.get(det_id)
-        if obj is None:
-            obj = factory(canon, det_id)
-            stix_objects.append(obj)
-            _named_seen_ids[det_id] = obj
-            # A name MITRE files in the other family (an actor named after a
-            # malware) keeps its name; the review says what MITRE calls it
-            # (audit B 8.1.8).
-            conflict = type_conflict(name, stix_type)
-            if conflict:
-                led.entity(name, entity_type, "emitted", obj=obj, reason="type_conflict",
-                           mitre_ids=[mid for mid, _ in conflict],
-                           mitre_types=sorted({t for _, t in conflict}))
-            else:
-                led.entity(name, entity_type, "emitted", obj=obj,
-                           reason="alias_canonical" if canon.lower() != name.lower() else None)
-            led.object(obj, "entity")
-        else:
-            # Same name twice, or two aliases of one MITRE object.
-            led.entity(name, entity_type, "merged", obj=obj,
-                       reason="same_value" if str(_field(obj, "name")).lower() == name.lower()
-                       else "alias_canonical")
-        # Resolve this entity by the emitted name, its canonical, and every alias,
-        # under its own STIX type: another type's object of the same name stays.
-        name_to_stix.add(name.lower(), obj)
-        name_to_stix.add(canon.lower(), obj, alias=True)
-        for form in alias_surface_forms(name, stix_type):
-            name_to_stix.add(form, obj, alias=True)
-        return obj
-
-    for actor_name in llm_result.threat_actors:
-        # ADR-0142: a group the ATT&CK gazetteer knows (G… id) ships as
-        # intrusion-set; an unknown group stays threat-actor.  The ledger keeps
-        # the extracted entity's type (threat_actor, as the raw-entity branch
-        # below does): the review rows in the DB are keyed by (value,
-        # entity_type) and bundle_export joins on it; the shipped type is on
-        # the entry as `stix_type`.
-        _actor_type = actor_stix_type(actor_name)
-        _register_named(
-            actor_name, _actor_type,
-            (lambda n, i: stix2.IntrusionSet(name=n, id=i)) if _actor_type == "intrusion-set"
-            else (lambda n, i: stix2.ThreatActor(name=n, id=i)),
-            EntityType.THREAT_ACTOR.value,
-        )
-
-    for malware_name in llm_result.malware_families:
-        _register_named(
-            malware_name, "malware",
-            lambda n, i: stix2.Malware(name=n, is_family=True, id=i),
-            EntityType.MALWARE.value,
-        )
-
-    for tool_name in llm_result.tools:
-        _register_named(
-            tool_name, "tool",
-            lambda n, i: stix2.Tool(name=n, id=i),
-            EntityType.TOOL.value,
-        )
-
-    # Named entities reach this function through the LLM's lists only.  A
-    # pipeline run also passes the NER/gazetteer ones as raw entities, and
-    # nothing here maps those: one the LLM did not echo is not in this bundle
-    # (finalize routes every stored row into the lists, so a rebuild has it).
-    # Say so instead of letting it vanish (ADR-0061).
-    _named_stix_type = {EntityType.MALWARE: "malware", EntityType.THREAT_ACTOR: "threat-actor",
-                        EntityType.TOOL: "tool"}
-    for entity in raw_entities:
-        _want = _named_stix_type.get(entity.entity_type)
-        if _want is None:
-            continue
-        if entity.entity_type == EntityType.THREAT_ACTOR:
-            # ADR-0142: the raw actor row meets the object under the type the
-            # gazetteer rule gives it (intrusion-set for a G… id).
-            _want = actor_stix_type(entity.value, entity.mitre_id)
-        _hit = name_to_stix.of_type(entity.value.lower(), _want)
-        if _hit is not None:
-            led.entity(entity.value, entity.entity_type.value, "merged", obj=_hit,
-                       reason="same_value" if str(_field(_hit, "name")).lower() == entity.value.lower()
-                       else "alias_canonical")
-        else:
-            led.entity(entity.value, entity.entity_type.value, "dropped",
-                       reason="not_in_llm_lists")
-
-    _ttp_seen_ids: dict[str, object] = {}
-    # The verbatim quote Stage 3f verified for each technique, by the attack-pattern's
-    # id: it goes into the object's description when the bundle is stamped (ADR-0107).
-    ttp_evidence: dict[str, str] = {}
-    _ids_by_name = _attack_ids_by_name(llm_result.ttps)
-    for ttp in llm_result.ttps:
-        external_refs = []
-        # The same technique named once with its id and once without is one object (#1684).
-        ttp_mitre_id = attack_ids.reference_id(ttp.mitre_id if (ttp.mitre_id or "").strip() else _ids_by_name.get(
-            ttp.technique_name.strip().lower()))
-        if ttp_mitre_id:
-            # stripped: attack_pattern_id() below normalises the same way, so a
-            # padded id ("T1566.001 ") is the same technique — its external_id
-            # and url must not carry the padding (#1264).
-            mid = ttp_mitre_id.strip()
-            # Route by ID family:
-            #   CAPEC-NNN  → Common Attack Pattern Enumeration and Classification
-            #   TA0NNN     → MITRE ATT&CK tactic
-            #   T1NNN[.NNN] → MITRE ATT&CK technique / sub-technique
-            #
-            # The stix2validator enforces that external references whose external_id
-            # matches CAPEC-N+ format MUST have source_name="capec" (not "mitre-attack").
-            # Routing CAPEC IDs to source_name="mitre-attack" is the STIX 2.1 spec
-            # violation that marks the bundle Invalid with error {104}.
-            if mid.upper().startswith("CAPEC-"):
-                capec_num = mid.split("-", 1)[1]
-                ref_source = "capec"
-                ref_url = f"https://capec.mitre.org/data/definitions/{capec_num}.html"
-            elif mid.upper().startswith("TA"):
-                ref_source = "mitre-attack"
-                ref_url = f"https://attack.mitre.org/tactics/{mid}/"
-            else:
-                ref_source = "mitre-attack"
-                ref_url = f"https://attack.mitre.org/techniques/{mid.replace('.', '/')}/"
-            external_refs.append(
-                stix2.ExternalReference(
-                    source_name=ref_source,
-                    external_id=mid,
-                    url=ref_url,
-                )
-            )
-        # The ATT&CK id when there is one, else the name — as OpenCTI (ADR-0066)
-        ttp_id = stix_ids.attack_pattern_id(ttp.technique_name, ttp_mitre_id)
-        # Two TTPs with the same ATT&CK id (or the same name) are one object (#777):
-        # both names resolve to it, and the ids in the bundle stay unique.
-        seen = _ttp_seen_ids.get(ttp_id)
-        if seen is not None:
-            # The first TTP with this id wins: the duplicate's description and
-            # external_refs are not merged into it. The ledger keeps "merged".
-            # Its verified quote is kept when the first one has none (#1684).
-            if ttp.evidence_text and ttp.evidence_text.strip():
-                ttp_evidence.setdefault(ttp_id, ttp.evidence_text)
-            name_to_stix.add(ttp.technique_name.lower(), seen)
-            if ttp_mitre_id:
-                name_to_stix.add(ttp_mitre_id.lower(), seen)
-            led.entity(ttp.technique_name, EntityType.TTP.value, "merged", obj=seen,
-                       reason="same_technique" if ttp_mitre_id else "same_value",
-                       mitre_id=ttp_mitre_id)
-            continue
-        obj = stix2.AttackPattern(
-            id=ttp_id,
-            **_attack_pattern_kwargs(ttp.technique_name, ttp_mitre_id, external_refs,
-                                     description=ttp.description or ""),
-        )
-        if ttp.evidence_text and ttp.evidence_text.strip():
-            ttp_evidence[ttp_id] = ttp.evidence_text
-        _ttp_seen_ids[ttp_id] = obj
-        stix_objects.append(obj)
-        name_to_stix.add(ttp.technique_name.lower(), obj)
-        if ttp_mitre_id:
-            name_to_stix.add(ttp_mitre_id.lower(), obj)
-        led.entity(ttp.technique_name, EntityType.TTP.value, "emitted", obj=obj,
-                   mitre_id=ttp_mitre_id, malformed_id=_refused_id(ttp.mitre_id))
-        led.object(obj, "entity", no_tactic=no_tactic_reason(ttp_mitre_id))
-
-    # Manually annotated technique / tactic / procedure / ttp entities → AttackPattern SDOs.
-    # Guard: skip if an AttackPattern with the same name or MITRE ID was already created
-    # by the llm_result.ttps loop above — avoids duplicate SDOs in the bundle.
-    # The ids are standard ids too: two values the name keys tell apart ("Foo",
-    # "Foo ") can still be one object, and one id must not ship twice.
-    attack_patterns = {o.id: o for o in stix_objects if _field(o, "type") == "attack-pattern"}
-    for entity in raw_entities:
-        if entity.entity_type in (EntityType.TECHNIQUE, EntityType.TACTIC,
-                                   EntityType.PROCEDURE, EntityType.TTP):
-            # A revoked id (#980) is the technique that replaced it: the object is
-            # that one, and the id the report wrote stays on it as a reference.
-            revoked = _revoked_id(entity.value, entity.mitre_id)
-            value, row_mitre = entity.value, entity.mitre_id
-            if revoked is not None:
-                if entity.value.isascii() and _BARE_TECHNIQUE_ID.fullmatch(entity.value.strip()):
-                    value = revoked.mitre_id
-                row_mitre = revoked.mitre_id
-            name, mitre_id, renamed = _technique_identity(value, row_mitre)
-            ap_id = stix_ids.attack_pattern_id(name, mitre_id)
-            key = value.lower()
-            id_key = mitre_id.lower() if mitre_id else None
-            by_name = name_to_stix.of_type(key, "attack-pattern")
-            by_id = name_to_stix.of_type(id_key, "attack-pattern") if id_key else None
-            # Its standard id under another value ("Foo "), or its ATT&CK name
-            # already here without the id: one object still, which this row's
-            # value and id now resolve to as well.
-            by_identity = attack_patterns.get(ap_id) or (
-                name_to_stix.of_type(name.lower(), "attack-pattern") if renamed else None)
-            hit = by_name or by_id or by_identity
-            if hit:
-                # already created from llm_result.ttps
-                if not (by_name or by_id):
-                    name_to_stix.add(key, hit)
-                    if id_key:
-                        name_to_stix.add(id_key, hit)
-                if revoked is not None and not _cites(hit, revoked.written):
-                    hit = _cite_revoked_id(hit, _revoked_reference(revoked, revoked.mitre_id), stix_objects,
-                                           name_to_stix, attack_patterns)
-                if revoked is not None:
-                    # A relationship the model wrote to the revoked id ("uses T1562")
-                    # resolves its end by that id: it names this object too.
-                    name_to_stix.add(revoked.written.lower(), hit)
-                led.entity(entity.value, entity.entity_type.value, "merged", obj=hit,
-                           reason=("attack_id_revoked" if revoked is not None else
-                                   "same_value" if by_name or not mitre_id else "same_technique"),
-                           mitre_id=entity.mitre_id, **_revoked_info(revoked))
-                continue
-            ext_refs = []
-            if mitre_id:
-                mid = mitre_id
-                # Same CAPEC / tactic / technique routing as the LLM TTP loop above.
-                # CAPEC IDs require source_name="capec"; mixing them with "mitre-attack"
-                # triggers stix2validator error {104} and marks the bundle Invalid.
-                if mid.upper().startswith("CAPEC-"):
-                    capec_num = mid.split("-", 1)[1]
-                    ref_source = "capec"
-                    ref_url = f"https://capec.mitre.org/data/definitions/{capec_num}.html"
-                elif mid.upper().startswith("TA"):
-                    ref_source = "mitre-attack"
-                    ref_url = f"https://attack.mitre.org/tactics/{mid}/"
-                else:
-                    ref_source = "mitre-attack"
-                    ref_url = f"https://attack.mitre.org/techniques/{mid.replace('.', '/')}/"
-                ext_refs.append(stix2.ExternalReference(
-                    source_name=ref_source,
-                    external_id=mid,
-                    url=ref_url,
-                ))
-            if revoked is not None:
-                ext_refs.append(_revoked_reference(revoked, revoked.mitre_id))
-            # OpenCTI's standard id, as for the LLM TTPs above (ADR-0066): the
-            # same technique lands on the same object from one build to the next.
-            obj = stix2.AttackPattern(
-                id=ap_id,
-                **_attack_pattern_kwargs(name, mitre_id, ext_refs),
-            )
-            stix_objects.append(obj)
-            attack_patterns[ap_id] = obj
-            name_to_stix.add(key, obj)
-            name_to_stix.add(name.lower(), obj)
-            if id_key:
-                name_to_stix.add(id_key, obj)
-            if revoked is not None:
-                name_to_stix.add(revoked.written.lower(), obj)   # "uses T1562" ends here too
-            # A rename is a rewrite: the ledger says which release named it (ADR-0061),
-            # and a revoked id says what the report wrote and what replaced it (#980).
-            rename_info = _revoked_info(revoked) or {
-                "attack_release": attack_data.current().version if renamed else None}
-            led.entity(entity.value, entity.entity_type.value, "emitted", obj=obj,
-                       reason=("attack_id_revoked" if revoked is not None else
-                               "attack_id_named" if renamed else None),
-                       mitre_id=mitre_id, malformed_id=_refused_id(entity.mitre_id), **rename_info)
-            led.object(obj, "entity", no_tactic=no_tactic_reason(mitre_id))
-
-    for entity in raw_entities:
-        if entity.entity_type == EntityType.CVE:
-            # Whitespace is not part of the CVE: named_object_id() strips, so
-            # the dedup key, the id and every emitted field must strip too —
-            # else "CVE-2024-1234 " slips past the key check and ships a second
-            # SDO under the same id, with an invalid NVD url (#1264).
-            val = entity.value.strip()
-            key = val.lower()
-            vuln_id = stix_ids.named_object_id("vulnerability", val)
-            existing = name_to_stix.of_type(key, "vulnerability") or next(
-                (o for o in stix_objects if getattr(o, "id", None) == vuln_id), None)
-            if existing:
-                # same CVE from a second source — don't create duplicate SDO
-                led.entity(entity.value, EntityType.CVE.value, "merged",
-                           obj=existing, reason="same_value")
-                continue
-            # `x_cvss_*`, not `x_mitre_cvss_*`: this comes from CIRCL/NVD, and the
-            # `x_mitre_` namespace would assert a MITRE provenance the value does
-            # not have.  The vector is only emitted when present — a null custom
-            # property is worse than an absent one for a consumer.
-            kwargs: dict = {}
-            if cve_metadata and val in cve_metadata:
-                meta = cve_metadata[val]
-                if meta.get("description"):
-                    kwargs["description"] = meta["description"]
-                if meta.get("cvss_score") is not None:
-                    custom: dict = {"x_cvss_v3_score": meta["cvss_score"]}
-                    if meta.get("cvss_vector"):
-                        custom["x_cvss_v3_vector"] = meta["cvss_vector"]
-                    kwargs["custom_properties"] = custom
-
-            obj = stix2.Vulnerability(
-                name=val,
-                external_references=[
-                    stix2.ExternalReference(
-                        source_name="cve",
-                        external_id=val,
-                        url=f"https://nvd.nist.gov/vuln/detail/{val}",
-                    )
-                ],
-                id=vuln_id,
-                **kwargs
-            )
-            stix_objects.append(obj)
-            name_to_stix.add(key, obj)
-            led.entity(entity.value, EntityType.CVE.value, "emitted", obj=obj)
-            led.object(obj, "entity")
-
-    # #977 — one Campaign SDO per campaign the report names: the `campaigns`
-    # list, plus the legacy `campaign_name` slot when it names another one.
-    _campaign_names: list[str] = []
-    for _c in getattr(llm_result, "campaigns", ()) or ():
-        if _c.name and _c.name.strip() and _c.name.strip().lower() not in {n.lower() for n in _campaign_names}:
-            _campaign_names.append(_c.name.strip())
-    if llm_result.campaign_name and llm_result.campaign_name.strip() \
-            and llm_result.campaign_name.strip().lower() not in {n.lower() for n in _campaign_names}:
-        _campaign_names.insert(0, llm_result.campaign_name.strip())
-    # ADR-0052 on the #977 list: an active deny row on a campaign name removes it
-    # here as well — `without_denied_listed` does not read `campaigns`, and this
-    # stamping is the one gate every path (pipeline, CLI, finalize) crosses.
-    from pipeline.overrides import is_denied
-    _kept_campaign_names: list[str] = []
-    for _n in _campaign_names:
-        if is_denied(_n, "campaign"):
-            led.entity(_n, EntityType.CAMPAIGN.value, "dropped", reason="denied")
-        else:
-            _kept_campaign_names.append(_n)
-    _campaign_names = _kept_campaign_names
-    for _camp_name in _campaign_names:
-        _camp_key = _camp_name.lower()
-        campaign_id = stix_ids.named_object_id("campaign", _camp_name)
-        # A raw Campaign entity of that name may already be in the bundle, spelt
-        # differently (the id is normalised, the key is not): find it by id too.
-        _camp_existing = (name_to_stix.of_type(_camp_key, "campaign")
-                          or next((o for o in stix_objects if getattr(o, "id", None) == campaign_id), None))
-        if _camp_existing is None:
-            obj = stix2.Campaign(name=_camp_name, id=campaign_id)
-            stix_objects.append(obj)
-            name_to_stix.add(_camp_key, obj)
-            led.entity(_camp_name, EntityType.CAMPAIGN.value, "emitted", obj=obj)
-            led.object(obj, "entity")
-        else:
-            led.entity(_camp_name, EntityType.CAMPAIGN.value, "merged",
-                       obj=_camp_existing, reason="same_value")
-
-    # --- Location SDOs (targeted countries) ---
-    # One stix2.Location per country; linked via targets SRO from threat actors later.
-    # These come from the LLM's targeted_countries list, not from entity rows:
-    # the ledger records them with input="targeted_country" (ADR-0061).
-    for country in llm_result.targeted_countries:
-        try:
-            iso2 = _COUNTRY_ISO.get(country.strip().lower())
-            if not iso2:
-                # Skip countries we can't map to a valid ISO code; using
-                # region="unknown" is not in the STIX 2.1 vocabulary and would
-                # fail strict validation.
-                led.entity(country, EntityType.LOCATION.value, "dropped",
-                           reason="no_iso_country", input="targeted_country")
-                continue
-            # Dedup: a Location for this country may already exist — from a
-            # pipeline LOCATION RawEntity (stored under the bare value key) or
-            # from an earlier iteration of this loop.  Creating a second one
-            # produces a duplicate STIX object with an identical deterministic id
-            # (and a duplicated entry in Report.object_refs), which fails STIX
-            # validation.  Reuse the existing object and register it under the
-            # "location:" key so the targets SRO below still resolves it.
-            existing = (name_to_stix.of_type(f"location:{_key(country)}", "location")
-                        or name_to_stix.of_type(_key(country), "location"))
-            if existing is not None:
-                name_to_stix.add(f"location:{_key(country)}", existing)
-                led.entity(country, EntityType.LOCATION.value, "merged", obj=existing,
-                           reason="same_value", input="targeted_country")
-                continue
-            location_id = stix_ids.location_id(country)
-            obj = stix2.Location(name=country, country=iso2, id=location_id)
-            stix_objects.append(obj)
-            name_to_stix.add(f"location:{_key(country)}", obj)
-            led.entity(country, EntityType.LOCATION.value, "emitted", obj=obj,
-                       input="targeted_country")
-            led.object(obj, "targeted_country")
-        except Exception:
-            led.entity(country, EntityType.LOCATION.value, "dropped",
-                       reason="not_representable", input="targeted_country")
-
-    # --- Identity SDOs (targeted sectors) ---
-    # Represents a class of organisations in that sector
-    for sector in llm_result.targeted_sectors:
-        try:
-            # Dedup: an Identity for this sector may already exist — from a
-            # pipeline IDENTITY RawEntity (stored under the bare value key) or
-            # from an earlier iteration of this loop.  See the targeted_countries
-            # dedup above — a duplicate identical-id Identity fails validation.
-            existing = (name_to_stix.of_type(f"identity:{_key(sector)}", "identity")
-                        or name_to_stix.of_type(_key(sector), "identity"))
-            if existing is not None:
-                name_to_stix.add(f"identity:{_key(sector)}", existing)
-                led.entity(sector, EntityType.IDENTITY.value, "merged", obj=existing,
-                           reason="same_value", input="targeted_sector")
-                continue
-            identity_id = stix_ids.identity_id(sector, "class")
-            obj = stix2.Identity(name=sector, identity_class="class", id=identity_id)
-            stix_objects.append(obj)
-            name_to_stix.add(f"identity:{_key(sector)}", obj)
-            led.entity(sector, EntityType.IDENTITY.value, "emitted", obj=obj,
-                       input="targeted_sector")
-            led.object(obj, "targeted_sector")
-        except Exception:
-            led.entity(sector, EntityType.IDENTITY.value, "dropped",
-                       reason="not_representable", input="targeted_sector")
-
-    # --- CourseOfAction SDOs (recommended mitigations) ---
-    _coa_seen_ids: dict[str, object] = {}
-    for coa in llm_result.course_of_action:
-        try:
-            coa_id = stix_ids.course_of_action_id(coa)
-            # "Enable MFA" and "enable mfa" are one mitigation: one object (#780)
-            seen = _coa_seen_ids.get(coa_id)
-            if seen is not None:
-                name_to_stix.add(f"coa:{coa.lower()}", seen)
-                led.entity(coa, "course-of-action", "merged", obj=seen,
-                           reason="same_value", input="course_of_action")
-                continue
-            obj = stix2.CourseOfAction(name=coa, id=coa_id)
-            _coa_seen_ids[coa_id] = obj
-            stix_objects.append(obj)
-            name_to_stix.add(f"coa:{coa.lower()}", obj)
-            led.object(obj, "course_of_action")
-        except Exception as exc:
-            # Never silently (ADR-0061): the review graph shows the row, the
-            # bundle does not have it, and the ledger says why.
-            logger.warning(f"[Stage 4] course of action not built: {coa!r}: {type(exc).__name__}: {exc}")
-            led.entity(coa, "course-of-action", "dropped", reason="build_failed",
-                       input="course_of_action", error=f"{type(exc).__name__}: {exc}")
-
-    # Shared dedup set for ALL Relationship SROs created below (indicates,
-    # based-on, targets, and the semantic relationships loop).  Keyed by
-    # (source_id, rel_type, target_id) so a repeated logical edge is emitted once.
-    seen_rel_keys: set[tuple] = set()
-    # rel_key -> the dates every row landing on that edge carried (ADR-0063 §6):
-    # the SRO's index, the union of their assertions, and each row's ledger
-    # entry with its own assertions.  Applied once, after the loop, so an edge
-    # a later duplicate merges into keeps every date — including an edge Stage
-    # 4 generated (a `targets` from the targeted-country lists) that an LLM row
-    # with dates repeats.
-    _time_state: dict[tuple, dict] = {}
-    # #963 — every relation rewritten to `related-to` (verb not suggested for the
-    # pair), counted by (source type, asked verb, target type) and published on the
-    # Report's x_synthesis_stats as related_to_downgrades.
-    _downgrades: dict[tuple[str, str, str], int] = {}
-
-    def _note_downgrade(src_type: str, verb: str, tgt_type: str) -> None:
-        key = (src_type, verb, tgt_type)
-        _downgrades[key] = _downgrades.get(key, 0) + 1
-
-
-    # Indicator ─based-on→ SCO, directly (ADR-0061).  This used to go through an
-    # ObservedData wrapper (SCO ◄─object_refs─ observed-data ◄─based-on─
-    # indicator), the chain STIX 2.1 suggests.  That ObservedData asserted a
-    # sighting nobody made — first/last_observed were the build time — and hid
-    # the observable the analyst extracted behind an object they never saw.
-    # The direct edge is spec-legal; only the strict best-practice check ({202})
-    # reports it.  No policy override: this edge is the Indicator's derivation,
-    # not a claim a pinned rule may rewrite.
-    def _based_on(indicator, sco) -> None:
-        rel = _add_relationship(stix_objects, indicator, "based-on", sco, confidence=0.9,
-                                pol_index=None, seen=seen_rel_keys, custom=_EV_OBSERVED,
-                                ledger=led, downgrades=_downgrades)
-        if rel is not None:
-            led.object(rel, "ioc_based_on")
-
-    # --- Relationship rows: how each one resolves ---
-    # Defined before the IoC associations, which resolve the rows that do not
-    # ship as each Indicator is built (`_association_refused`, below); the
-    # relationship loop further down resolves every row through the same code.
-    # An end that names objects of several types (two of the LLM's lists, or a
-    # list and a technique or a raw entity) is resolved to the type the verb
-    # expects (stix_rel_spec.rel_is_allowed).  When several types remain
-    # possible, or none, the row is dropped as `ambiguous_name` rather than hung
-    # on whichever object was written last.
-    def _verb_fits(s, verb: str, t) -> bool:
-        # What the loop below does to the pair, so that "fits" means "the verb
-        # would ship as written".  The verb judged is the row's, not a policy
-        # pin: a pin is the operator's override of a pair already resolved.
-        if _is_spurious_observable_ttp_edge(s, t):
-            if verb != "indicates":
-                return False
-            if getattr(s, "type", "") == "attack-pattern":
-                s, t = t, s
-        verb, _ = _effective_verb(getattr(s, "type", ""), verb, getattr(t, "type", ""))
-        s, t = _route_observables_through_indicators(s, verb, t, sco_id_to_indicator)
-        return (s is not None and t is not None
-                and rel_is_allowed(getattr(s, "type", ""), verb, getattr(t, "type", "")))
-
-    def _pick_by_verb(src_cands: dict, relationship_type: str, tgt_cands: dict):
-        if len(src_cands) == 1 and len(tgt_cands) == 1:
-            return next(iter(src_cands.values())), next(iter(tgt_cands.values()))
-        asked = relationship_type.strip().lower()
-        verb = asked if asked in VALID_REL_TYPES else "related-to"
-        fits = [(s, t) for s in src_cands.values() for t in tgt_cands.values()
-                if _verb_fits(s, verb, t)]
-        # An object paired with itself says nothing and is dropped below as a
-        # self-loop: it is a reading only when no other pair fits.
-        fits = [(s, t) for s, t in fits if s is not t] or fits[:1]
-        return fits[0] if len(fits) == 1 else (None, None)
-
-    def _targeted_candidates(value: str) -> dict:
-        key = value.lower()
-        obj = (name_to_stix.of_type(f"location:{key}", "location")
-               or name_to_stix.of_type(f"identity:{key}", "identity"))
-        return {} if obj is None else {_field(obj, "type"): obj}
-
-    def _resolve_row(rel, targeted: bool = False) -> _RowEdge:
-        """Where a relationship row lands: its endpoints and verb once resolved,
-        routed and checked, each rewrite in `changes`; or, when it cannot ship,
-        why (`dropped`) with the ledger facts that go with it.  The rows that
-        ship and the ones Stage 4 may not build back (ADR-0013, amendment
-        2026-10-26) go through it alike, so both name one triple.
-
-        `targeted` also finds a name only the targeted-country and -sector
-        lists put in the bundle (keyed `location:` / `identity:`, not by bare
-        name): a row that does not ship is matched against the targets product,
-        which builds edges to those objects."""
-        src_cands = candidates(rel.source_value)
-        tgt_cands = candidates(rel.target_value)
-        if targeted:
-            src_cands = src_cands or _targeted_candidates(rel.source_value)
-            tgt_cands = tgt_cands or _targeted_candidates(rel.target_value)
-
-        if not src_cands or not tgt_cands:
-            return _RowEdge(dropped="unresolved_both" if not src_cands and not tgt_cands
-                            else "unresolved_source" if not src_cands else "unresolved_target")
-
-        source, target = _pick_by_verb(src_cands, rel.relationship_type, tgt_cands)
-        if source is None:
-            return _RowEdge(dropped="ambiguous_name",
-                            info={"source_candidates": sorted(o.id for o in src_cands.values()),
-                                  "target_candidates": sorted(o.id for o in tgt_cands.values())})
-
-        # An edge from an object to itself says nothing.  It is not the LLM
-        # inventing one: `name_to_stix` resolves aliases, so two distinct
-        # surface forms in the same sentence collapse onto one id — measured on
-        # the stored bundles, "Sandworm" / "Sandworm Team" and an EXARAMEL alias
-        # pair produced `related-to` and `drops` edges onto themselves.  The
-        # `seen_rel_keys` dedup cannot catch these: each is a single edge, not a
-        # repeat.  `_pin_edge_key` and `_rewrite_refs` already refuse self-pairs;
-        # this is the path that did not.
-        if source.id == target.id:
-            return _RowEdge(dropped="self_loop", info={"stix_ref": source.id})
-
-        changes: list[dict] = []
-
-        # Precision guard: drop spurious observable-SCO ↔ attack-pattern edges
-        # (e.g. "domain communicates-with T1071.001") rather than emitting them
-        # as a noisy `related-to`.  See _is_spurious_observable_ttp_edge.
-        # `indicates` is the exception (ADR-0065): STIX lists `indicator
-        # indicates attack-pattern`, so the observable's Indicator states it —
-        # routed below like any observable opposite an SDO.  It used to be
-        # dropped too, so an analyst's accepted "IoC indicates technique" never
-        # shipped.  Written the other way round, the row is turned around.
-        if _is_spurious_observable_ttp_edge(source, target):
-            if rel.relationship_type.strip().lower() != "indicates":
-                return _RowEdge(dropped="observable_to_attack_pattern",
-                                info={"source_ref": source.id, "target_ref": target.id})
-            if getattr(source, "type", "") == "attack-pattern":
-                changes.append({"kind": "direction", "from": source.id, "to": target.id})
-                source, target = target, source
-
-        # Normalise and validate relationship type against the STIX 2.1 spec
-        asked = rel.relationship_type.strip().lower()
-        rel_type = asked
-        if rel_type not in VALID_REL_TYPES:
-            rel_type = "related-to"   # safe fallback for any LLM hallucination
-            changes.append({"kind": "verb", "from": asked, "to": rel_type,
-                            "reason": "unknown_verb"})
-
-        # #977: a verb STIX does not list for the direct pair first tries its
-        # suggested fallback (beacons-to/exfiltrates-to towards an observable →
-        # communicates-with), so the edge keeps a typed verb on the observable
-        # instead of being routed to its Indicator and degraded to related-to.
-        _fb_verb, _fb_reason = _effective_verb(getattr(source, "type", ""), rel_type,
-                                               getattr(target, "type", ""))
-        if _fb_verb != rel_type:
-            changes.append({"kind": "verb", "from": rel_type, "to": _fb_verb, "reason": _fb_reason})
-            rel_type = _fb_verb
-
-        # ADR-0041, amended by ADR-0062: an observable opposite an SDO is
-        # replaced by its Indicator (or the edge is dropped) unless STIX lists
-        # the verb for the direct pair.  The verb judged is the one the direct
-        # edge would carry: the row's, or the policy's pin for that pair of
-        # types.  A routed edge then takes the policy of the pair it lands on.
-        orig_source, orig_target = source, target
-        source, target = _route_observables_through_indicators(
-            source, _apply_policy(rel_type, source, target, _pol_index), target,
-            sco_id_to_indicator,
-        )
-        if source is None or target is None:
-            benign_end = orig_source.id in benign_sco_ids or orig_target.id in benign_sco_ids
-            role_end = orig_source.id in _role_sco_ids or orig_target.id in _role_sco_ids
-            dropped = ("benign_observable" if benign_end
-                       else "role_observable" if role_end else "no_indicator")
-            return _RowEdge(dropped=dropped,
-                            info={"source_ref": orig_source.id, "target_ref": orig_target.id})
-        if source.id == target.id:
-            return _RowEdge(dropped="self_loop", info={"stix_ref": source.id})
-        if source.id != orig_source.id:
-            changes.append({"kind": "reroute", "end": "source",
-                            "from": orig_source.id, "to": source.id})
-        if target.id != orig_target.id:
-            changes.append({"kind": "reroute", "end": "target",
-                            "from": orig_target.id, "to": target.id})
-
-        # Apply relationship policy (may override the inferred verb)
-        if _pol_index:
-            before = rel_type
-            rel_type = _apply_policy(rel_type, source, target, _pol_index)
-            if rel_type != before:
-                changes.append({"kind": "verb", "from": before, "to": rel_type,
-                                "reason": "policy_pin"})
-
-        # STIX 2.1 best-practice: if the verb is not a *suggested* relationship
-        # for this (source-type → target-type) pair, fall back to the universal
-        # 'related-to' so the bundle stays within the spec's relationship model.
-        if not rel_is_allowed(getattr(source, "type", ""), rel_type, getattr(target, "type", "")):
-            changes.append({"kind": "verb", "from": rel_type, "to": "related-to",
-                            "reason": "not_suggested"})
-            rel_type = "related-to"
-
-        return _RowEdge(source, rel_type, target, changes)
-
-    def _forbidden_triples(refused, shipping) -> dict[tuple[str, str, str], str]:
-        """The triples the `refused` rows resolve to, a rejection outranking a
-        hold on one triple, with the reverse of each whose verb names no
-        direction.  A triple a row of `shipping` also names is not refused:
-        that row says it, and no row's decision outranks another's (the job
-        store can hold two rows with one triple).  Both are resolved
-        `targeted`, so a row whose end only the targeted lists name lets the
-        product build it."""
-        forbidden: dict[tuple[str, str, str], str] = {}
-        for row in refused:
-            edge = _resolve_row(row, targeted=True)
-            if edge.dropped is None:
-                key = (edge.source.id, edge.rel_type, edge.target.id)
-                if forbidden.get(key) != REJECTED_BY_ANALYST:
-                    forbidden[key] = row.reason
-        if forbidden:
-            forbidden = both_directions(forbidden)
-            for row in shipping:
-                edge = _resolve_row(row, targeted=True)
-                if edge.dropped is None:
-                    forbidden.pop((edge.source.id, edge.rel_type, edge.target.id), None)
-        return forbidden
-
-    def _row_edge_of(rel) -> _RowEdge:
-        # A `targets` row may name a country or sector that only the targeted
-        # lists put in the bundle, as the targets product does (issue #383).
-        return _resolve_row(rel, targeted=rel.relationship_type.strip().lower() == "targets")
-
-    def _hold_generic_rows() -> dict[int, _RowEdge]:
-        """The rows of `generic_review` that end as a `related-to` nobody decided (ADR-0146).
-        A row whose triple a decided row also names is no news: it merges into that one."""
-        if generic_review is None:
-            return {}
-        generic: dict[int, _RowEdge] = {}
-        decided: set[tuple[str, str, str]] = set()
-        for i, rel in enumerate(llm_result.relationships):
-            edge = _row_edge_of(rel)
-            if edge.dropped is not None or edge.rel_type != GENERIC_VERB:
-                continue
-            if i in generic_review.decided or _policy_pins(edge.source, edge.target, _pol_index):
-                decided.add((edge.source.id, edge.rel_type, edge.target.id))
-            else:
-                generic[i] = edge
-        held = {i: e for i, e in generic.items() if (e.source.id, e.rel_type, e.target.id) not in decided}
-        generic_review.held = {i: HELD_REASONS[origin_of(e.changes)] for i, e in held.items()}
-        return held
-
-    def _refused_by_review(src, verb: str, tgt, origin: str,
-                           forbidden: dict[tuple[str, str, str], str], **info: Any) -> bool:
-        """True when the edge `_add_relationship` would build from these (the
-        policy's pin applied) is a `forbidden` triple the bundle does not
-        already have.  The ledger lists it under `refused` with `origin`."""
-        if not forbidden:
-            return False
-        key = _pin_edge_key(src, _apply_policy(verb, src, tgt, _pol_index), tgt)
-        if key is None or key not in forbidden or key in seen_rel_keys:
-            return False
-        led.refused_edge(key[0], key[1], key[2], origin=origin, reason=forbidden[key], **info)
-        return True
-
-    def _association_refused(sco, indicator, malware, assoc) -> bool:
-        """True when the `indicates` edge an IoC association would build from
-        `indicator`, the Indicator of `sco`, is the triple of a row that does
-        not ship (ADR-0013, amendment 2026-10-26).  `_forbidden` is computed
-        after the Indicators, since a row naming an observable resolves through
-        its Indicator; this runs while they are being built.  Only a row with
-        `sco` among an end's candidates can land on its Indicator, and its
-        Indicator exists now, so those rows resolve here as they will there."""
-        sco_id = getattr(sco, "id", None)
-        if not refused_relationships or sco_id is None:
-            return False
-
-        def names_it(row) -> bool:
-            return any(_field(obj, "id") == sco_id
-                       for value in (row.source_value, row.target_value)
-                       for obj in candidates(value).values())
-
-        refused = [row for row in refused_relationships if names_it(row)]
-        if not refused:
-            return False
-        forbidden = _forbidden_triples(refused, (r for r in llm_result.relationships if names_it(r)))
-        return _refused_by_review(indicator, "indicates", malware, "ioc_association", forbidden,
-                                  ioc_value=assoc.ioc_value, malware_name=assoc.malware_name)
-
-    # --- Indicator SDOs for IoCs linked to malware ---
-    # Each ioc_association becomes: Indicator (pattern) --indicates--> Malware
-    seen_indicators: set[str] = set()
-
-    # sco.id -> its Indicator, for _route_observables_through_indicators below
-    # (ADR-0041). Populated directly at each Indicator's creation, below --
-    # NOT by re-deriving it later from name_to_stix's f"indicator:{key}" /
-    # {key} prefix pairing, which silently picks the wrong SCO whenever an
-    # IOC value and some other entity name normalize to the same lowercase
-    # key.
-    sco_id_to_indicator: dict[str, object] = {}
-    # indicator id -> its Indicator.  Two observables whose patterns are the same
-    # share one Indicator, not two objects with one id (#365).
-    indicators_by_id: dict[str, object] = {}
-    # Date the Report and IoC Indicators together, even across midnight UTC.
-    build_time = datetime.now(timezone.utc)
-    anchor_data = _anchor_data(document_anchor)
-    publication_time, publication_basis, published_reason = _publication_time(anchor_data, build_time)
-    # Observables shipped without an Indicator because the report names them
-    # without accusing them (pipeline/benign.py, audit B 8.1.7).
-    benign_sco_ids: set[str] = set()
-    # The IoC as the report spells it, by value-index key: an association's
-    # pattern is built on it, as the loop below and verify_ioc_coverage build theirs.
-    # A URL is keyed by its `_url_key` form so case-distinct paths stay distinct (#1263).
-    ioc_value_by_key: dict[str, str] = {}
-    folded_spellings: dict[str, str] = {}
-    for entity in raw_entities:
-        if entity.entity_type in _OBSERVABLE_IOC_TYPES:
-            key = _value_index_key(entity)
-            ioc_value_by_key.setdefault(key, entity.value)
-            folded = entity.value.lower()
-            if folded != key:
-                folded_spellings.setdefault(folded, entity.value)
-    # #1263: the folded spelling is a fallback only — registered after every
-    # case-distinct key, so /Path and /path each keep their own spelling.
-    for folded, spelling in folded_spellings.items():
-        ioc_value_by_key.setdefault(folded, spelling)
-
-    if not indicators:
-        for _, sco in entity_scos:
-            led.annotate(_field(sco, "id"), no_indicator="out_of_scope")
-
-    for assoc in (llm_result.ioc_associations if indicators else ()):
-        if not assoc.ioc_value or not assoc.malware_name:
-            continue
-        # #1263: resolve by the URL form when the value is a URI (path case
-        # kept), so /Path and /path reach their own SCO; a spelling whose case
-        # no entity carries falls back to the case-folded key, as before.
-        ioc_key = _url_value_key(assoc.ioc_value)
-        sco = value_to_sco.get(ioc_key)
-        if sco is None and ioc_key != assoc.ioc_value.lower():
-            ioc_key = assoc.ioc_value.lower()
-            sco = value_to_sco.get(ioc_key)
-        literal = literal_candidates(assoc.ioc_value)
-        literal_value = None
-        if literal:
-            # The literal artifact the name denotes, by the rule relationships use.
-            # Its Indicator is keyed by its own id, so two spellings never share one.
-            sco = next(iter(literal.values())) if len(literal) == 1 else None
-            if sco is not None:
-                ioc_key = f"literal:{_field(sco, 'id')}"
-                literal_value = _object_name(sco)
-        elif _field(sco, "id") in literal_ids:
-            sco = None
-        if not sco and not candidates(assoc.ioc_value):
-            led.entity(assoc.ioc_value, "indicator", "dropped", reason="ioc_not_in_bundle",
-                       input="ioc_association", malware_name=assoc.malware_name)
-            continue
-
-        # The field is "the malware family this IoC belongs to": the malware of
-        # that name when there is one.  Else the object the name stands for; when
-        # it stands for several (an actor and a tool, say), the one an Indicator
-        # can indicate, if only one can be.
-        malware_key = assoc.malware_name.lower()
-        malware = name_to_stix.of_type(malware_key, "malware")
-        if malware is None:
-            cands = name_to_stix.candidates(malware_key)
-            if len(cands) > 1:
-                cands_ok = {t: o for t, o in cands.items() if rel_is_allowed("indicator", "indicates", t)}
-                if len(cands_ok) != 1:
-                    led.entity(assoc.ioc_value, "indicator", "dropped", reason="ambiguous_name",
-                               input="ioc_association", malware_name=assoc.malware_name,
-                               candidates=sorted(o.id for o in cands.values()))
-                    continue
-                cands = cands_ok
-            malware = next(iter(cands.values()), None)
-        if not malware:
-            led.entity(assoc.ioc_value, "indicator", "dropped", reason="malware_not_in_bundle",
-                       input="ioc_association", malware_name=assoc.malware_name)
-            continue
-        if not sco:
-            # The value names an object that is not an observable (a CVE, a
-            # country): no pattern can be built on it.
-            led.entity(assoc.ioc_value, "indicator", "dropped", reason="no_pattern",
-                       input="ioc_association", malware_name=assoc.malware_name)
-            continue
-
-        if ioc_key in seen_indicators:
-            # Indicator already created for this IoC — just add another indicates rel if needed
-            existing_indicator = name_to_stix.of_type(f"indicator:{ioc_key}", "indicator")
-            if existing_indicator and not _association_refused(sco, existing_indicator,
-                                                               malware, assoc):
-                rel = _add_relationship(
-                    stix_objects, existing_indicator, "indicates", malware,
-                    confidence=0.8, pol_index=_pol_index, seen=seen_rel_keys,
-                    custom=_association_evidence(assoc), ledger=led, downgrades=_downgrades,
-                )
-                if rel is not None:
-                    led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
-                               malware_name=assoc.malware_name, basis=assoc.evidence_basis,
-                               evidence_line=assoc.evidence_line)
-            continue
-
-        # #958 item 4: the figure origin is visible on the SCO's ledger entry on
-        # every path — benign, held by role, or indicated here.  `literal_…`
-        # only holds command lines and mutexes, so fall back to the value's
-        # own entity, exactly as `_role_of` does.
-        fig_entity = (literal_entity_by_id.get(str(_field(sco, "id")))
-                      or _entity_by_value.get(ioc_key))
-        figs = _figure_origins(fig_entity)
-        if figs:
-            led.annotate(_field(sco, "id"), figures=figs)
-
-        why = _benign(sco)
-        if why:
-            benign_sco_ids.add(str(_field(sco, "id")))
-            led.annotate(_field(sco, "id"), no_indicator="benign", benign=why)
-            led.entity(assoc.ioc_value, "indicator", "dropped", reason="benign", benign=why,
-                       input="ioc_association", malware_name=assoc.malware_name)
-            continue
-
-        # #958: the lists had their say; now the report's own words — a value
-        # cited as the victim's, sinkholed, or a reference link gets no Indicator.
-        role_decision = _role_of(sco, ioc_key, fig_entity)
-        if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
-            _hold_by_role(sco, role_decision, assoc.ioc_value,
-                          input="ioc_association", malware_name=assoc.malware_name,
-                          figures=figs)
-            continue
-
-        pattern = _build_stix_pattern(literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), sco)
-        if not pattern:
-            led.entity(assoc.ioc_value, "indicator", "dropped", reason="no_pattern",
-                       input="ioc_association", malware_name=assoc.malware_name)
-            continue
-
-        try:
-            indicator_id = stix_ids.indicator_id(pattern)
-            if indicator_id in indicators_by_id:
-                # #778: another spelling of the same pattern (HKLM\... and
-                # HKEY_LOCAL_MACHINE\...) already made this Indicator: one object
-                # per id, and the malware edge is added only if it is not there.
-                indicator = indicators_by_id[indicator_id]
-                name_to_stix.add(f"indicator:{ioc_key}", indicator)
-                seen_indicators.add(ioc_key)
-                led.entity(assoc.ioc_value, "indicator", "merged", obj=indicator,
-                           reason="same_observable", malware_name=assoc.malware_name)
-                if hasattr(sco, "id"):
-                    _set_sco_indicator(sco_id_to_indicator, sco.id, indicator,
-                                       _schemeless_url_path(assoc.ioc_value) is not None)
-                if not _association_refused(sco, indicator, malware, assoc):
-                    rel = _add_relationship(
-                        stix_objects, indicator, "indicates", malware,
-                        confidence=0.8, pol_index=_pol_index, seen=seen_rel_keys,
-                        custom=_association_evidence(assoc), ledger=led, downgrades=_downgrades,
-                    )
-                    if rel is not None:
-                        led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
-                                   malware_name=assoc.malware_name, basis=assoc.evidence_basis,
-                                   evidence_line=assoc.evidence_line)
-                # Same as a new Indicator: its SCO is based-on it (a no-op when
-                # the SCO is the one already linked, which the seen set decides).
-                _based_on(indicator, sco)
-                continue
-            indicator = stix2.Indicator(
-                name=f"Malicious IoC: {assoc.ioc_value}",
-                pattern=pattern,
-                pattern_type="stix",
-                valid_from=publication_time,
-                indicator_types=["malicious-activity"],
-                id=indicator_id,
-                **_schemeless_url_indicator_props(
-                    literal_value or ioc_value_by_key.get(ioc_key, assoc.ioc_value), report_text,
-                    live=_lazy_report),
-            )
-            stix_objects.append(indicator)
-            indicators_by_id[indicator_id] = indicator
-            name_to_stix.add(f"indicator:{ioc_key}", indicator)
-            seen_indicators.add(ioc_key)
-            if hasattr(sco, "id"):
-                _set_sco_indicator(sco_id_to_indicator, sco.id, indicator,
-                                   _schemeless_url_path(assoc.ioc_value) is not None)
-            led.object(indicator, "ioc_indicator", ioc_value=assoc.ioc_value,
-                       sco_id=getattr(sco, "id", None), valid_from_basis=publication_basis)
-
-            # A refused edge leaves the Indicator: the analyst refused the
-            # link to this malware, not the IoC, which its own row decides.
-            if not _association_refused(sco, indicator, malware, assoc):
-                rel = _add_relationship(stix_objects, indicator, "indicates", malware,
-                                        confidence=0.8, pol_index=_pol_index,
-                                        seen=seen_rel_keys, custom=_association_evidence(assoc), ledger=led,
-                                        downgrades=_downgrades)
-                if rel is not None:
-                    led.object(rel, "ioc_association", ioc_value=assoc.ioc_value,
-                               malware_name=assoc.malware_name, basis=assoc.evidence_basis,
-                               evidence_line=assoc.evidence_line)
-            _based_on(indicator, sco)
-        except Exception as exc:
-            logger.warning(f"[Stage 4] indicator not built for {assoc.ioc_value!r}: "
-                           f"{type(exc).__name__}: {exc}")
-            led.entity(assoc.ioc_value, "indicator", "dropped", reason="build_failed",
-                       input="ioc_association", malware_name=assoc.malware_name,
-                       error=f"{type(exc).__name__}: {exc}")
-
-    # --- Indicator SDOs for remaining IoCs (not already covered by ioc_associations) ---
-    # Research best-practice: every accepted IoC should have a machine-readable pattern
-    for entity, sco in (entity_scos if indicators else ()):
-        ioc_key = _value_index_key(entity)
-        sco_id = str(_field(sco, "id"))
-        # #1006: a host+path without a scheme shares its host's domain-name SCO, so
-        # the SCO's id is already taken — by the domain's own Indicator, which keeps
-        # the routing; this entity still gets its LIKE Indicator below.
-        schemeless = entity.entity_type == EntityType.URL and _schemeless_url_path(entity.value) is not None
-        if sco_id in benign_sco_ids or sco_id in _role_sco_ids:
-            continue  # benign, or its role (#958) holds the indicator back
-        if sco_id in sco_id_to_indicator and not schemeless:
-            continue  # this observable already has an indicator
-        # #958 item 4: annotate the figure origin before the benign check, so a
-        # value the vision model transcribed shows it however the SCO is held.
-        figs = _figure_origins(entity)
-        if figs:
-            led.annotate(_field(sco, "id"), figures=figs)
-        why = _benign(sco)
-        if why:
-            benign_sco_ids.add(str(_field(sco, "id")))
-            led.annotate(_field(sco, "id"), no_indicator="benign", benign=why)
-            continue
-        role_decision = _role_of(sco, ioc_key, entity)
-        if role_decision is not None and role_decision.role != ROLE_MALICIOUS:
-            _hold_by_role(sco, role_decision, figures=figs)
-            continue
-        pattern = _build_stix_pattern(entity.value, sco)
-        if not pattern:
-            led.annotate(_field(sco, "id"), no_indicator="no_pattern")
-            continue
-        try:
-            indicator_id = stix_ids.indicator_id(pattern)
-            if indicator_id in indicators_by_id:
-                # #365: the same pattern is already an Indicator (another observable
-                # of the same value and protocol).  One object per id: this observable
-                # is based on it, as the first one was.
-                indicator = indicators_by_id[indicator_id]
-                name_to_stix.add(f"indicator:{ioc_key}", indicator)
-                seen_indicators.add(ioc_key)
-                _set_sco_indicator(sco_id_to_indicator, sco_id, indicator, schemeless)
-                led.annotate(sco_id, shared_indicator=indicator_id)
-                _based_on(indicator, sco)
-                continue
-            indicator = stix2.Indicator(
-                name=f"Indicator: {entity.value}",
-                pattern=pattern,
-                pattern_type="stix",
-                valid_from=publication_time,
-                indicator_types=["malicious-activity"],
-                id=indicator_id,
-                **_schemeless_url_indicator_props(entity.value, report_text,
-                                                  written=entity.written,
-                                                  evidence_text=entity.evidence_text,
-                                                  live=_lazy_report),
-            )
-            stix_objects.append(indicator)
-            indicators_by_id[indicator_id] = indicator
-            name_to_stix.add(f"indicator:{ioc_key}", indicator)
-            seen_indicators.add(ioc_key)
-            _set_sco_indicator(sco_id_to_indicator, sco_id, indicator, schemeless)
-            led.object(indicator, "ioc_indicator", ioc_value=entity.value, sco_id=_field(sco, "id"),
-                       valid_from_basis=publication_basis)
-            _based_on(indicator, sco)
-        except Exception as exc:
-            logger.warning(f"[Stage 4] indicator not built for {entity.value!r}: "
-                           f"{type(exc).__name__}: {exc}")
-            led.entity(entity.value, "indicator", "dropped", reason="build_failed",
-                       input=entity.entity_type.value, sco_id=_field(sco, "id"),
-                       error=f"{type(exc).__name__}: {exc}")
-
-    # --- Indicator SDOs for detection rules embedded verbatim in the report (ADR-0042) ---
-    seen_embedded_rule_ids: set[str] = set()
-
-    # At most _MAX_EMBEDDED_RULES quoted rules are read, all formats together: each
-    # check runs a parser on report text.  A rule beyond the bound is not exported.
-    _yara_rules = [r for r in split_rules(report_text) if not r.is_private]
-    _net_rules = _find_embedded_net_rules(report_text)
-    _unchecked = max(0, len(_yara_rules) - _MAX_EMBEDDED_RULES)
-    _yara_rules = _yara_rules[:_MAX_EMBEDDED_RULES]
-    _budget = _MAX_EMBEDDED_RULES - len(_yara_rules)
-    _unchecked += max(0, len(_net_rules) - _budget)
-    _net_rules = _net_rules[:_budget]
-    _sigma_rules, _sigma_skipped = _scan_embedded_sigma_rules(report_text, limit=_budget - len(_net_rules))
-    _unchecked += sum(1 for _, _reason in _sigma_skipped if _reason == _RULE_LIMIT)
-    _sigma_skipped = [s for s in _sigma_skipped if s[1] != _RULE_LIMIT]
-    if _unchecked:
-        logger.warning(f"[Stage 4] {_unchecked} quoted detection rules beyond the bounds were not "
-                       "checked and are not exported")
-        led.entity(f"{_unchecked} quoted detection rules", "indicator", "dropped", reason=_RULE_LIMIT)
-    if not indicators:
-        # ADR-0117: a rule the report quotes and the bundle does not carry is said, with why.
-        for _ptype, _title in (
-            *(("yara", r.name) for r in _yara_rules),
-            *((t, title) for t, _, title in _net_rules),
-            *(("sigma", str(doc.get("title", ""))) for _, doc in _sigma_rules),
-        ):
-            led.entity(_title, "indicator", "dropped", reason="out_of_scope", pattern_type=_ptype)
-        _yara_rules, _net_rules, _sigma_rules, _sigma_skipped = [], [], [], []
-
-    # A rule that does not compile is left out (ADR-0067): OpenCTI refuses the
-    # Indicator, then every edge to it.  The layout's damage is repaired first.
-    for _rule in _yara_rules:
-        _prepared = prepare_embedded_rule(_rule.body, _rule.imports)
-        if _prepared.status in (DOES_NOT_COMPILE, TOO_LARGE):
-            led.left_out(stix_ids.indicator_id(_prepared.pattern), "object",
-                         TOO_LARGE if _prepared.status == TOO_LARGE else "rule_does_not_compile",
-                         name=f"Yara rule: {_rule.name}",
-                         error=_prepared.error, **_prepared.ledger_info())
-            continue
-        _add_embedded_rule_indicator(
-            stix_objects, name_to_stix, seen_embedded_rule_ids,
-            pattern_type="yara", pattern=_prepared.pattern, title=_rule.name,
-            llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
-            valid_from=publication_time, valid_from_basis=publication_basis,
-            ledger=led, ledger_info=_prepared.ledger_info(),
-        )
-
-    # The same gate for the other formats, with OpenCTI's own parsers (ADR-0070).
-    for _ptype, _pattern, _title in _net_rules:
-        _ptype, _status, _error, _retyped = net_rule_dialect(_ptype, _pattern)
-        if _status == PATTERN_REFUSED:
-            led.left_out(stix_ids.indicator_id(_pattern), "object", "rule_does_not_parse",
-                         name=f"{_ptype.capitalize()} rule: {_title}", error=_error)
-            continue
-        _add_embedded_rule_indicator(
-            stix_objects, name_to_stix, seen_embedded_rule_ids,
-            pattern_type=_ptype, pattern=_pattern, title=_title,
-            llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
-            valid_from=publication_time, valid_from_basis=publication_basis,
-            ledger=led, ledger_info=pattern_ledger_info(_status, _retyped),
-        )
-
-    for _title, _reason in _sigma_skipped:
-        # A rule the report states and the bundle does not carry: said, with why (#997).
-        led.entity(_title, "indicator", "dropped", reason=_reason, pattern_type="sigma")
-    for _yaml_text, _doc in _sigma_rules:
-        _status, _error = check_pattern("sigma", _yaml_text)
-        if _status == PATTERN_REFUSED:
-            led.left_out(stix_ids.indicator_id(_yaml_text), "object", "rule_does_not_parse",
-                         name=f"Sigma rule: {_doc.get('title', '')}", error=_error)
-            continue
-        _add_embedded_rule_indicator(
-            stix_objects, name_to_stix, seen_embedded_rule_ids,
-            pattern_type="sigma", pattern=_yaml_text, title=str(_doc.get("title", "")),
-            llm_result=llm_result, pol_index=_pol_index, seen_rel_keys=seen_rel_keys,
-            valid_from=publication_time, valid_from_basis=publication_basis,
-            ledger=led, ledger_info=pattern_ledger_info(_status),
-        )
-
-    # --- Relationship rows: where each one lands ---
-    # These are the job store's relationship rows.  Each one's fate — the SRO it
-    # became and what was rewritten on the way, the edge it duplicates, or why
-    # it is not in the bundle — goes to the ledger (ADR-0061): the review graph
-    # draws the rows, and must be able to say which of them ship as drawn.
-    def _existing_rel_id(key: tuple) -> str | None:
-        for o in reversed(stix_objects):
-            if _field(o, "type") == "relationship" and (
-                o.source_ref, o.relationship_type, o.target_ref
-            ) == key:
-                return o.id
-        return None
-
-    def _is_denial(stix_id: str) -> bool:
-        return any(denies(o) for o in stix_objects if _field(o, "id") == stix_id)
-
-    # A rejected relationship stays rejected, and a held one waits for its
-    # analyst (ADR-0013, amendment 2026-10-26): each row that does not ship is
-    # resolved as if it did, and none of the builders that have no row of
-    # their own — an IoC association (checked in its loop, above), the targets
-    # product, a pinned rule, graph completion — builds its triple, nor the
-    # reverse of one whose verb names no direction.
-    _held_rows = _hold_generic_rows()
-    _forbidden = _forbidden_triples(
-        [*(refused_relationships or ()),
-         *(RefusedRelationship(r.source_value, r.relationship_type, r.target_value, HELD_FOR_REVIEW)
-           for i, r in enumerate(llm_result.relationships) if i in _held_rows)],
-        [r for i, r in enumerate(llm_result.relationships) if i not in _held_rows])
-
-    # --- Targets SROs: the report's only threat actor → targets → locations and sectors ---
-    # The LLM's lists say what the report targets, not which actor targets it,
-    # so the actor × target product is built only when the report names one
-    # actor (origin "targeted_location", ADR-0061).  With two or more distinct
-    # actors it would be an attribution by co-mention: nothing is built here.
-    # The pairs wait in `_pending_product` until Stage 4b has merged the
-    # aliases, since two spellings of one actor are one actor (resolved below,
-    # after graph completion).  A `targets` row the report states still ships,
-    # whatever the number of actors.
-    # ADR-0142: the actor may ship as an intrusion-set (G… group), not only a
-    # threat-actor — the product reads the object under either type.
-    _actors = [(name, obj) for name in llm_result.threat_actors
-               if (obj := (name_to_stix.of_type(name.lower(), "threat-actor")
-                           or name_to_stix.of_type(name.lower(), "intrusion-set")))]
-    _single_actor = len({_field(obj, "id") for _, obj in _actors}) == 1
-    _pending_product: list[tuple[str, Any, Any, str]] = []
-
-    def _product_edge(actor_name: str, actor, tgt, target_name: str) -> None:
-        if _refused_by_review(actor, "targets", tgt, "targeted_location", _forbidden,
-                              actor=actor_name, target=target_name):
-            return
-        if not _single_actor:
-            _pending_product.append((actor_name, actor, tgt, target_name))
-            return
-        rel = _add_relationship(stix_objects, actor, "targets", tgt,
-                                pol_index=_pol_index, seen=seen_rel_keys,
-                                custom=_EV_REPORTED, ledger=led, downgrades=_downgrades)
-        if rel is not None:
-            led.object(rel, "targeted_location", actor=actor_name, target=target_name)
-
-    for actor_name, actor in _actors:
-        for country in llm_result.targeted_countries:
-            location = name_to_stix.of_type(f"location:{country.lower()}", "location")
-            if location:
-                _product_edge(actor_name, actor, location, country)
-        for sector in llm_result.targeted_sectors:
-            identity = name_to_stix.of_type(f"identity:{sector.lower()}", "identity")
-            if identity:
-                _product_edge(actor_name, actor, identity, sector)
-
-    # --- SROs — semantic relationships (deduplicated, spec-validated) ---
-    # Reuses the shared seen_rel_keys set so a semantic edge that duplicates a
-    # targets/indicates edge created above is also collapsed.
-    # The denials come last, and the doubtful claims after the sure ones, so the
-    # row that ships for a triple is already there, whatever their order (ADR-0156).
-    _row_claims: dict[tuple, tuple[bool, int]] = {}      # triple -> (denied, doubt) of the row that ships for it
-    for _row, rel in sorted(enumerate(llm_result.relationships),
-                            key=lambda item: (_denied(item[1]), _row_doubt(item[1]))):
-        if _row in _held_rows and generic_review is not None:
-            _held = _held_rows[_row]
-            led.relationship(rel, "dropped", reason=HELD_FOR_REVIEW, detail=generic_review.held[_row],
-                             source_ref=_held.source.id, target_ref=_held.target.id, changes=_held.changes)
-            continue
-        row_edge = _row_edge_of(rel)
-        if row_edge.dropped is not None:
-            led.relationship(rel, "dropped", reason=row_edge.dropped, **row_edge.info)
-            continue
-        source, rel_type, target = row_edge.source, row_edge.rel_type, row_edge.target
-        changes = row_edge.changes
-        rel_key = (source.id, rel_type, target.id)
-        # #963 — this row ships as related-to because its verb is not suggested for
-        # the pair: count it once, by (source type, asked verb, target type).
-        for _ch in changes:
-            if _ch.get("reason") == "not_suggested":
-                _note_downgrade(getattr(source, "type", ""), str(_ch.get("from", rel_type)),
-                                getattr(target, "type", ""))
-                break
-
-        try:
-            # Evidence label has no native STIX 2.1 field — carry it as a custom
-            # property (x_ prefix is spec-legal; requires allow_custom=True).
-            _label = getattr(rel, "evidence_label", "reported")
-            _label = getattr(_label, "value", _label)  # EvidenceLabel enum → str
-            # ADR-0134 (#934): an LLM edge not stated in a cited sentence never
-            # reaches the auto-accept tier — cap it fail-closed (0.89).
-            _evidence = getattr(rel, "evidence_text", None)
-            _mode = "stated" if _evidence and str(_evidence).strip() else None
-            _rel_kwargs: dict = dict(
-                relationship_type=rel_type,
-                source_ref=source.id,
-                target_ref=target.id,
-                confidence=max(0, min(100, round(cap_confidence(rel.confidence, _mode) * 100))),
-                allow_custom=True,
-                x_evidence_label=str(_label),
-            )
-            # ADR-0119 (#954): the assertion status of the claim, as four short
-            # whitelisted strings.  The founding word and the named party stay
-            # in x_evidence_text and in the DB row (capped), not as extra STIX
-            # properties.  A denied relationship ships with polarity "denied".
-            _assertion = getattr(rel, "assertion", None)
-            if _assertion is not None:
-                _rel_kwargs.update(
-                    x_assertion_polarity=str(getattr(_assertion.polarity, "value", _assertion.polarity)),
-                    x_assertion_modality=str(getattr(_assertion.modality, "value", _assertion.modality)),
-                    x_assertion_epoch=str(getattr(_assertion.epoch, "value", _assertion.epoch)),
-                    x_assertion_source=str(getattr(_assertion.source, "value", _assertion.source)),
-                )
-            # The verbatim quote the LLM copied to support the claim goes in
-            # `x_evidence_text`, the key Stage 4b uses for its long-distance links.
-            # `description` is not set here: every SRO gets one when the bundle
-            # is stamped, and it quotes this sentence (ADR-0093).
-            if getattr(rel, "evidence_text", None):
-                _rel_kwargs["x_evidence_text"] = rel.evidence_text
-            # #1268 (#951 chain): the resolved coreference chain of the quote,
-            # emitted as `x_coref_chain` — the key pipeline/edge_justification.py
-            # reads to justify the anaphors of the quoted sentence.
-            _chain = _coref_chain_prop(rel)
-            if _chain:
-                _rel_kwargs["x_coref_chain"] = _chain
-            # start_time / stop_time and x_temporal_assertions are set after
-            # the loop, from the union of every row on this edge (ADR-0063).
-            relationship = stix2.Relationship(**_rel_kwargs)
-        except Exception as exc:
-            led.relationship(rel, "dropped", reason="invalid", detail=str(exc)[:200],
-                             source_ref=source.id, target_ref=target.id)
-            continue
-
-        _row_times = list(getattr(rel, "times", None) or [])
-        _existing_id = _existing_rel_id(rel_key) if rel_key in seen_rel_keys else None
-        if rel_key in seen_rel_keys and _existing_id is None:
-            # #1238: the triple is marked seen but no SRO in the bundle carries
-            # it -- a builder's stix2.Relationship call failed after the key was
-            # added to `seen`.  This row duplicates nothing: it is emitted
-            # normally below, never "merged" into a null stix_id.
-            logger.warning(f"[Stage 4] seen triple {rel_key} has no SRO in the bundle; "
-                           f"emitting this row instead of merging into None")
-        _shipped = _row_claims.get(rel_key) if _existing_id is not None else None
-        if (_existing_id is not None and _denied(rel) and not _is_denial(_existing_id)
-                and (_shipped is not None
-                     or led.objects.get(_existing_id, {}).get("origin") != "targeted_location")):
-            # ADR-0156: the bundle states this relationship.  A denial of it is
-            # not a copy: it gives the edge neither its dates nor its quote.
-            led.relationship(rel, "dropped", reason=OPPOSITE_POLARITY, source_ref=source.id,
-                             target_ref=target.id)
-            continue
-        if _shipped is not None and _row_doubt(rel) > _shipped[1]:
-            # The same for "may use" beside "uses": the sure claim keeps its own dates.
-            led.relationship(rel, "dropped", reason=WEAKER_ASSERTION, source_ref=source.id,
-                             target_ref=target.id)
-            continue
-        _row_claims.setdefault(rel_key, (_denied(rel), _row_doubt(rel)))
-        if generic_review is not None:
-            generic_review.shipped.add(_row)
-        if _existing_id is not None:
-            # A duplicate (source, type, target) triple -- normally just noise
-            # (two chunks reporting the same edge), but can also be two DB rows
-            # for the same relationship left behind by a reclaimed job (see
-            # _finalize_job / _current_owner in api/worker.py).  The first SRO
-            # stays; this row's dates join it (ADR-0063 §6) instead of the
-            # copy that carried dates replacing the one that did not.
-            existing_id = _existing_id
-            entry = led.relationship(rel, "merged", stix_id=existing_id, merged_with=existing_id,
-                                     final_type=rel_type, source_ref=source.id,
-                                     target_ref=target.id, changes=changes)
-            # The exception to "the first stays": an edge the targets product
-            # built from the lists has no quote and the product's confidence, so
-            # this row's quote and confidence replace it under the same id, at
-            # the same place in the bundle; the edge then has this row's origin
-            # (issue #383).
-            if existing_id is not None and led.objects.get(existing_id, {}).get("origin") == "targeted_location":
-                existing_idx = next((i for i in range(len(stix_objects) - 1, -1, -1)
-                                     if getattr(stix_objects[i], "id", None) == existing_id), None)
-                if existing_idx is not None:
-                    stix_objects[existing_idx] = stix2.Relationship(**{**_rel_kwargs, "id": existing_id})
-                    # The ledger keeps the replaced origin under its own key: `changes`
-                    # is the Graph page's sign of a rewrite, and this is not one.
-                    led.objects.pop(existing_id)
-                    led.object(stix_objects[existing_idx], ORIGIN_EXTRACTED,
-                               replaces="targeted_location")
-            if _row_times:
-                state = _time_state.get(rel_key)
-                if state is None:
-                    idx = next((i for i in range(len(stix_objects) - 1, -1, -1)
-                                if getattr(stix_objects[i], "id", None) == existing_id), None)
-                    state = _time_state[rel_key] = {"idx": idx, "times": [], "entries": []}
-                state["times"] = merge_times(state["times"], _row_times)
-                state["entries"].append((entry, _row_times))
-            continue
-
-        seen_rel_keys.add(rel_key)
-        if _row_times:
-            _time_state[rel_key] = {"idx": len(stix_objects), "times": merge_times([], _row_times),
-                                    "entries": []}
-        stix_objects.append(relationship)
-        led.object(relationship, ORIGIN_EXTRACTED)
-        entry = led.relationship(rel, "emitted", stix_id=relationship.id, final_type=rel_type,
-                                 source_ref=source.id, target_ref=target.id, changes=changes)
-        if _row_times:
-            _time_state[rel_key]["entries"].append((entry, _row_times))
-
-    # --- Relationship dates (ADR-0063 §7) ---
-    # Each edge's assertions go on the SRO; the native bounds only where the
-    # policy's mode allows; every decision to the ledger row it came from.
-    _mode = export_mode(relationship_policy)
-    for _state in _time_state.values():
-        _idx = _state["idx"]
-        if _idx is None or not _state["times"]:
-            continue
-        _plan = export_plan(_state["times"], _mode)
-        try:
-            stix_objects[_idx] = _with_temporal(stix_objects[_idx], _plan)
-        except Exception as exc:   # a date must never cost the edge
-            logger.warning(f"[Stage 4] relationship dates not applied: {exc}")
-            continue
-        # Beside `changes`, not in it: the Graph page reads any change as a
-        # rewrite of the row (ADR-0061), and a withheld date rewrites nothing.
-        _by_identity = {temporal_identity(a): d
-                        for a, d in zip(_state["times"], _plan.decisions, strict=True)}
-        for _entry, _own in _state["entries"]:
-            for a in _own:
-                decision = _by_identity.get(temporal_identity(a))
-                if decision is not None:
-                    _entry.setdefault("times", []).append(decision)
-
-    # --- Policy-forced relationships (enforce mode, "pin" rules) ---
-    # Budget is split across rules by max-min fair share, not first-come-first-
-    # served: see _materialise_pinned_edges and ADR-0026.
-    _pin_stats = _materialise_pinned_edges(
-        stix_objects, relationship_policy, seen_rel_keys, report_text,
-        sco_id_to_indicator=sco_id_to_indicator, forbidden=_forbidden, ledger=led,
-        downgrades=_downgrades,
-    )
-    for _r in _pin_stats.refused:
-        led.refused_edge(_r["source_ref"], _r["relationship_type"], _r["target_ref"],
-                         origin="policy_pin", reason=_r["reason"], rule=_r["rule"])
-
-    # --- Artifact SCO for the source document (ADR-0043) ---
-    # Represents the original ingested file (PDF, DOCX, …) as a STIX 2.1
-    # artifact object (§4.4), embedding its content so the bundle is
-    # self-contained. Gated on source_bytes, not source_hash: STIX 2.1
-    # requires exactly one of payload_bin/url on an Artifact, so a hash alone
-    # (the previous behaviour) can never produce a valid object —
-    # stix2.Artifact(hashes=...) raises MutuallyExclusivePropertiesError,
-    # which the try/except below used to swallow silently on every job.
-    # The source's MIME type, for the artifact and for the file the Report attaches.
-    suffix = ("." + original_filename.rsplit(".", 1)[-1].lower()) if "." in original_filename else ""
-    source_mime = _MIME_TYPES.get(suffix, "application/octet-stream")
-    artifact_obj = None
-    if source_bytes:
-        try:
-            artifact_kwargs: dict = {
-                "mime_type": source_mime,
-                "payload_bin": base64.b64encode(source_bytes).decode("ascii"),
-            }
-            if source_hash:
-                artifact_kwargs["hashes"] = {"SHA-256": source_hash}
-            artifact_obj = stix2.Artifact(**artifact_kwargs)
-            stix_objects.append(artifact_obj)
-            led.object(artifact_obj, "source_artifact")
-        except Exception as exc:
-            # The bundle is then not self-contained: say so (ADR-0043, ADR-0061).
-            logger.warning(f"[Stage 4] source file not embedded: {original_filename!r}: "
-                           f"{type(exc).__name__}: {exc}")
-            led.entity(original_filename, "artifact", "dropped", reason="build_failed",
-                       input="source_artifact", error=f"{type(exc).__name__}: {exc}")
-            artifact_obj = None
-
-    # --- Graph completion (Stage 4b) — alias merge + inferred edges ---
-    # Runs here, before the Report SDO wraps object_refs and before provenance
-    # stamping, so any edges it adds are stamped like every other object.  The
-    # ones the report does not state (MITRE's, and those composed from two
-    # others) ship in the bundle but stay out of the Report's object_refs:
-    # OpenCTI would otherwise file them as contained in this report (audit
-    # B 8.4.2, 8.4.3).  MITRE's reference edges ship only when the policy's
-    # completion.reference is on (default off since #666/ADR-0106); when off
-    # they are withheld to the ledger as candidates for Review, so no export
-    # path carries them.  Append-only + spec-guarded: see
-    # stage4b_graph_completion and ADR-0013.  Governed by the policy
-    # "completion" block; pinned rules win.
-    if graph_completion:
-        # No engine adds a forbidden triple back (see `_forbidden` above).
-        _completion_stats = complete_graph(
-            stix_objects,
-            policy=relationship_policy,
-            report_text=report_text,
-            long_distance_infer=long_distance_infer,
-            forbidden=_forbidden,
-            generic_links=generic_review is None,
-        )
-    else:
-        # Turned off for this run (an ablation, ADR-0059): nothing added.
-        _completion_stats = CompletionStats()
-        _completion_stats.notes.append("graph completion disabled for this run")
-    # The alias merge is the one destructive completion step: carry what it
-    # absorbed, dropped and rewired into the ledger.
-    led.apply_alias_merge(_completion_stats.merged_ids,
-                          _completion_stats.removed_relationships,
-                          _completion_stats.remapped_relationships,
-                          _completion_stats.merged_names)
-    led.refused_inferences(_completion_stats.refused)
-    # ATT&CK reference edges the policy keeps out of the exported bundle
-    # (#666, ADR-0106): candidates in the ledger, for Review to show.
-    led.withheld_reference_edges(_completion_stats.reference_withheld)
-
-    # --- Targets product with several actors, after the alias merge ---
-    # Two spellings of one actor are one actor once Stage 4b has merged them:
-    # count the actors that are left, and build the product when it is one.
-    # Otherwise each pair that no edge of the bundle already covers (a row of
-    # the report, a pinned rule, graph completion) is listed as ambiguous.
-    if _pending_product:
-        _merged = _completion_stats.merged_ids
-        _live = {getattr(o, "id", None): o for o in stix_objects}
-        _present = {(o["source_ref"], o["relationship_type"], o["target_ref"])
-                    for o in stix_objects if _field(o, "type") == "relationship"}
-        _banned = {(_merged.get(s, s), v, _merged.get(t, t)): why for (s, v, t), why in _forbidden.items()}
-        _pairs = []
-        for actor_name, actor, tgt, target_name in _pending_product:
-            actor = _live.get(_merged.get(actor.id, actor.id))
-            tgt = _live.get(_merged.get(tgt.id, tgt.id))
-            if actor is not None and tgt is not None:
-                _pairs.append((actor_name, actor, tgt, target_name))
-        _one_actor = len({actor.id for _, actor, _, _ in _pairs}) == 1
-        for actor_name, actor, tgt, target_name in _pairs:
-            pair_key = _pin_edge_key(actor, _apply_policy("targets", actor, tgt, _pol_index), tgt)
-            if pair_key is None or pair_key in _present:
-                continue
-            if pair_key in _banned:
-                led.refused_edge(pair_key[0], pair_key[1], pair_key[2], origin="targeted_location",
-                                 reason=_banned[pair_key], actor=actor_name, target=target_name)
-            elif not _one_actor:
-                led.refused_edge(pair_key[0], pair_key[1], pair_key[2], origin="targeted_location",
-                                 reason=AMBIGUOUS_ACTOR, actor=actor_name, target=target_name)
-            else:
-                rel = _add_relationship(stix_objects, actor, "targets", tgt,
-                                        pol_index=_pol_index, seen=set(_present),
-                                        custom=_EV_REPORTED, ledger=led, downgrades=_downgrades)
-                if rel is not None:
-                    _present.add(pair_key)
-                    led.object(rel, "targeted_location", actor=actor_name, target=target_name)
-
-    # --- Baseline merge (ADR-0090, lot 4) — only with a baseline ---
-    # After 4b, so graph completion only ever saw CTIParsor's own objects.
-    merge: Any = None
-    if baseline is not None:
-        from pipeline.baseline_stix import merge_baseline, reissue_report
-        merge = merge_baseline(stix_objects, baseline)
-        led.apply_baseline_merge(merge)
-        by_id = {getattr(o, "id", None): o for o in stix_objects}
-        for oid in sorted(merge.kept):
-            led.baseline_object(by_id[oid], status="matched" if oid in merge.stated else "only")
-        for oid, (_, gained) in sorted(merge.upserted.items()):
-            led.baseline_upsert(oid, gained)
-        # A re-issued relationship (#492) ships as re-issued, and Stage 5 checks it:
-        # it is no longer the object validated at intake.
-        baseline.verbatim.update({i: merge.upserted[i][0] if i in merge.upserted else baseline.objects[i]
-                                  for i in merge.kept})
-        baseline.trusted = frozenset(merge.kept - merge.upserted.keys())
-
-    # --- Report SDO wrapping all objects ---
-    # description : the source, the count of each object type and the text, as
-    #               Markdown (ADR-0093)
-    # x_opencti_files : the source file itself (ADR-0093)
-    # external_references : filename + hash for tracing back to the source file
-    # With a baseline whose chosen Report is in scope, that Report is re-issued
-    # instead (an OpenCTI upsert, ADR-0090 D1) and no CTIParsor Report is built.
-    reissued_id: str | None = None
-    if stix_objects:
-        if merge is None:
-            in_report = [obj.id for obj in stix_objects
-                         if hasattr(obj, "id") and stated_by_the_report(obj)]
-        else:
-            in_report = [obj.id for obj in stix_objects
-                         if hasattr(obj, "id") and obj.id not in merge.kept and stated_by_the_report(obj)]
-            in_report += sorted(merge.stated)
-        # The chosen Report, re-issued below when it is in scope and not excluded.
-        chosen = baseline.index.scope_report_id if merge is not None else None
-        if chosen is not None and (chosen not in baseline.objects or chosen in baseline.excluded):
-            chosen = None
-        listed = set(baseline.objects[chosen].get("object_refs", [])) if chosen is not None else set()
-        for obj in stix_objects:
-            if not hasattr(obj, "id"):
-                continue
-            # A kept baseline object the document does not state is outside the
-            # Report too, unless the re-issued Report already lists it.
-            if not stated_by_the_report(obj) or (merge is not None and obj.id in merge.kept
-                                                 and obj.id not in merge.stated and obj.id not in listed):
-                led.outside_report(obj)
-        report_core = {
-            "name":         report_name,
-            "published":    publication_time,
-            # The same build time as `published` and the Indicators' valid_from
-            # when no source date is usable (one clock reading per build, #978).
-            "created":      build_time,
-            "modified":     build_time,
-            "report_types": ["threat-report"],
-            "object_refs":  in_report,
-        }
-        report_kwargs = dict(report_core)
-        publication = {"published_basis": publication_basis}
-        if published_reason is not None:
-            publication["published_reason"] = published_reason
-
-        # The source document, as the Report's Markdown description and as the
-        # file itself, attached on import (ADR-0093).  The file is the one the
-        # artifact embeds; its MIME type is the artifact's.
-        _src_pub = _source_published(anchor_data)
-        files = ([opencti_file(original_filename or "source-document", source_bytes, source_mime)]
-                 if source_bytes else [])
-        report_md = report_description(
-            report_text, filename=original_filename, source_hash=source_hash, published=_src_pub,
-            counts=Counter(i.split("--", 1)[0] for i in in_report), file_attached=bool(files),
-        )
-        if report_md:
-            report_kwargs["description"] = report_md
-        if files:
-            report_kwargs["x_opencti_files"] = files
-
-        ext_refs = []
-        source_ref = None
-        if original_filename:
-            ref_kwargs: dict = {
-                "source_name": "original_document",
-                "description": f"Original CTI report: {_markdown_filename(original_filename)}",
-            }
-            if source_hash:
-                ref_kwargs["hashes"] = {"SHA-256": source_hash}
-            ext_refs.append(stix2.ExternalReference(**ref_kwargs))
-            source_ref = json.loads(ext_refs[-1].serialize())
-        if ext_refs:
-            report_kwargs["external_references"] = ext_refs
-
-        # Synthesis accounting (ADR-0026) — what the two edge synthesisers did,
-        # carried in the bundle so it survives export.  ADR-0024 made each edge
-        # say where it came from; this says what the pass as a whole did, which
-        # is the only way to see a rule that produced nothing.
-        synthesis = {
-            "pin": _pin_stats.to_dict(),
-            "completion": {
-                "aliases_merged":        _completion_stats.aliases_merged,
-                "reference_added":       _completion_stats.reference_added,
-                "reference_withheld":    len(_completion_stats.reference_withheld),
-                "transitive_added":      _completion_stats.transitive_added,
-                "long_distance_added":   _completion_stats.long_distance_added,
-                "skipped_not_suggested": _completion_stats.skipped_not_suggested,
-                "capped":                _completion_stats.capped,
-                "notes":                 list(_completion_stats.notes),
-            },
-            # #963 — relations rewritten to related-to, per type pair.
-            "related_to_downgrades": _publish_downgrades(_downgrades),
-        }
-        report_kwargs["allow_custom"] = True
-        report_kwargs["x_synthesis_stats"] = synthesis
-        # Preserve the source date and its provenance separately from the native
-        # `published` timestamp (ADR-0063, ADR-0120). File metadata is excluded.
-        if _src_pub:
-            report_kwargs["x_source_published"] = _src_pub
-
-        enrichment: dict = {}
-        if merge is not None:
-            enrichment = {
-                "baseline_sha256": baseline.index.sha256,
-                "baseline_bundle_id": baseline.index.bundle_id,
-                "built_at": build_time.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
-                "counts": {
-                    "baseline_kept": len(merge.kept),
-                    "baseline_stated": len(merge.stated),
-                    "baseline_dropped": len(merge.dropped),
-                    "merged_into_baseline": len(merge.remap),
-                },
-                "synthesis": synthesis,
-            }
-        d: dict | None = None
-        if chosen is not None:
-            # The chosen Report is re-issued under its own id: what the document
-            # states that is not in it yet is added (D1), baseline objects and edges
-            # alike (in_report holds both, once each); only the refs to baseline
-            # objects that no longer ship (an analyst rejection) leave it.
-            added = [i for i in dict.fromkeys(in_report) if i not in listed]
-            d = reissue_report(baseline.objects[chosen], merge.kept, added, enrichment, source_ref, build_time)
-            if not d["object_refs"]:
-                # Everything it lists was rejected and the document adds nothing:
-                # a Report needs one reference (STIX 2.1), so it does not ship.
-                logger.warning(f"[Stage 4] the chosen Report {chosen} is not re-issued: "
-                               f"none of its references ships")
-                led.left_out(chosen, "baseline", "baseline_report_empty")
-                d = None
-        if d is not None:
-            attached_file = None
-            if files:
-                # The source file joins the re-issued Report, unless the baseline
-                # already attaches a file of that name (an OpenCTI export has its own).
-                attached = [f for f in d.get("x_opencti_files") or [] if isinstance(f, dict)]
-                if not any(f.get("name") == files[0]["name"] for f in attached):
-                    d["x_opencti_files"] = attached + files
-                    attached_file = files[0]["name"]
-            bundle_ids = {o.id for o in stix_objects}
-            removed_refs = [r for r in baseline.objects[chosen].get("object_refs", [])
-                            if r not in merge.kept and r not in bundle_ids]
-            reissued = stix2.parse(d, allow_custom=True)
-            stix_objects.append(reissued)
-            # The one property this ADR adds to the Report as received (ADR-0093).
-            # added_refs counts the refs the Report did not list before (the stated
-            # ones it already listed are not new).
-            led.object(reissued, "baseline_report_upsert", added_refs=len(added), removed_refs=removed_refs,
-                       attached_file=attached_file)
-            baseline.verbatim[chosen] = d
-            reissued_id = chosen
-        elif not in_report:
-            # Only kept baseline objects the document does not state: a Report
-            # with no reference is not STIX, so the bundle has none.
-            logger.warning("[Stage 4] no Report: the document states nothing the bundle holds")
-        else:
-            if merge is not None:
-                report_kwargs["x_ctiparsor_enrichment"] = enrichment
-            # The source the page or the analyst gave (#978), after the original document.
-            publisher_ref = source_reference(report_source)
-            if publisher_ref is not None:
-                ext_refs.append(stix2.ExternalReference(**publisher_ref))
-                report_kwargs["external_references"] = ext_refs
-            reliability = source_reliability(report_source)
-            if reliability is not None:
-                report_kwargs["x_opencti_reliability"] = reliability
-            try:
-                report = stix2.Report(**report_kwargs)
-                stix_objects.append(report)
-                led.object(report, "report", **publication)
-            except Exception as exc:
-                # Fallback without optional fields if stix2 rejects them.  Every
-                # optional field outside report_core is lost; the log and ledger
-                # say which ones and why.
-                dropped = sorted(set(report_kwargs) - report_core.keys())
-                logger.warning(f"[Stage 4] report built without its optional fields {dropped}: "
-                               f"{type(exc).__name__}: {exc}")
-                report = stix2.Report(**report_core)
-                stix_objects.append(report)
-                led.object(report, "report", fallback="optional_fields_dropped",
-                           dropped_fields=dropped, error=f"{type(exc).__name__}: {exc}", **publication)
-
-    # --- Provenance + sharing markings — stamp every object ---
-    # Authoring Identity (created_by_ref) + TLP/PAP object markings.  The author
-    # Identity and marking-definitions are added to the bundle but kept OUT of
-    # the Report's object_refs (bundle-level provenance, not report contents).
-    author = _authoring_identity()
-
-    marking_defs: list = []
-    marking_refs: list[str] = []
-
-    # Per-job tlp_level wins; otherwise the STIX_TLP default.  Always one
-    # marking: an unknown level raised above this line (ADR-0073).
-    tlp_marking = _tlp_marking(tlp_level)
-    marking_defs.append(tlp_marking)
-    marking_refs.append(tlp_marking.id)
-
-    pap_marking = _pap_marking(pap_level)
-    if pap_marking is not None:
-        marking_defs.append(pap_marking)
-        marking_refs.append(pap_marking.id)
-
-    # The baseline's kept objects keep their own markings and author, and the
-    # re-issued Report is not stamped either (ADR-0090, §4.5).
-    skip_ids: frozenset[str] = frozenset(merge.kept) if merge is not None else frozenset()
-    if reissued_id is not None:
-        skip_ids |= {reissued_id}
-
-    # The context ADR-0093 writes into each object: a relationship says why it
-    # exists, and a named object the report never describes quotes the report's
-    # sentences about it.  Neither touches a kept baseline object or the re-issued
-    # Report (`skip_ids`), which go out as they are.
-    describe: Callable[[dict], None] | None = None
-    try:
-        names = _display_names(stix_objects)
-        # #966 — x_ctiparsor_mentions: every mention span of the entity behind an
-        # object, as offsets in the ORIGINAL report text.  Raw entities carry
-        # the spans their extractor recorded; a name that only the LLM's lists
-        # hold is located in the report text here, once (its citation from
-        # entity_quotes when it has one).
-        def _add_mentions(known: list[dict], new: list[dict]) -> None:
-            """Two rows of one name (two types, two extractors) hold the same occurrences: each once."""
-            known.extend(m for m in new if m not in known)
-
-        def _mention_dicts(ms) -> list[dict]:
-            return [{"start": m.start, "end": m.end, "sentence": m.sentence, "mapped": m.mapped}
-                    for m in ms]
-
-        mentions_by_key: dict[str, list[dict]] = {}
-        for e in raw_entities:
-            if e.mentions and not has_literal_value(e):
-                _add_mentions(mentions_by_key.setdefault(_url_value_key(e.value), []), _mention_dicts(e.mentions))
-        _quotes = {q.name.lower(): (q.evidence_text or "").strip()
-                   for q in getattr(llm_result, "entity_quotes", []) if q.name}
-        _llm_names = {n for n in (*llm_result.threat_actors, *llm_result.malware_families,
-                                  *llm_result.tools) if n}
-        if llm_result.campaign_name:
-            _llm_names.add(llm_result.campaign_name)
-        for _c in getattr(llm_result, "campaigns", ()) or ():
-            if _c.name:
-                _llm_names.add(_c.name)
-        for t in llm_result.ttps:
-            if t.technique_name:
-                _llm_names.add(t.technique_name)
-        _index = MentionIndex(report_text) if report_text else None
-        for name in _llm_names:
-            key = name.lower()
-            if key not in mentions_by_key and report_text:
-                _ms = entity_mentions(report_text, name, quote=_quotes.get(key) or None, index=_index)
-                if _ms:
-                    mentions_by_key[key] = _mention_dicts(_ms)
-        del _index              # as large as the report, and of no use below
-        mention_spans_by_id: dict[str, list[dict]] = {}
-        for entity, sco in entity_scos:
-            if not entity.mentions or not has_literal_value(entity):
-                continue
-            sco_id = str(_field(sco, "id"))
-            mention_spans_by_id.setdefault(sco_id, []).extend(_mention_dicts(entity.mentions))
-            indicator = sco_id_to_indicator.get(sco_id)
-            if indicator is not None:
-                mention_spans_by_id[str(_field(indicator, "id"))] = mention_spans_by_id[sco_id]
-        for o in stix_objects:
-            oid = str(_field(o, "id") or "")
-            if oid in mention_spans_by_id:
-                continue
-            nm = str(_field(o, "name") or "")
-            keys = [nm.lower()]
-            # An attack-pattern is also keyed by its ATT&CK id (#966): a Stage 2
-            # TTP row's value is the id, not the technique's name.
-            for ref in _field(o, "external_references") or []:
-                ext = _field(ref, "external_id")
-                if ext:
-                    keys.append(str(ext).lower())
-            # An Indicator reads "Indicator: <value>" / "Malicious IoC: <value>".
-            if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
-                keys.append(_url_value_key(nm.split(":", 1)[1].strip()))
-            for key in keys:
-                if key in mentions_by_key:
-                    mention_spans_by_id[oid] = mentions_by_key[key]
-                    break
-        # An object can carry another name than the report writes ("Play" ships as Playcrypt), and two
-        # names can be one object: the ledger says which rows it comes from (#966).
-        _typed = {str(_field(o, "id")): _field(o, "type") for o in stix_objects}
-        for entry in led.entities:
-            oid, written = str(entry.get("stix_id") or ""), mentions_by_key.get(_url_value_key(entry["value"]))
-            if not written or _typed.get(oid) not in MENTION_TYPES or mention_spans_by_id.get(oid) is written:
-                continue
-            merged = list(mention_spans_by_id.get(oid, []))
-            _add_mentions(merged, written)
-            mention_spans_by_id[oid] = sorted(merged, key=lambda m: (m["start"] is None, m["start"] or 0))[:MENTION_CAP]
-        # #1396: the ledger says which object each entity became, under any name.  Two
-        # objects of one name keep their own passages.
-        chosen_by_id: dict[str, list[dict]] = {}
-        read_by_analyst = chosen_mentions or {}
-        for entry in led.entities if read_by_analyst else ():
-            chosen = read_by_analyst.get(f"{entry['entity_type']}:{entry['value'].lower()}")
-            if not chosen or not entry.get("stix_id"):
-                continue
-            targets = [entry["stix_id"]]
-            # One observable can have several Indicators (a domain, a URL without its
-            # scheme): the passage goes to the one of this value.
-            for o in stix_objects:
-                if (_field(o, "type") == "indicator"
-                        and str(_field(o, "name")).partition(": ")[2].lower() == entry["value"].lower()):
-                    targets.append(str(_field(o, "id")))
-            for target in targets:
-                _add_passages(chosen_by_id.setdefault(target, []), _mention_dicts(chosen))
-        for oid, passages in chosen_by_id.items():
-            _add_passages(passages, mention_spans_by_id.get(oid, []))
-            mention_spans_by_id[oid] = passages[:MENTION_CAP]
-        mentions = find_mentions(report_text, {
-            str(_field(o, "id")): _mention_names(o)
-            for o in stix_objects
-            if _field(o, "type") in MENTION_TYPES and _field(o, "id") not in skip_ids
-            # A technique is searched even when it already carries the model's
-            # summary: the report's sentences are what justify it (ADR-0107).
-            and (_field(o, "type") == "attack-pattern" or not _field(o, "description"))
-        }, cased=_cased_forms())
-        mention_text = {oid: mention_description(report_name, s) for oid, s in mentions.items()}
-
-        _export_mentions = export_mentions()
-
-        def _describe(d: dict) -> None:
-            # #966 — x_ctiparsor_mentions: the entity's mention spans in the
-            # report's original coordinates (x_ prefix is spec-legal; the parse
-            # below runs with allow_custom=True).  Unmapped mentions carry
-            # null start/end and mapped=false — never an invented position.
-            _ms = mention_spans_by_id.get(str(d.get("id") or ""))
-            if _ms and _export_mentions:
-                d["x_ctiparsor_mentions"] = _ms
-            if d["type"] == "relationship":
-                d["description"] = justify(d, led.objects.get(d["id"]), names)
-            elif d["type"] == "attack-pattern":
-                # The quote Stage 3f verified comes first, then the report's
-                # sentences that name the technique; the model's summary follows,
-                # marked as such (ADR-0107).
-                quotes: list[str] = []
-                evidence = ttp_evidence.get(d["id"])
-                if evidence:
-                    quotes.append(evidence)
-                seen_quotes = {quote_key(q) for q in quotes}
-                for sentence in mentions.get(d["id"], []):
-                    if quote_key(sentence) not in seen_quotes:
-                        seen_quotes.add(quote_key(sentence))
-                        quotes.append(sentence)
-                described = technique_description(report_name, quotes, d.get("description") or "")
-                if described:
-                    d["description"] = described
-            elif mention_text.get(d["id"]) and not d.get("description"):
-                d["description"] = mention_text[d["id"]]
-        describe = _describe
-    except Exception as exc:
-        # Context must never cost the bundle; without names, a description
-        # would show ids, so none is written.
-        logger.warning(f"[Stage 4] no context written: {type(exc).__name__}: {exc}")
-
-    # Names of the rows that do not ship come from withheld_entity_names (None = unknown)
-    # and from Stage 4's own held rows; the baseline's rejected objects are always known.
-    object_aliases = collect_object_aliases(
-        [author, *stix_objects], registered_names, report_text, led, skip_ids=skip_ids,
-        withheld_entities=withheld_entity_names,
-        held_names=[row.name for row in llm_result.entity_review if row.verified_type is None],
-        rejected_objects=[] if baseline is None else
-        [baseline.objects[oid] for oid in sorted(baseline.excluded) if oid in baseline.objects],
-        other_objects=[] if baseline is None else
-        [baseline.objects[oid] for oid in sorted(baseline.index.imported_ids) if oid in baseline.objects],
-    )
-
-    # ── #975 lot 2 — governed object properties with citations (ADR-0139) ──
-    # The mention sentences of every object the pass governs (named objects and
-    # Indicators: an Indicator also reads as the IoC value it carries).  A
-    # value is written only with the sentence that states it; Indicators get
-    # their base indicator_types from the observable's role (#958), cited by
-    # the role's sentence or the first mention sentence.
-    def _prop_mention_names(o) -> list[str]:
-        names = _mention_names(o)
-        nm = str(_field(o, "name") or "")
-        if nm.startswith("Indicator: ") or nm.startswith("Malicious IoC: "):
-            names = [*names, nm.split(":", 1)[1].strip()]
-        return names
-
-    _prop_names = {
-        str(_field(o, "id")): _prop_mention_names(o)
-        for o in stix_objects
-        if _field(o, "type") in PROPERTIES_BY_STIX_TYPE and _field(o, "id") not in skip_ids
-    }
-    _prop_sentences = find_mentions(report_text, _prop_names, cased=_cased_forms()) if report_text else {}
-    def _indicator_role(sco_id: str) -> tuple[str, str | None]:
-        decision = _role_by_sco.get(sco_id)
-        # No role context (IOC_ROLE_FILTER off): today's behaviour is malicious.
-        return (decision.role, decision.sentence) if decision is not None else ("malicious", None)
-
-    _indicator_roles = {
-        str(_field(indicator, "id")): _indicator_role(sco_id)
-        for sco_id, indicator in sco_id_to_indicator.items()
-    }
-    object_props = collect_object_properties(
-        stix_objects, report_text, led,
-        mention_sentences=_prop_sentences,
-        skip_ids=skip_ids,
+    return _BundleBuild(
+        raw_entities,
+        llm_result,
+        report_name,
+        report_text=report_text,
+        original_filename=original_filename,
+        source_hash=source_hash,
+        source_bytes=source_bytes,
+        cve_metadata=cve_metadata,
+        relationship_policy=relationship_policy,
+        tlp_level=tlp_level,
+        pap_level=pap_level,
+        long_distance_infer=long_distance_infer,
+        graph_completion=graph_completion,
+        ledger=ledger,
+        document_anchor=document_anchor,
+        baseline=baseline,
+        refused_relationships=refused_relationships,
+        indicators=indicators,
+        withheld_entity_names=withheld_entity_names,
+        chosen_mentions=chosen_mentions,
         property_infer=object_property_infer,
-        indicator_roles=_indicator_roles,
-    )
-    stamped = _stamp_objects(stix_objects, author.id, marking_refs, skip_ids=skip_ids,
-                             describe=describe, ledger=led, object_aliases=object_aliases,
-                             object_properties=object_props)
-    led.object(author, "author_identity")
-    for _m in marking_defs:
-        led.object(_m, "marking")
-    led.finalize(stix_objects)
-
-    # A baseline can hold CTIParsor's own identity or marking (the same id, the
-    # same content, checked at intake): the first one stays, and a bundle never
-    # holds two objects of one id.  Only with a baseline: a full build ships
-    # exactly what it shipped before (ADR-0090 I1).
-    shipped: list = [author, *marking_defs, *stamped]
-    if merge is not None:
-        unique: dict[str, Any] = {}
-        for obj in shipped:
-            unique.setdefault(obj.id, obj)
-        shipped = list(unique.values())
-
-    # allow_custom so Relationship x_evidence_label (and any x_ props) pass
-    # through Bundle construction + serialization without rejection.
-    return stix2.Bundle(objects=shipped, allow_custom=True)
+        generic_review=generic_review,
+        report_source=report_source,
+    ).run()
 
 
 def _attack_ids_by_name(ttps) -> dict[str, str]:
