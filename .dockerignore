@@ -61,3 +61,4 @@ setup.sh
 scripts/package_offline_docker.sh
 scripts/check_offline_bundle_docker.sh
 scripts/offline_lib_docker.sh
+scripts/stage4_replay.py

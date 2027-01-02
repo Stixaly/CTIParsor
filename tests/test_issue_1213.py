@@ -152,7 +152,8 @@ def test_dockerignore_ignores_only_those_scripts_under_scripts() -> None:
         if line.strip() and not line.lstrip().startswith("#")
     }
     scripts_ignored = {entry for entry in ignored if entry.startswith("scripts/")}
-    assert scripts_ignored == set(OFFLINE_DOCKER_SCRIPTS)
+    # #1155: the replay harness of Stage 4 is a dev tool, not part of the image either.
+    assert scripts_ignored == set(OFFLINE_DOCKER_SCRIPTS) | {"scripts/stage4_replay.py"}
 
 
 # ── Point 5 : policy.py — l'alias merge est off par défaut, pas on ─────────────
