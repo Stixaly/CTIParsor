@@ -123,5 +123,6 @@ nav:
       - Contributing: project/contributing.md
       - Releasing: releasing.md
       - Dependencies: dependencies.md
+      - Manifest Coverage: manifest-coverage.md
       - NLP Models Provenance: nlp-models.md
       - OpenSSF Best Practices: openssf-best-practices.md

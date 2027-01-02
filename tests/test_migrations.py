@@ -870,3 +870,65 @@ def test_version_19_adds_the_pending_oidc_requests_table_and_is_idempotent(schem
     for statement in history.load()[18].statements:                   # run again: nothing breaks, nothing is lost
         conn.execute(statement)
     assert conn.execute("SELECT COUNT(*) AS n FROM oidc_logins").fetchone()["n"] == 1
+
+
+def test_version_41_is_applied_when_priority_is_missing_and_queue_from_is_there(schema):
+    """(#1884) A database holding version 41 but for jobs.priority: its check saw
+    jobs.queue_from alone, recognised the version and never added the column."""
+    conn = schema()
+    _legacy_at(conn, 41)
+    conn.execute_script("ALTER TABLE jobs DROP COLUMN priority")
+
+    report = migrate.upgrade(conn)
+
+    assert 41 in report.applied and 41 not in report.recognised, report
+    assert history.column_exists(conn, "jobs", "priority")
+
+
+def test_version_43_is_applied_when_bundle_lint_json_is_missing_and_counts_is_there(schema):
+    """(#1884) The same for version 43: its check saw jobs.bundle_lint_counts alone."""
+    conn = schema()
+    _legacy_at(conn, 43)
+    conn.execute_script("ALTER TABLE jobs DROP COLUMN bundle_lint_json")
+
+    report = migrate.upgrade(conn)
+
+    assert 43 in report.applied and 43 not in report.recognised, report
+    assert history.column_exists(conn, "jobs", "bundle_lint_json")
+
+
+def test_version_42_is_not_recognised_when_its_trigger_is_in_another_schema(schema):
+    """(#1884) The trigger jobs_webhook_event exists in another schema of the same
+    database, the tables and index of version 42 are here, and this schema has no
+    trigger: its check read pg_trigger with no schema and recognised the version.
+    The other schema is dropped at the end, also when the test fails."""
+    import psycopg
+
+    url = (os.getenv("CTIPARSOR_TEST_DATABASE_URL") or "").strip()
+    other = "m_" + uuid4().hex[:12]
+    with psycopg.connect(url, autocommit=True) as admin:
+        admin.execute(f'CREATE SCHEMA "{other}"')
+    other_conn = None
+    try:
+        other_conn = PgConnection(url, schema=other)
+        _legacy_at(other_conn, 42)
+        assert history.trigger_exists(other_conn, "jobs_webhook_event")
+
+        conn = schema()
+        _legacy_at(conn, 41)
+        v42 = next(mg for mg in history.load() if mg.version == 42)
+        _run(conn, [s for s in v42.statements if "CREATE OR REPLACE TRIGGER" not in s])
+        assert history.tables_exist(conn, "webhook_destinations", "webhook_deliveries")
+        assert history.index_exists(conn, "idx_webhook_deliveries_due")
+        assert not history.trigger_exists(conn, "jobs_webhook_event")
+        assert not v42.is_applied(conn)
+
+        report = migrate.upgrade(conn)
+
+        assert 42 in report.applied and 42 not in report.recognised, report
+        assert history.trigger_exists(conn, "jobs_webhook_event")
+    finally:
+        if other_conn is not None:
+            other_conn.close()
+        with psycopg.connect(url, autocommit=True) as admin:
+            admin.execute(f'DROP SCHEMA "{other}" CASCADE')

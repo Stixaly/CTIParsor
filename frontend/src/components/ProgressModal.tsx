@@ -2,7 +2,7 @@
 // stream fills in. The data comes from useSSE, which follows the job's progress
 // stream. Tab focus stays inside the dialog, and returns to returnFocusTo on close.
 
-import { X, Loader2, CheckCircle2, AlertCircle, Ban } from 'lucide-react'
+import { X, Loader2, CheckCircle2, AlertCircle, Ban, Clock } from 'lucide-react'
 import { useSSE } from '../hooks/useSSE'
 import { useEffect, useId, useMemo, useRef, type RefObject } from 'react'
 import GraphCanvas, { type GraphCanvasHandle } from './graph/GraphCanvas'
@@ -38,7 +38,7 @@ interface Props {
 }
 
 export default function ProgressModal({ jobId, filename, onClose, returnFocusTo }: Props) {
-  const { events, done, lost, partialGraphEvents } = useSSE(jobId)
+  const { events, done, lost, partialGraphEvents, queued } = useSSE(jobId)
 
   // Accumulate streaming graph
   const { sNodes, sEdges, byId, deg, adj } = useMemo(() => {
@@ -133,6 +133,10 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
   // status that says the run succeeded is a success; any other end is an unknown outcome.
   const succeeded = done && !lost && !failed && !cancelled
     && events.some(e => e.status === 'for_review' || e.status === 'completed')
+  // #1868: the job is in the worker queue and nothing has reported since. The worker says
+  // "Processing started" when it takes the job, in an event with no stage number: any progress
+  // event ends the wait, and the dialog then shows what it always did.
+  const waiting = queued != null && !done && !lost && events.length === 0
   const currentStageN = stageOrder(latest?.stage ?? 0)
 
   // Latest event for a given stage (used for completed detail lines)
@@ -319,6 +323,14 @@ export default function ProgressModal({ jobId, filename, onClose, returnFocusTo 
               <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--warn)' }}>
                 <AlertCircle size={15} />
                 Progress updates stopped before the result — the job may still be running; check its status in the reports list
+              </div>
+            ) : waiting ? (
+              // The position is where the job stood when it was added, not where it stands now.
+              <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-3)' }}>
+                <Clock size={15} />
+                {queued.position !== null
+                  ? `Waiting in the queue (position ${queued.position} when it was added)`
+                  : 'Waiting in the queue'}
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--ink-3)' }}>

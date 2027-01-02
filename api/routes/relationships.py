@@ -366,6 +366,7 @@ def bulk_update_relationships(job_id: str, body: RelBulk):
 
 
 @router.patch("/{rel_id}", response_model=RelationshipOut, response_model_exclude_unset=True, responses=_IMPORTED_ROW)
+@retry_on_deadlock
 def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
     # `is not None`, not truthiness: '' used to skip this check and was stored as the verb (issue #438).
     """Change a relationship: its type, its ends, its dates or its decision. A correction (type,
@@ -472,46 +473,48 @@ def update_relationship(job_id: str, rel_id: str, patch: RelPatch):
 
     with _lock:
         with get_conn() as conn:
-            if _wants_date_update:
-                # Only one bound may be patched at a time -- fetch the other so
-                # the STIX 2.1 stop_time > start_time constraint is checked
-                # against the value that will actually be stored, not just
-                # the one in this PATCH. Read and validated inside the same
-                # lock as the write below, not before acquiring it: two
-                # concurrent single-field PATCHes on the same relationship
-                # could otherwise each read the same pre-write row, each
-                # validate cleanly against now-stale data, and jointly commit
-                # an invalid stored range that neither request alone would
-                # have been allowed to write.
-                existing = conn.execute(
-                    "SELECT * FROM relationships WHERE id=? AND job_id=?",
-                    (rel_id, job_id),
-                ).fetchone()
-                if not existing:
-                    raise HTTPException(404, "Relationship not found")
-                times = _stored_times(existing)
-                if "start_time" in patch.model_fields_set:
-                    times = _with_bound(times, "start",
-                                        _parse_date_field(patch.start_time, "start_time"))
-                if "stop_time" in patch.model_fields_set:
-                    times = _with_bound(times, "end",
-                                        _parse_date_field(patch.stop_time, "stop_time"))
-                # The pair the export would see: the analyst's own bound when
-                # there is one, else a verified one.
-                def _effective(role: str) -> TemporalAssertion | None:
-                    mine = [a for a in times if a.role == role and a.origin == "analyst"]
-                    ok = [a for a in times if a.role == role and a.status == "verified"]
-                    pool = mine or ok
-                    return pool[0] if pool else None
-                if _out_of_order(_effective("start"), _effective("end")):
-                    raise HTTPException(400, "stop_time must be later than start_time")
-                # The legacy columns are folded into the assertions above and
-                # cleared, so a row has one source of dates.
-                updates += ["times_json=?", "start_time=?", "stop_time=?"]
-                values += [times_to_json(times), None, None]
-
-            values.extend([rel_id, job_id])
             with transaction(conn):
+                if _wants_date_update:
+                    # Only one bound may be patched at a time -- fetch the other so
+                    # the STIX 2.1 stop_time > start_time constraint is checked
+                    # against the value that will actually be stored, not just
+                    # the one in this PATCH. Read and validated inside the
+                    # transaction, under the row lock (FOR UPDATE), not before it:
+                    # `_lock` is per process, and two PATCHes on the two bounds of
+                    # one relationship from two API processes could otherwise each
+                    # read the same pre-write row, each validate cleanly against
+                    # now-stale data, and the second UPDATE of times_json would drop
+                    # the first bound. The second PATCH waits here for the first to
+                    # commit, then reads what it stored. An HTTPException raised
+                    # below rolls the transaction back and releases the row.
+                    existing = conn.execute(
+                        "SELECT * FROM relationships WHERE id=? AND job_id=? FOR UPDATE",
+                        (rel_id, job_id),
+                    ).fetchone()
+                    if not existing:
+                        raise HTTPException(404, "Relationship not found")
+                    times = _stored_times(existing)
+                    if "start_time" in patch.model_fields_set:
+                        times = _with_bound(times, "start",
+                                            _parse_date_field(patch.start_time, "start_time"))
+                    if "stop_time" in patch.model_fields_set:
+                        times = _with_bound(times, "end",
+                                            _parse_date_field(patch.stop_time, "stop_time"))
+                    # The pair the export would see: the analyst's own bound when
+                    # there is one, else a verified one.
+                    def _effective(role: str) -> TemporalAssertion | None:
+                        mine = [a for a in times if a.role == role and a.origin == "analyst"]
+                        ok = [a for a in times if a.role == role and a.status == "verified"]
+                        pool = mine or ok
+                        return pool[0] if pool else None
+                    if _out_of_order(_effective("start"), _effective("end")):
+                        raise HTTPException(400, "stop_time must be later than start_time")
+                    # The legacy columns are folded into the assertions above and
+                    # cleared, so a row has one source of dates.
+                    updates += ["times_json=?", "start_time=?", "stop_time=?"]
+                    values += [times_to_json(times), None, None]
+
+                values.extend([rel_id, job_id])
                 if updates:
                     result = conn.execute(
                         f"UPDATE relationships SET {', '.join(updates)} WHERE id=? AND job_id=?",

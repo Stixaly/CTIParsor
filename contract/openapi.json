@@ -1793,6 +1793,16 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/bundle response:200 header:x-bundle-stale": {
+      "enum": [
+        "false",
+        "true"
+      ],
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
     "GET /api/jobs/{}/bundle response:200 header:x-bundle-validation": {
       "enum": [
         "unknown",
@@ -1825,6 +1835,16 @@
       ]
     },
     "GET /api/jobs/{}/bundle response:304 header:etag": {
+      "required": false,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/bundle response:304 header:x-bundle-stale": {
+      "enum": [
+        "false",
+        "true"
+      ],
       "required": false,
       "types": [
         "string"

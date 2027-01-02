@@ -109,6 +109,21 @@ Captured with Python 3.12 (`interleaved`, seed `13`, `pipeline_modified=False`, 
 
 On unchunked `direct` passages, replacing only the linear URL-interval scan with `bisect_right` leaves growth near-quadratic (`14.20x` → `15.97x` for `4N`) because unconditional suffix copying and offset-0 quote scanning dominate runtime. Guarding on the next delimiter character before slicing a bounded suffix and reusing precomputed sentence breaks brings `direct` growth down to `4.86x` (about `34x` faster at `N=800`) while keeping exact tuple parity. In `chunked` mode, Stage 1's 3,000-character chunk size already limits quadratic blow-up (`5.00x` / `4.30x`), yet `next_char_guard_before_copy` remains roughly `3.4x`–`3.9x` faster at `N=800`.
 
+## Decision: production code is not changed (2027-01-02)
+
+The pipeline calls `extract_entities` on chunks of at most 3,000 characters, never on a whole report ([pipeline/orchestrator.py](../../pipeline/orchestrator.py)). The three fixes were ported into a working copy of Stage 2 (interval bisection, next character read before any copy, sentence breaks computed once per passage) and the whole of `extract_entities(text, host_artifacts=False)` was timed, the old and the new module run alternately, 5 times each after a warm-up. Times are medians in seconds, with the minimum and maximum in brackets.
+
+| Input | Characters | Old | New | Change |
+| --- | ---: | ---: | ---: | ---: |
+| 63 chunks of 3,000 characters (3,200 entries) | 197,487 | 1.003 (0.973-1.984) | 1.004 (0.911-1.873) | none measurable |
+| one passage, 200 entries | 10,693 | 0.057 (0.055-0.065) | 0.059 (0.047-0.066) | none measurable |
+| one passage, 800 entries | 43,226 | 1.061 (0.999-1.169) | 0.948 (0.928-1.027) | -11 % |
+| one passage, 3,200 entries | 175,229 | 5.340 (4.920-6.089) | 4.109 (3.839-4.772) | -23 % |
+
+Entities, citations, offsets and refusal counts were identical on these texts and on 1,500 random passages. The gain exists only on passages the pipeline never sends: on chunks, the rest of `extract_entities` hides the pass, and the faster mirror above does not carry over. `#1413` keeps a change only when its gain exceeds the measurement noise, so the port is not merged. Measure again if the chunk size grows well above 10,000 characters, or if a caller sends whole reports.
+
+One machine, one session, shared with other heavy jobs (WSL2, 12 CPUs, Python 3.12.14, google-re2, `SKIP_HEAVY_MODELS=1`): compare the ratios, not the seconds. The port and its timing script are not in the repository.
+
 ## CLI Usage
 
 ```bash

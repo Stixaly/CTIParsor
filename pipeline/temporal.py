@@ -29,6 +29,7 @@ Standard library + pydantic only: the API imports this module.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -1194,11 +1195,13 @@ def analyst_assertion(role: str, raw: str) -> TemporalAssertion:
 def legacy_assertions(start: str | None, stop: str | None) -> list[TemporalAssertion]:
     """Rows written before ADR-0063 kept a padded timestamp: a 1 January may
     be a year.  They become assertions of unknown precision, never
-    re-interpreted, and never exported natively (§10)."""
+    re-interpreted, and never exported natively (§10).  They are made on each read, so
+    their id comes from what they say: a random one changed the bundle on each build (#1848)."""
     out: list[TemporalAssertion] = []
     for role, raw in (("start", start), ("end", stop)):
         if raw:
-            out.append(TemporalAssertion(role=role, time_text="", value=str(raw),  # type: ignore[arg-type]
+            out.append(TemporalAssertion(id=hashlib.sha256(f"legacy|{role}|{raw}".encode()).hexdigest()[:12],
+                                         role=role, time_text="", value=str(raw),  # type: ignore[arg-type]
                                          status="unresolved", reason="legacy",
                                          origin="legacy", anchor="none"))
     return out
