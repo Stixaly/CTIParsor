@@ -11780,6 +11780,13 @@
         "boolean"
       ]
     },
+    "POST /api/jobs/{}/rerun body.only_failed_passages": {
+      "default": false,
+      "required": false,
+      "types": [
+        "boolean"
+      ]
+    },
     "POST /api/jobs/{}/rerun body.run_config_overrides": {
       "required": false,
       "types": [
