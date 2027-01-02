@@ -38,6 +38,20 @@ def test_the_frontend_listens_only_to_recorded_events():
     assert listened <= set(SSE_EVENTS), f"not on the stream: {sorted(listened - set(SSE_EVENTS))}"
 
 
+# The stream's events that useSSE.ts does not listen to, each with its reason.
+NOT_LISTENED_TO = {
+    "connected": "the server sends it first to say the stream is open; the hook does nothing with it",
+}
+
+
+def test_the_frontend_listens_to_every_stream_event_but_the_ignored_ones():
+    listened = set(_LISTENER.findall(USE_SSE.read_text(encoding="utf-8")))
+    missing = set(SSE_EVENTS) - listened - set(NOT_LISTENED_TO)
+    assert not missing, f"on the stream, not listened to by useSSE.ts: {sorted(missing)}"
+    stale = set(NOT_LISTENED_TO) & listened
+    assert not stale, f"listened to by useSSE.ts, so no longer ignored: {sorted(stale)}"
+
+
 def test_the_code_emits_only_stored_types():
     """Every literal event type passed to emit_progress, or to the pipeline's progress hook, is a stored type."""
     emitted: set[str] = set()
