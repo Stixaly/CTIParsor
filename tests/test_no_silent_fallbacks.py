@@ -60,6 +60,10 @@ def _says_something(handler: ast.ExceptHandler) -> bool:
                 receiver = func.value
                 if isinstance(receiver, ast.Name) and receiver.id in _SAYING_RECEIVERS:
                     return True
+                # `self.led` is the same ledger, held by a build object (#1155).
+                if (isinstance(receiver, ast.Attribute) and isinstance(receiver.value, ast.Name)
+                        and receiver.value.id == "self" and receiver.attr in _SAYING_RECEIVERS):
+                    return True
     return False
 
 
@@ -110,3 +114,14 @@ def test_the_check_sees_a_silent_fallback(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(sys.modules[__name__], "_REPO", tmp_path)
     assert silent_handlers() == ["pipeline/m.py:4"]
+
+
+def test_a_ledger_held_by_self_says_something_and_another_attribute_does_not():
+    def says(call: str) -> bool:
+        tree = ast.parse(f"try:\n    work()\nexcept Exception:\n    {call}\n")
+        return _says_something(next(n for n in ast.walk(tree) if isinstance(n, ast.ExceptHandler)))
+
+    assert says('self.led.entity(name, "location", "dropped")')
+    assert not says("self.seen.add(name)")
+    assert not says("other.led.entity(name)")
+    assert not says("pass")
