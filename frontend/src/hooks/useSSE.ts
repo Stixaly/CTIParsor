@@ -1,12 +1,13 @@
 // Progress stream of one job. Opens an EventSource on /api/jobs/{id}/progress and
-// listens to `stage` (a progress event), `partial_graph` (a graph fragment) and `done`
-// (the end). The server sends `connected` first; the hook does not listen to it.
-// After MAX_ERRORS errors in a row the stream is given up with `lost` set, which is
-// not a success.
+// listens to `queued` (the job waits in the worker queue), `stage` (a progress event),
+// `partial_graph` (a graph fragment), `bundle_building` / `bundle_ready` (the bundle
+// rebuild of an async finalize) and `done` (the end). The server sends `connected` first;
+// the hook does not listen to it. After MAX_ERRORS errors in a row the stream is given up
+// with `lost` set, which is not a success.
 
 import { useEffect, useRef, useState } from 'react'
 import { checkSession } from '../api/client'
-import type { BundleBuildEvent, PartialGraphEvent, ProgressEvent } from '../types'
+import type { BundleBuildEvent, PartialGraphEvent, ProgressEvent, QueuedEvent } from '../types'
 
 // Maximum number of consecutive SSE errors before giving up on the stream.
 const MAX_ERRORS = 5
@@ -21,6 +22,9 @@ export function useSSE(jobId: string | null) {
   // pipeline's progress events: bundle_building / bundle_ready, with the job's
   // review_revision and bundle_review_revision as they stood.
   const [bundleEvents, setBundleEvents] = useState<{ type: 'bundle_building' | 'bundle_ready'; data: BundleBuildEvent }[]>([])
+  // The last `queued` event, kept apart from `events`: it is sent once, when the job enters
+  // the queue, and the pages read `events` as the stages' progress (#1868).
+  const [queued, setQueued] = useState<QueuedEvent | null>(null)
   const [done, setDone] = useState(false)
   // The stream was given up after repeated errors: `done` too, but the
   // pipeline's outcome is unknown, so it must not read as a success (#293).
@@ -33,6 +37,7 @@ export function useSSE(jobId: string | null) {
     setEvents([])
     setPartialGraphEvents([])
     setBundleEvents([])
+    setQueued(null)
     setDone(false)
     setLost(false)
     errorCountRef.current = 0
@@ -50,6 +55,16 @@ export function useSSE(jobId: string | null) {
       errorCountRef.current = 0
       try {
         keepLast(JSON.parse(e.data) as ProgressEvent)
+      } catch { /* ignore malformed data */ }
+    }
+
+    const handleQueued = (e: MessageEvent) => {
+      errorCountRef.current = 0
+      try {
+        const { position } = JSON.parse(e.data) as { position?: unknown }
+        // Only a positive whole number is a position; anything else leaves it unknown.
+        const usable = typeof position === 'number' && Number.isInteger(position) && position > 0
+        setQueued({ position: usable ? position : null })
       } catch { /* ignore malformed data */ }
     }
 
@@ -81,6 +96,7 @@ export function useSSE(jobId: string | null) {
     const onBundleBuilding = handleBundle('bundle_building')
     const onBundleReady = handleBundle('bundle_ready')
 
+    es.addEventListener('queued', handleQueued)
     es.addEventListener('stage', handleStage)
     es.addEventListener('done', handleDone)
     es.addEventListener('partial_graph', handlePartialGraph)
@@ -109,6 +125,7 @@ export function useSSE(jobId: string | null) {
     }
 
     return () => {
+      es.removeEventListener('queued', handleQueued)
       es.removeEventListener('stage', handleStage)
       es.removeEventListener('done', handleDone)
       es.removeEventListener('partial_graph', handlePartialGraph)
@@ -122,5 +139,5 @@ export function useSSE(jobId: string | null) {
 
   const lastBundleReady = bundleEvents.filter(e => e.type === 'bundle_ready').slice(-1)[0]?.data ?? null
 
-  return { events, done, lost, latestStage, partialGraphEvents, bundleEvents, lastBundleReady }
+  return { events, done, lost, latestStage, partialGraphEvents, bundleEvents, lastBundleReady, queued }
 }

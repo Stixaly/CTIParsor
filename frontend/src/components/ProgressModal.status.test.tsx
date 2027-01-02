@@ -5,7 +5,11 @@ import ProgressModal from './ProgressModal'
 // What the dialog says about a run that did not succeed: a failed stage is not
 // ticked green (#347), and a stream lost after repeated errors is not a
 // success (#293).
-const sse = vi.hoisted(() => ({ value: { events: [] as object[], done: false, lost: false, partialGraphEvents: [] } }))
+type SseValue = {
+  events: object[]; done: boolean; lost: boolean; partialGraphEvents: object[]
+  queued?: { position: number | null } | null
+}
+const sse = vi.hoisted(() => ({ value: { events: [], done: false, lost: false, partialGraphEvents: [] } as SseValue }))
 vi.mock('../hooks/useSSE', () => ({ useSSE: () => sse.value }))
 vi.mock('./graph/GraphCanvas', () => ({ default: () => null }))
 
@@ -100,5 +104,57 @@ describe('ProgressModal — a sub-stage id (#882)', () => {
     expect(container.querySelectorAll('.lucide-circle-check-big, .lucide-check-circle-2, .lucide-circle-check').length)
       .toBe(1)
     expect(container.innerHTML).not.toContain('NaN')
+  })
+})
+
+// #1868: a job that waits in the queue says so; no stage is shown as running meanwhile.
+describe('ProgressModal — a job waiting in the queue (#1868)', () => {
+  it('says the report waits, and where it was in the queue when it was added', () => {
+    sse.value = { events: [], done: false, lost: false, partialGraphEvents: [], queued: { position: 3 } }
+    const { container } = render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting in the queue (position 3 when it was added)')
+    expect(screen.queryByText(/Running pipeline/)).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.animate-spin').length).toBe(0)
+  })
+
+  it('says the report waits, without a position, when no usable position came', () => {
+    sse.value = { events: [], done: false, lost: false, partialGraphEvents: [], queued: { position: null } }
+    const { container } = render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Waiting in the queue$/)
+    expect(screen.queryByText(/Running pipeline/)).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.animate-spin').length).toBe(0)
+  })
+
+  it('shows the stages once a stage event arrives, as it does without a queue', () => {
+    sse.value = {
+      events: [{ stage: 1, chars: 10, chunks: 1 }], done: false, lost: false, partialGraphEvents: [],
+      queued: { position: 3 },
+    }
+    render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.queryByText(/Waiting in the queue/)).not.toBeInTheDocument()
+    expect(screen.getByText('Running pipeline…')).toBeInTheDocument()
+    expect(screen.getByText('10 chars → 1 chunks')).toBeInTheDocument()
+  })
+
+  it('stops waiting when the worker takes the job, before any stage number', () => {
+    sse.value = {
+      events: [{ label: 'Processing started' }], done: false, lost: false, partialGraphEvents: [],
+      queued: { position: 3 },
+    }
+    render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.queryByText(/Waiting in the queue/)).not.toBeInTheDocument()
+    expect(screen.getByText('Running pipeline…')).toBeInTheDocument()
+  })
+
+  it.each([
+    ['the run failed', [{ status: 'failed' }], false, /Pipeline failed/],
+    ['the run was cancelled', [{ status: 'cancelled' }], false, /Cancelled — the run stopped/],
+    ['the run completed', [{ status: 'completed' }], false, /Complete — ready for review/],
+    ['the stream was lost', [], true, /Lost the connection to the progress stream/],
+  ])('leaves the end of a queued job unchanged when %s', (_why, events, lost, text) => {
+    sse.value = { events, done: true, lost, partialGraphEvents: [], queued: { position: 3 } }
+    render(<ProgressModal jobId="j" filename="a.txt" onClose={() => {}} />)
+    expect(screen.getByText(text)).toBeInTheDocument()
+    expect(screen.queryByText(/Waiting in the queue/)).not.toBeInTheDocument()
   })
 })

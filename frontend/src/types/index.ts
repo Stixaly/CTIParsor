@@ -826,6 +826,13 @@ export interface PartialGraphEvent extends ProgressEvent {
   links?: { source: string; target: string; type: string }[]
 }
 
+/** The `queued` SSE event, sent once when the job enters the worker queue (#1868). `position`
+ *  is where the job stood when it was added, not where it stands now; null when the server
+ *  sent no positive integer. */
+export interface QueuedEvent {
+  position: number | null
+}
+
 export interface StixObject {
   id: string
   type: string
