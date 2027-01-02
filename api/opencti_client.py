@@ -60,7 +60,7 @@ from urllib.parse import urljoin, urlsplit, urlunsplit
 import httpx
 
 from api.logging_config import get_logger
-from pipeline.baseline_stix import _KNOWN_MARKINGS, _looks_like_level, _marking_states
+from pipeline.baseline_stix import _KNOWN_MARKINGS, _level_in, _looks_like_level, _marking_states
 from pipeline.env_flags import env_float, env_int
 from pipeline.stix_ids import js_trim
 
@@ -217,6 +217,7 @@ _IDENTITY_CLASS = {"organization": "Organization", "individual": "Individual",
                    "system": "System", "sector": "Sector", "group": "Organization"}
 _SRO_ADD = "mutation($input: StixCoreRelationshipAddInput!){ stixCoreRelationshipAdd(input:$input){ id } }"
 _MARKING_ADD = "mutation($input: MarkingDefinitionAddInput!){ markingDefinitionAdd(input:$input){ id } }"
+_MARKING_KNOWN = "query($id: String!){ markingDefinition(id:$id){ id } }"
 _LABEL_ADD = "mutation($input: LabelAddInput!){ labelAdd(input:$input){ id } }"
 _EXTREF_ADD = "mutation($input: ExternalReferenceAddInput!){ externalReferenceAdd(input:$input){ id } }"
 
@@ -875,16 +876,19 @@ def _marking_input(obj: dict) -> dict | None:
         inp["created"] = obj["created"]
     if obj.get("modified"):
         inp["modified"] = obj["modified"]
+    definition = obj.get("definition")
     states = _marking_states(obj)
     if len(states) > 1:
         return None                                # half of a restriction is never dropped silently
     if states:
-        definition_type, text, order, color = _PLATFORM_DEFINITIONS[next(iter(states))]
-        inp.update(definition_type=definition_type, definition=text, x_opencti_order=order, x_opencti_color=color)
+        statement = definition.get("statement") if isinstance(definition, dict) else None
+        if isinstance(statement, str) and statement.strip() and _level_in(statement) is None:
+            return None                            # says more than its level: sending the level alone drops it
+        own_type, own_text, order, color = _PLATFORM_DEFINITIONS[next(iter(states))]
+        inp.update(definition_type=own_type, definition=own_text, x_opencti_order=order, x_opencti_color=color)
         return inp
     if _looks_like_level(obj):
         return None                                # presents itself as a TLP or a PAP, and states no level
-    definition = obj.get("definition")
     definition_type = obj.get("definition_type")
     if not isinstance(definition_type, str) or not definition_type:
         definition_type = "statement"
@@ -1257,6 +1261,13 @@ class OpenCTIClient:
         """The platform UI page of a draft workspace: <base>/dashboard/drafts/<id>."""
         return urlunsplit((self._dest.scheme, _netloc(self._dest), f"/dashboard/drafts/{draft_id}", "", ""))
 
+    def _holds_marking(self, marking_id: str, extra_headers: dict[str, str] | None) -> bool:
+        """Does the destination already hold this marking?  No when its answer does not say so."""
+        answer = self.graphql(_MARKING_KNOWN, {"id": marking_id}, extra_headers=extra_headers)
+        data = answer.get("data") if isinstance(answer, dict) and not answer.get("errors") else None
+        known = data.get("markingDefinition") if isinstance(data, dict) else None
+        return isinstance(known, dict) and bool(known.get("id"))
+
     def push_bundle(self, bundle: bytes, *, draft_id: str | None = None) -> dict:
         """Import every object of the bundle, one typed mutation each, meta objects
         and containers before relationships.  Returns the partial result:
@@ -1294,9 +1305,26 @@ class OpenCTIClient:
             return 1
 
         result: dict[str, Any] = {"objects": len(objects), "imported": [], "skipped": [], "refused": []}
+        # Ids of the markings the destination does not hold after this push.  OpenCTI ignores an
+        # unresolved objectMarking id, so an object carrying one would be created unrestricted:
+        # such an object is refused too (#1873).
+        refused_markings: set[str] = set()
+
+        def refuse(obj: dict, error: str) -> None:
+            result["refused"].append({"id": obj.get("id"), "type": obj.get("type"), "error": error})
+            marking_id = obj.get("id")
+            # A token without the right to write markings is refused one the destination already holds.
+            if (obj.get("type") == "marking-definition" and isinstance(marking_id, str)
+                    and not self._holds_marking(marking_id, extra_headers)):
+                refused_markings.add(marking_id)
+
         for obj in sorted(objects, key=rank):          # stable: bundle order within a rank
             if not isinstance(obj, dict):
                 result["refused"].append({"id": None, "type": None, "error": "not an object"})
+                continue
+            refs = obj.get("object_marking_refs")
+            if isinstance(refs, list) and any(isinstance(ref, str) and ref in refused_markings for ref in refs):
+                refuse(obj, "one of its markings was not imported")
                 continue
             built = _mutation_for(obj)
             if built is None:
@@ -1304,8 +1332,7 @@ class OpenCTIClient:
                     result["skipped"].append({"id": obj.get("id"), "type": obj.get("type"),
                                               "reason": "marking shipped by the platform"})
                 elif obj.get("type") == "marking-definition":
-                    result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
-                                              "error": "the marking's level or definition cannot be read"})
+                    refuse(obj, "the marking's level or definition cannot be read")
                 else:
                     result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
                                               "error": "unsupported type or missing required field"})
@@ -1314,11 +1341,9 @@ class OpenCTIClient:
             # a transport failure raises and the caller retries the whole push
             answer = self.graphql(query, variables, extra_headers=extra_headers)
             if not isinstance(answer, dict):
-                result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
-                                          "error": "the answer is not a GraphQL object"})
+                refuse(obj, "the answer is not a GraphQL object")
             elif answer.get("errors"):
-                result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
-                                          "error": self._masked(_first_error(answer))[:300]})
+                refuse(obj, self._masked(_first_error(answer))[:300])
             else:
                 # A 200 whose mutation field is null (or carries no id) is a refusal
                 # of the destination, not an import (#1092): it is counted apart, in
@@ -1331,8 +1356,7 @@ class OpenCTIClient:
                     reason = ("the mutation returned null — the destination refused the object"
                               if value is None else
                               "the mutation returned no id — the destination refused the object")
-                    result["refused"].append({"id": obj.get("id"), "type": obj.get("type"),
-                                              "error": reason})
+                    refuse(obj, reason)
         return result
 
 

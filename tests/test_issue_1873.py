@@ -14,6 +14,7 @@ Pure unit tests on opencti_client: a loopback client whose `graphql` is a record
 from __future__ import annotations
 
 import json
+import uuid
 
 import pytest
 
@@ -60,12 +61,15 @@ ALLOWED_INPUT_FIELDS = frozenset({
 
 @pytest.fixture()
 def client(monkeypatch):
-    """A client on loopback whose GraphQL calls are recorded, none sent."""
+    """A client on loopback whose mutations are recorded, none sent; the destination holds no
+    marking of ours."""
     monkeypatch.setenv("OPENCTI_DEV_ALLOWLIST", "127.0.0.1")
     client = OpenCTIClient("http://127.0.0.1:8080", token="test-token")
     calls: list[tuple[str, dict]] = []
 
     def graphql(query, variables, **kwargs):
+        if query.startswith("query"):
+            return {"data": {"markingDefinition": None}}
         calls.append((query, variables))
         return {"data": {"markingDefinitionAdd": {"id": "ok-1"}}}
 
@@ -87,8 +91,15 @@ def _marking(**fields) -> dict:
 
 
 def _oasis(marking_id: str, level: str) -> dict:
-    return _marking(id=marking_id, definition_type="statement", definition={"statement": "TLP 2.0"},
+    return _marking(id=marking_id, definition_type="statement",
                     extensions={TLP_2_0_EXTENSION: {"extension_type": "property-extension", "tlp_2_0": level}})
+
+
+def _identity(name: str, **fields) -> dict:
+    identity = {"type": "identity", "id": f"identity--{uuid.uuid5(uuid.NAMESPACE_URL, 'ctiparsor-test/' + name)}",
+                "name": name, "identity_class": "organization"}
+    identity.update(fields)
+    return identity
 
 
 # ── The platform's own markings are skipped, whatever the level ──────────────
@@ -214,3 +225,110 @@ def test_the_input_of_a_marking_holds_only_the_allowed_fields(client):
     assert len(calls) == len(objects)
     for _query, variables in calls:
         assert set(variables["input"]) <= ALLOWED_INPUT_FIELDS
+
+
+# ── A marking that says more than its level is refused ───────────────────────
+
+def test_a_level_marking_that_says_more_is_refused_without_a_call(client):
+    c, calls = client
+    marking = _marking(definition_type="statement", name="TLP:CLEAR",
+                       definition={"statement": "Do not share outside the CERT"})
+
+    result = _push(c, marking)
+
+    assert calls == []
+    assert result["imported"] == [] and len(result["refused"]) == 1
+    assert result["refused"][0]["error"] == "the marking's level or definition cannot be read"
+
+
+@pytest.mark.parametrize("statement, kind, text, order", [
+    ("TLP:AMBER", "TLP", "TLP:AMBER", 3),
+    ("PAP:AMBER", "PAP", "PAP:AMBER", 3),
+])
+def test_a_statement_that_is_only_a_level_is_sent_as_the_platform_marking(client, statement, kind, text, order):
+    c, calls = client
+
+    result = _push(c, _marking(definition_type="statement", definition={"statement": statement}))
+
+    assert result["refused"] == []
+    inp = calls[0][1]["input"]
+    assert (inp["definition_type"], inp["definition"], inp["x_opencti_order"]) == (kind, text, order)
+
+
+# ── An object carrying a marking that was not imported is refused ────────────
+
+def test_an_object_carrying_a_marking_refused_by_us_is_not_sent(client):
+    c, calls = client
+    bad = _marking(id="marking-definition--00000000-0000-4000-8000-00000000aaa1",
+                   definition_type="tlp", definition={"tlp": "purple"})
+    carrying = _identity("Carrying", object_marking_refs=[bad["id"]])
+    clean = _identity("Clean")
+
+    result = _push(c, bad, carrying, clean)
+
+    assert [r["id"] for r in result["refused"]] == [bad["id"], carrying["id"]]
+    assert result["refused"][1]["error"] == "one of its markings was not imported"
+    assert result["imported"] == [clean["id"]]
+    assert [v["input"]["stix_id"] for _q, v in calls] == [clean["id"]]
+
+
+def test_an_object_carrying_a_marking_refused_by_the_destination_is_not_sent(client, monkeypatch):
+    c, calls = client
+    marking = _marking(id="marking-definition--00000000-0000-4000-8000-00000000aaa2",
+                       definition_type="statement", definition={"statement": "Internal use only"})
+    carrying = _identity("Refused marking carrier", object_marking_refs=[marking["id"]])
+    clean = _identity("Clean again")
+
+    def refusing(query, variables, **kwargs):
+        if query.startswith("query"):
+            return {"data": {"markingDefinition": None}}
+        calls.append((query, variables))
+        if "markingDefinitionAdd" in query:
+            return {"data": {"markingDefinitionAdd": None}}
+        return {"data": {"identityAdd": {"id": "ok-1"}}}
+
+    monkeypatch.setattr(c, "graphql", refusing)
+    result = _push(c, marking, carrying, clean)
+
+    assert [r["id"] for r in result["refused"]] == [marking["id"], carrying["id"]]
+    assert result["imported"] == [clean["id"]]
+    assert [v["input"]["stix_id"] for _q, v in calls] == [marking["id"], clean["id"]]
+
+
+@pytest.mark.parametrize("lookup, sent", [
+    ({"data": {"markingDefinition": {"id": "internal-1"}}}, True),
+    ({"data": {"markingDefinition": None}}, False),
+    ({"errors": [{"message": "forbidden"}], "data": {"markingDefinition": {"id": "internal-1"}}}, False),
+    (["not an object"], False),
+])
+def test_an_object_is_sent_when_the_destination_already_holds_its_refused_marking(client, monkeypatch, lookup, sent):
+    """A token without the right to write markings: the add is refused, the marking is there."""
+    c, _calls = client
+    marking = _marking(definition_type="statement", definition={"statement": "Internal use only"})
+    carrying = _identity("Held marking carrier", object_marking_refs=[marking["id"]])
+
+    def graphql(query, variables, **kwargs):
+        if query.startswith("query"):
+            assert variables == {"id": marking["id"]}
+            return lookup
+        if "markingDefinitionAdd" in query:
+            return {"errors": [{"message": "You are not allowed to do this."}]}
+        return {"data": {"identityAdd": {"id": "ok-1"}}}
+
+    monkeypatch.setattr(c, "graphql", graphql)
+    result = _push(c, marking, carrying)
+
+    assert marking["id"] in [r["id"] for r in result["refused"]]
+    assert (carrying["id"] in result["imported"]) is sent
+
+
+@pytest.mark.parametrize("refs", ["marking-definition--x", [1, None, {"x": 1}], {"a": 1}])
+def test_malformed_object_marking_refs_do_not_raise(client, refs):
+    c, calls = client
+    identity = _identity("Malformed refs", object_marking_refs=refs)
+
+    result = _push(c, identity)
+
+    assert result["refused"] == []
+    assert result["imported"] == [identity["id"]]
+    assert len(calls) == 1
