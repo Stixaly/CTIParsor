@@ -63,6 +63,8 @@ PERMISSIONS: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs/{job_id}/bundle/signed"): "analyst",
     ("GET", "/api/jobs/{job_id}/bundle/ledger"): "reader",
     ("GET", "/api/jobs/{job_id}/bundle/lint"): "reader",
+    # #1394: the review's unlinked-malware filter reads the bundle the lint reads
+    ("GET", "/api/jobs/{job_id}/review/unlinked-malware"): "reader",
     ("GET", "/api/jobs/{job_id}/summary"): "reader",
     ("GET", "/api/jobs/{job_id}/navigator"): "reader",
     ("GET", "/api/jobs/{job_id}/bundle/meta"): "reader",

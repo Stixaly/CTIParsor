@@ -276,6 +276,21 @@ def _ledger_parts(ledger: object) -> tuple[dict[str, str], list[tuple[str, str, 
     return origins, downgrades
 
 
+def linked_ids(objects_by_id: dict[str, tuple[str, dict]]) -> set[str]:
+    """The ids a relationship or a sighting names: L06 counts them as linked.  #1394 reads the same set, so
+    the review's unlinked-malware filter and this rule agree on what is related."""
+    linked: set[str] = set()
+    for kind, obj in objects_by_id.values():
+        if kind == "relationship":
+            source, verb, target = (_text(obj.get(key)) for key in ("source_ref", "relationship_type", "target_ref"))
+            if source and verb and target:
+                linked.update((source, target))
+        elif kind == "sighting":
+            for field in ("sighting_of_ref", "where_sighted_refs", "observed_data_refs"):
+                linked.update(_references(field, obj.get(field)))
+    return linked
+
+
 def lint_bundle(bundle: object, ledger: object) -> LintResult:
     """Index the bundle and check each distinct object. Neither input is modified."""
     found = _Findings()
@@ -326,7 +341,6 @@ def lint_bundle(bundle: object, ledger: object) -> LintResult:
     triples: dict[tuple[str, str, str], str] = {}
     references: list[tuple[str, str, str]] = []
     referenced: set[str] = set()
-    linked: set[str] = set()
     based_on: list[tuple[str, str]] = []
     unparsable = 0
 
@@ -369,16 +383,12 @@ def lint_bundle(bundle: object, ledger: object) -> LintResult:
                     if inverse is not None:
                         found.add("L05", "info", "Same relationship verb in the opposite direction.", inverse, oid)
                     triples[triple] = oid
-                    linked.update((source, target))
                     if verb == "based-on":
                         based_on.append((source, target))
             origin = origins.get(oid) if origins is not None else None
             if (origins is not None and origin != "baseline" and origin not in _INFERENCE_ORIGINS
                     and not _text(obj.get("x_evidence_label")).strip()):
                 found.add("L08", "info", "Relationship has no evidence label or recorded inference origin.", oid)
-        elif kind == "sighting":
-            for field in ("sighting_of_ref", "where_sighted_refs", "observed_data_refs"):
-                linked.update(_references(field, obj.get(field)))
 
     for oid, field, ref in references:
         if ref not in objects_by_id:
@@ -386,6 +396,7 @@ def lint_bundle(bundle: object, ledger: object) -> LintResult:
     indicators_with_sco = {
         source for source, target in based_on if target in objects_by_id and objects_by_id[target][0] in SCO_TYPES
     }
+    linked = linked_ids(objects_by_id)
     for oid, (kind, obj) in objects_by_id.items():
         if kind == "indicator" and obj.get("pattern_type") == "stix" and oid not in indicators_with_sco:
             found.add("L06", "info", "Indicator has no based-on relationship to an observable.", oid)
