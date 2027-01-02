@@ -395,16 +395,26 @@ def _update_locked(conn, job_id: str, entity_id: str, patch: EntityPatch) -> dic
                 f"AND lower(btrim({col}))=lower(btrim(?)) AND {_not_imported_sql()}",
                 (patch.value, job_id, row["value"], *baseline_stix.IMPORTED),
             )
+    decided = 0
     if decide:
+        where = f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?"
+        rec_params: tuple[Any, ...] = (entity_id, job_id)
+        if not confirms and origin == decisions.HUMAN_BULK:
+            accepted_db_val = None if accepted is None else (1 if accepted else 0)
+            where += " AND accepted IS DISTINCT FROM ?"
+            rec_params = (entity_id, job_id, accepted_db_val)
         decided = decisions.record(
-            conn, "entity",
-            f"id=? AND job_id=? AND {decisions.STILL_UNREAD}" if confirms else "id=? AND job_id=?",
-            (entity_id, job_id),
+            conn, "entity", where, rec_params,
             accepted=accepted, origin=origin, decided_at=now_iso(),
         )
         if decided == 0 and not confirms:
-            raise HTTPException(404, "Entity not found or was deleted")
-    renew_retention(conn, job_id)
+            exists = conn.execute(
+                "SELECT 1 FROM entities WHERE id=? AND job_id=?", (entity_id, job_id)
+            ).fetchone()
+            if exists is None:
+                raise HTTPException(404, "Entity not found or was deleted")
+    if updates or decided:
+        renew_retention(conn, job_id)
     updated = conn.execute(
         "SELECT * FROM entities WHERE id=? AND job_id=?", (entity_id, job_id)
     ).fetchone()
@@ -474,9 +484,17 @@ def bulk_update_entities(job_id: str, body: BulkPatch):
         False if body.action == "reject" else
         None      # reset
     )
+    accepted_db_val = None if accepted_val is None else (1 if accepted_val else 0)
 
-    # Only touch pending rows unless the caller explicitly asked for "all"
-    scope_clause = "AND accepted IS NULL" if body.scope == "pending" else ""
+    # Only touch pending rows unless the caller explicitly asked for "all".
+    # For scope="all", skip rows whose accepted value already matches so a bulk
+    # action never rewrites decision_origin on already-decided rows (#1875).
+    if body.scope == "pending":
+        scope_clause = "AND accepted IS NULL"
+        scope_params: tuple[Any, ...] = ()
+    else:
+        scope_clause = "AND accepted IS DISTINCT FROM ?"
+        scope_params = (accepted_db_val,)
     # A row the pipeline held back (ADR-0082) is accepted one card at a time,
     # by someone who read why: never by a click over a whole type.
     if body.action == "accept":
@@ -490,7 +508,7 @@ def bulk_update_entities(job_id: str, body: BulkPatch):
                 # analyst saw is incomplete and the action is refused, writing nothing.
                 eligible = int(conn.execute(
                     f"SELECT count(*) AS n FROM entities WHERE job_id=? AND entity_type=? {scope_clause}",
-                    (job_id, body.entity_type),
+                    (job_id, body.entity_type, *scope_params),
                 ).fetchone()["n"])
                 _refuse_truncated_list(
                     conn, job_id,
@@ -499,7 +517,7 @@ def bulk_update_entities(job_id: str, body: BulkPatch):
                 )
                 updated = decisions.record(
                     conn, "entity", f"job_id=? AND entity_type=? {scope_clause}",
-                    (job_id, body.entity_type),
+                    (job_id, body.entity_type, *scope_params),
                     accepted=accepted_val, origin=decisions.HUMAN_BULK, decided_at=now_iso(),
                 )
                 if updated:
