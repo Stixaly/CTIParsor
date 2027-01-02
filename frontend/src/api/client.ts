@@ -4,7 +4,7 @@
 // STIX schemas refused becomes BundleRefusedError, any other status an Error whose
 // message starts with the status code. Job and entity ids in paths are URL-encoded here.
 
-import type { Job, JobPriority, ReportSource, ReportSourceChange, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
+import type { Job, JobPriority, ReportSource, ReportSourceChange, Entity, TextSelection, Relationship, StixBundle, BundleLedger, BundleLint, BundleMeta, BundleStatus, UnlinkedMalware, FinalizeAccepted, CancelResult, ExportMode, JobFunnel, CoverageResult, CoverageRule, CoverageReportRules, DetectionProposals, DetectionCorpus, CorpusConfig, CorpusRebuildSummary, CorpusSyncResult, FormatInfo, ExportFacets, ExportSelection, ExportAxis, LastRun, RuleLookupResult, ThresholdsInfo, AttackIndex, MitreEntry, BaselineIntake, BaselineStatus, EgressPreview, InferenceTestRequested, InferenceTestStatus, LlmDiagnostic, SearchPage, RerunRequest, RerunResult, JobComparison, DestinationChoice, ExportPreview, ExportResult } from '../types'
 
 import { sessionEnded, withCsrf } from './session'
 import { cacheBundle, dropBundle, cachedBundle, bundleEpoch } from './bundleCache'
@@ -405,6 +405,9 @@ export const fetchBundleLedger = async (id: string): Promise<BundleLedger | null
   }
 }
 export const fetchBundleLint = (id: string) => req<BundleLint>(`/jobs/${encodeURIComponent(id)}/bundle/lint`)
+/** The malware rows no relationship of the stored bundle cites, or why that is not known (#1394). */
+export const fetchUnlinkedMalware = (id: string) =>
+  req<UnlinkedMalware>(`/jobs/${encodeURIComponent(id)}/review/unlinked-malware`)
 
 /** Per-stage volumes of one report (ADR-0109): sorties et retraits par raison par
  *  étape, sans gold — shown on the report page.  Resolves to null when the job has

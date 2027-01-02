@@ -46,6 +46,7 @@ from api.response_models.jobs import (
     PriorityResult,
     ReportSource,
     StatusResult,
+    UnlinkedMalware,
 )
 from api.routes._common import if_none_match_matches, refuse_nul_id, require_job, storable_text, stored_extraction_scope
 from api.worker import (
@@ -69,6 +70,7 @@ from pipeline.summary import (
     summary_filename,
     summary_filename_ascii,
 )
+from pipeline.unlinked import unlinked_malware
 
 logger = get_logger(__name__)
 
@@ -1732,6 +1734,40 @@ def get_bundle_lint(request: Request, response: Response, job_id: str) -> LintRe
     except (ValueError, RecursionError):
         ledger = {}  # Bad ledger; the remaining rules can still run.
     return lint_bundle(bundle, ledger)
+
+
+@router.get(
+    "/{job_id}/review/unlinked-malware", response_model=UnlinkedMalware, response_model_exclude_unset=True,
+    responses={
+        404: {"description": "Job not found."},
+        429: {"description": "Rate limit exceeded (10 requests per minute)."},
+    },
+)
+@limiter.limit("10/minute")
+def get_unlinked_malware(request: Request, response: Response, job_id: str) -> UnlinkedMalware:
+    """The malware rows of the review that no relationship of the stored bundle cites (#1394).
+
+    Answers `suspended` with a reason when the signal is not reliable: no bundle, a stale or invalid one, no
+    usable ledger, or a Stage 3 (or document pass) that did not run, failed or was cut.  The bundle, the
+    ledger, the stage report and the rows are read in one snapshot.  Nothing is written."""
+    with get_conn() as conn:
+        with transaction(conn, snapshot=True):
+            row = conn.execute(
+                "SELECT run_config_json, bundle_json, bundle_ledger_json, bundle_validation FROM jobs WHERE id=?",
+                (job_id,),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "Job not found")
+            stale = bundle_is_stale(conn, job_id)
+            entities = conn.execute(
+                "SELECT id, value, entity_type, accepted FROM entities WHERE job_id=? ORDER BY id", (job_id,),
+            ).fetchall()
+    response.headers["Cache-Control"] = "no-store"
+    return UnlinkedMalware(**unlinked_malware(
+        bundle_json=row["bundle_json"], ledger_json=row["bundle_ledger_json"],
+        validation=row["bundle_validation"], stale=stale,
+        stages=_stage_report(row["run_config_json"]), rows=entities,
+    ))
 
 
 # The printable summary's page policy, also set as a <meta> in the HTML itself:

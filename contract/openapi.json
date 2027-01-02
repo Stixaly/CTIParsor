@@ -5068,6 +5068,58 @@
         "string"
       ]
     },
+    "GET /api/jobs/{}/review/unlinked-malware": {
+      "deprecated": false
+    },
+    "GET /api/jobs/{}/review/unlinked-malware param:path:0": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:200": {
+      "media": [
+        "application/json"
+      ],
+      "types": [
+        "object"
+      ]
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:200.entity_ids": {
+      "required": true,
+      "types": [
+        "array"
+      ]
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:200.entity_ids[]": {
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:200.reason": {
+      "required": true,
+      "types": [
+        "null",
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:200.status": {
+      "enum": [
+        "ok",
+        "suspended"
+      ],
+      "required": true,
+      "types": [
+        "string"
+      ]
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:404": {
+      "media": []
+    },
+    "GET /api/jobs/{}/review/unlinked-malware response:429": {
+      "media": []
+    },
     "GET /api/jobs/{}/source": {
       "deprecated": false
     },

@@ -19,7 +19,7 @@ import {
   finalizeJob, finalizeJobQuick, sourceUrl, bulkUpdateEntities,
   fetchCoverageReportRules, detectionsExportUrl,
   errorDetail, fetchThresholds, BundleRefusedError, apiFetch, fetchBundleMeta, fetchBundle, downloadSignedBundle,
-  fetchBundleStatus, waitForBundleCurrent, fetchBundleLedger,
+  fetchBundleStatus, waitForBundleCurrent, fetchBundleLedger, fetchUnlinkedMalware,
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
@@ -40,7 +40,7 @@ import { filterOf, passageLabel, unreadPassages, type PassageFilter, type Passag
 import RunDetails from '../components/review/RunDetails'
 import SourceInfo from '../components/review/SourceInfo'
 import { RemovalAudit } from '../components/review/StageVolumes'
-import TypeRail from '../components/review/TypeRail'
+import TypeRail, { type UnlinkedBlock } from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
 import DetectionsPanel from '../components/review/DetectionsPanel'
 import Marginalia from '../components/review/Marginalia'
@@ -309,6 +309,15 @@ export default function Review() {
     retry: false,
   })
 
+  // #1394: the malware rows no relationship of the stored bundle cites, or why that is not known.
+  // Refetched with bundleMeta (see the invalidations below); a suspended answer is not an error.
+  const { data: unlinked, isError: unlinkedFailed } = useQuery({
+    queryKey: ['unlinked-malware', jobId],
+    queryFn: () => fetchUnlinkedMalware(jobId!),
+    enabled: !!jobId,
+    retry: false,
+  })
+
   // ── local entity state ───────────────────────────────────────────────────
   // ADR-0058: opening this page used to write accepted=true for every entity
   // at or above 90 %, through the same PATCH an analyst's click uses, so the
@@ -383,6 +392,8 @@ export default function Review() {
   const [focusedId, setFocusedId] = useState<string | null>(null)
   const [hoverEntity, setHoverEntity] = useState<HoverTarget | null>(null)
   const [activeTypes, setActiveTypes] = useState<string[]>([])
+  // #1394: show only the malware no relationship of the bundle cites (read on the server).
+  const [unlinkedOnly, setUnlinkedOnly] = useState(false)
   const [drawer, setDrawer] = useState<Drawer | null>(null)
   const [kbdOpen, setKbdOpen] = useState(false)
   const [finalizing, setFinalizing] = useState(false)
@@ -506,7 +517,7 @@ export default function Review() {
             if (!alive || signal.aborted || bundleStatusSeqRef.current !== mySeq || editSeqRef.current !== seq) return
             if (!current) return
             setBundleStale(false)
-            for (const key of ['bundle', 'bundle-ledger', 'bundleMeta']) qc.invalidateQueries({ queryKey: [key, jobId] })
+            for (const key of ['bundle', 'bundle-ledger', 'bundleMeta', 'unlinked-malware']) qc.invalidateQueries({ queryKey: [key, jobId] })
           })().catch(() => { /* the page was left: nothing new is claimed */ })
         }
       })
@@ -535,9 +546,27 @@ export default function Review() {
   }, [])
 
   // ── derived ─────────────────────────────────────────────────────────────
-  const docEntities = useMemo(() =>
-    activeTypes.length === 0 ? localEntities : localEntities.filter(e => activeTypes.includes(e.entity_type)),
-  [localEntities, activeTypes])
+  // #1394 — the malware filter is usable only for the bundle the page shows: a decision since the build
+  // (bundleStale) or a suspended answer makes it unavailable, and the filter then turns off.
+  // A cut entity list (#1402) or a failed request makes it unavailable too.
+  const unlinkedSuspended: UnlinkedBlock | null =
+    unlinkedFailed ? 'request_failed'
+      : !unlinked ? null
+        : unlinked.status === 'suspended' ? (unlinked.reason ?? 'relations_unknown')
+          : bundleStale ? 'bundle_stale'
+            : entitiesTruncated ? 'list_truncated' : null
+  const unlinkedFilter = unlinkedOnly && unlinked?.status === 'ok' && !unlinkedSuspended
+  const unlinkedIds = useMemo(
+    () => new Set(unlinked?.status === 'ok' ? unlinked.entity_ids : []),
+  [unlinked])
+  useEffect(() => {
+    if (unlinkedSuspended && unlinkedOnly) setUnlinkedOnly(false)
+  }, [unlinkedSuspended, unlinkedOnly])
+
+  const docEntities = useMemo(() => {
+    const byType = activeTypes.length === 0 ? localEntities : localEntities.filter(e => activeTypes.includes(e.entity_type))
+    return unlinkedFilter ? byType.filter(e => unlinkedIds.has(e.id)) : byType
+  }, [localEntities, activeTypes, unlinkedFilter, unlinkedIds])
 
   const counts = useMemo(() => ({
     pending:  localEntities.filter(e => e.accepted === null).length,
@@ -1112,6 +1141,7 @@ export default function Review() {
       // #1261: the validation badge and the Export to OpenCTI button read the
       // bundle meta (verdict, unreviewed counts) — refetch it with the rest.
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
+      qc.invalidateQueries({ queryKey: ['unlinked-malware', jobId] })
       // The page was left during the wait (#1231): no outcome to report.
       if (pollSignal().aborted) return
       // From here the finalize's outcome is the freshest freshness information:
@@ -1271,6 +1301,7 @@ export default function Review() {
       const seq = editSeqRef.current
       const cur = await waitForBundleCurrent(jobId, { signal: newPollSignal() }).catch(() => false)
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
+      qc.invalidateQueries({ queryKey: ['unlinked-malware', jobId] })
       qc.invalidateQueries({ queryKey: ['bundle', jobId] })
       qc.invalidateQueries({ queryKey: ['jobs'] })
       qc.invalidateQueries({ queryKey: ['job', jobId] })
@@ -1446,6 +1477,7 @@ export default function Review() {
       // #1261: same as handleFinalize — the verdict badge / Export to OpenCTI
       // read ['bundleMeta', jobId] and would stay stale until a reload.
       qc.invalidateQueries({ queryKey: ['bundleMeta', jobId] })
+      qc.invalidateQueries({ queryKey: ['unlinked-malware', jobId] })
       // An edit during the rebuild has its own debounce timer, so the bundle is
       // rebuilt again; until then it stays outdated (#809).  Neither does a
       // rebuild that did not publish (#1256): bundleStale is not cleared.
@@ -1702,6 +1734,11 @@ export default function Review() {
             truncated={entitiesTruncated}
             serverTotal={serverEntityTotal}
             onClose={() => setDrawer(null)}
+            unlinkedCount={unlinked?.status === 'ok' ? unlinked.entity_ids.length : null}
+            unlinkedActive={unlinkedFilter}
+            unlinkedSuspended={unlinkedSuspended}
+            onToggleUnlinked={() => setUnlinkedOnly(on => !on)}
+            bulkDisabled={unlinkedFilter}
           />
 
           {/* centre — document reader / source viewer */}
@@ -1748,11 +1785,14 @@ export default function Review() {
                   <div className="doc-tools">
                     {/* Always said, at every width: a filter hides entities,
                         and on a narrow window its rail is not on screen. */}
-                    {activeTypes.length > 0 && (
+                    {(activeTypes.length > 0 || unlinkedFilter) && (
                       <span className="filter-note" role="status">
                         Showing {docEntities.length} of {localEntities.length}
-                        {' · '}{activeTypes.map(typeLabel).join(', ')}
-                        <button className="filter-clear" onClick={() => setActiveTypes([])}>
+                        {' · '}{[
+                          ...activeTypes.map(typeLabel),
+                          ...(unlinkedFilter ? ['malware without a relationship'] : []),
+                        ].join(', ')}
+                        <button className="filter-clear" onClick={() => { setActiveTypes([]); setUnlinkedOnly(false) }}>
                           Clear filter
                         </button>
                       </span>
@@ -1888,7 +1928,7 @@ export default function Review() {
                 margin and the rail; focusing a row feeds the page's j/k/a/r/u keys. */}
             {viewMode === 'table' && (
               <TriageTable
-                entities={localEntities}
+                entities={unlinkedFilter ? docEntities : localEntities}
                 rels={localRels}
                 focusedId={focusedId}
                 onFocusEntity={setFocusedId}

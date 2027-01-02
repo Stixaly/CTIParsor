@@ -358,6 +358,15 @@ class BundleLint(ApiResponse):
     )
 
 
+class UnlinkedMalware(ApiResponse):
+    """GET /api/jobs/{id}/review/unlinked-malware (#1394): the malware rows no relationship of the stored
+    bundle cites, or `suspended` with the reason that signal is not reliable (`entity_ids` then empty)."""
+
+    status: Literal["ok", "suspended"]
+    reason: str | None = Field(description="Why the answer is suspended, a stable code; null when ok.")
+    entity_ids: list[str] = Field(description="Ids of the malware rows not rejected that no relationship cites.")
+
+
 class BundleLedger(ApiResponse):
     """GET /api/jobs/{id}/bundle/ledger (ADR-0061, pipeline/bundle_ledger.py).  Every key is
     optional: the route returns the stored ledger as it was written, and `refused` is

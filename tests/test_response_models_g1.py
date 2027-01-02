@@ -19,6 +19,7 @@ ROUTERS = (jobs_routes.router, progress_routes.router, queue_routes.router, uplo
 
 # The operations that return a model, and the component each one's 200 body refers to.
 MODEL_OPERATIONS = {
+    ("get", "/api/jobs/{job_id}/review/unlinked-malware"): "UnlinkedMalware",
     ("get", "/api/jobs"): "JobSummary",
     ("get", "/api/jobs/{job_id}"): "JobDetail",
     ("patch", "/api/jobs/{job_id}"): "StatusResult",
@@ -42,7 +43,7 @@ def _operations_of_the_four_modules() -> list[tuple[str, str]]:
 
 def test_every_operation_of_the_four_modules_declares_its_success_body():
     operations = _operations_of_the_four_modules()
-    assert len(operations) == 24, operations          # a route added or removed changes this count (#978: source-info)
+    assert len(operations) == 25, operations          # a route added or removed changes this count (#1394: unlinked)
 
     responses = api.main.app.openapi()["paths"]
     for method, path in operations:

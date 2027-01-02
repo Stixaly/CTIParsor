@@ -1075,6 +1075,18 @@ export interface BundleLint {
   bundle_error?: string | null
 }
 
+/** Why the unlinked-malware answer is suspended (#1394, pipeline/unlinked.py). */
+export type UnlinkedReason =
+  | 'bundle_missing' | 'bundle_invalid' | 'bundle_stale' | 'ledger_unavailable'
+  | 'relations_disabled' | 'relations_degraded' | 'relations_unknown'
+
+/** GET /review/unlinked-malware (#1394): the malware rows no relationship of the stored bundle cites. */
+export interface UnlinkedMalware {
+  status: 'ok' | 'suspended'
+  reason: UnlinkedReason | null
+  entity_ids: string[]
+}
+
 export interface BundleLedger {
   version: number
   objects: Record<string, LedgerObjectInfo>
