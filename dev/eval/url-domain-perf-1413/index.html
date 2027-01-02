@@ -10325,6 +10325,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#decision-production-code-is-not-changed-2027-01-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision: production code is not changed (2027-01-02)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#cli-usage" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -11255,6 +11266,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#decision-production-code-is-not-changed-2027-01-02" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Decision: production code is not changed (2027-01-02)
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#cli-usage" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -11769,6 +11791,51 @@
 </table>
 <h3 id="key-observation">Key Observation<a class="headerlink" href="#key-observation" title="Permanent link">&para;</a></h3>
 <p>On unchunked <code>direct</code> passages, replacing only the linear URL-interval scan with <code>bisect_right</code> leaves growth near-quadratic (<code>14.20x</code> → <code>15.97x</code> for <code>4N</code>) because unconditional suffix copying and offset-0 quote scanning dominate runtime. Guarding on the next delimiter character before slicing a bounded suffix and reusing precomputed sentence breaks brings <code>direct</code> growth down to <code>4.86x</code> (about <code>34x</code> faster at <code>N=800</code>) while keeping exact tuple parity. In <code>chunked</code> mode, Stage 1's 3,000-character chunk size already limits quadratic blow-up (<code>5.00x</code> / <code>4.30x</code>), yet <code>next_char_guard_before_copy</code> remains roughly <code>3.4x</code>–<code>3.9x</code> faster at <code>N=800</code>.</p>
+<h2 id="decision-production-code-is-not-changed-2027-01-02">Decision: production code is not changed (2027-01-02)<a class="headerlink" href="#decision-production-code-is-not-changed-2027-01-02" title="Permanent link">&para;</a></h2>
+<p>The pipeline calls <code>extract_entities</code> on chunks of at most 3,000 characters, never on a whole report (<a href="https://github.com/Stixaly/CTIParsor/blob/main/pipeline/orchestrator.py">pipeline/orchestrator.py</a>). The three fixes were ported into a working copy of Stage 2 (interval bisection, next character read before any copy, sentence breaks computed once per passage) and the whole of <code>extract_entities(text, host_artifacts=False)</code> was timed, the old and the new module run alternately, 5 times each after a warm-up. Times are medians in seconds, with the minimum and maximum in brackets.</p>
+<table>
+<thead>
+<tr>
+<th>Input</th>
+<th style="text-align: right;">Characters</th>
+<th style="text-align: right;">Old</th>
+<th style="text-align: right;">New</th>
+<th style="text-align: right;">Change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>63 chunks of 3,000 characters (3,200 entries)</td>
+<td style="text-align: right;">197,487</td>
+<td style="text-align: right;">1.003 (0.973-1.984)</td>
+<td style="text-align: right;">1.004 (0.911-1.873)</td>
+<td style="text-align: right;">none measurable</td>
+</tr>
+<tr>
+<td>one passage, 200 entries</td>
+<td style="text-align: right;">10,693</td>
+<td style="text-align: right;">0.057 (0.055-0.065)</td>
+<td style="text-align: right;">0.059 (0.047-0.066)</td>
+<td style="text-align: right;">none measurable</td>
+</tr>
+<tr>
+<td>one passage, 800 entries</td>
+<td style="text-align: right;">43,226</td>
+<td style="text-align: right;">1.061 (0.999-1.169)</td>
+<td style="text-align: right;">0.948 (0.928-1.027)</td>
+<td style="text-align: right;">-11 %</td>
+</tr>
+<tr>
+<td>one passage, 3,200 entries</td>
+<td style="text-align: right;">175,229</td>
+<td style="text-align: right;">5.340 (4.920-6.089)</td>
+<td style="text-align: right;">4.109 (3.839-4.772)</td>
+<td style="text-align: right;">-23 %</td>
+</tr>
+</tbody>
+</table>
+<p>Entities, citations, offsets and refusal counts were identical on these texts and on 1,500 random passages. The gain exists only on passages the pipeline never sends: on chunks, the rest of <code>extract_entities</code> hides the pass, and the faster mirror above does not carry over. <code>#1413</code> keeps a change only when its gain exceeds the measurement noise, so the port is not merged. Measure again if the chunk size grows well above 10,000 characters, or if a caller sends whole reports.</p>
+<p>One machine, one session, shared with other heavy jobs (WSL2, 12 CPUs, Python 3.12.14, google-re2, <code>SKIP_HEAVY_MODELS=1</code>): compare the ratios, not the seconds. The port and its timing script are not in the repository.</p>
 <h2 id="cli-usage">CLI Usage<a class="headerlink" href="#cli-usage" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="c1"># Default Markdown report (sizes 50,200, repeats 3, direct + chunked, live parity check)</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>python<span class="w"> </span>scripts/bench_url_domain_scan.py

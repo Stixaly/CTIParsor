@@ -12225,6 +12225,7 @@ one) or one carrying a VBA macro; a lying zip header is read in blocks of at mos
   noted. A part that holds a DOCTYPE is not read: in the main document or a package part the file is
   refused, in a header or a note the body is kept and the part noted. A strict OOXML file (<code>purl.oclc.org</code> namespaces) is refused with a
   <code>ValueError</code> that names it.</li>
+<li><strong>Text (.txt, .md):</strong> a byte order mark or UTF-16 without one is decoded as such (#1652). Otherwise, and after a UTF-8 mark over other bytes, valid UTF-8 is read as UTF-8; a file that is not valid UTF-8 but holds a valid multi-byte sequence is damaged UTF-8, read with its invalid bytes replaced; anything else is Windows-1252 (#1867). Each replacement and fallback is noted (<code>text encoding: ...</code>) and makes Stage 1 <code>degraded</code>.</li>
 <li><strong>HTML:</strong> the BOM comes first (UTF-8 or UTF-16; a UTF-32 BOM is refused). Without
   one, a declaration in the first 1,024 bytes is read as the WHATWG Encoding
   Standard reads it: <code>ascii</code> and <code>iso-8859-1</code> as Windows-1252, <code>gb2312</code> and <code>gbk</code>

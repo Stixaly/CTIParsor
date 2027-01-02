@@ -11838,7 +11838,8 @@ of following the SSE stream.</p>
   together; the race this ADR was written for now survives only across a sync and an
   async build, and ADR-0086's tests of it still pass unchanged.</li>
 <li><strong>Coalescing is by the row.</strong>  A burst of finalize requests merges into the single row:
-  the upsert keeps the highest <code>requested_revision</code> and takes the latest <code>quick</code>/<code>mode</code>.
+  the upsert keeps the highest <code>requested_revision</code> and takes the latest <code>quick</code>/<code>mode</code>
+  (since #1879, a full request that waits or runs stays full when a quick one joins it).
   A request that arrives while a rebuild runs bumps the row, and the running worker puts
   the row back to <code>pending</code> when its build finishes if that request was not covered by
   the build — so the loop runs it again, bounded by <code>attempts</code> (<code>REBUILD_MAX_ATTEMPTS</code>).</li>
