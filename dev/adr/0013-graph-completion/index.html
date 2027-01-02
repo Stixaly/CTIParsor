@@ -11266,7 +11266,7 @@ engines, in order:</p>
 </tr>
 <tr>
 <td><strong>2</strong></td>
-<td><strong>Transitive inference</strong> — compose two verified edges along a fixed table <code>(v1,v2)→v3</code> (e.g. <code>uses∘uses→uses</code>, <code>attributed-to∘attributed-to→attributed-to</code>, <code>uses∘exploits→targets</code>). Every candidate is guarded by <code>rel_is_suggested</code>; if the composed verb is not a <em>suggested</em> STIX 2.1 relationship for the actual (src-type → tgt-type) pair, it is <strong>skipped, not downgraded</strong>.</td>
+<td><strong>Transitive inference</strong> — compose two verified edges along a fixed table <code>(v1,v2)→v3</code> (e.g. <code>uses∘uses→uses</code>, <code>attributed-to∘attributed-to→attributed-to</code>, <code>uses∘exploits→targets</code>). Every candidate is guarded by <code>rel_is_suggested</code>; if the composed verb is not a <em>suggested</em> STIX 2.1 relationship for the actual (src-type → tgt-type) pair, it is <strong>skipped, not downgraded</strong>. A relationship the report denies is never a premise (#1864).</td>
 <td>No invalid or speculative edge ships; premises are already verified.</td>
 </tr>
 <tr>
