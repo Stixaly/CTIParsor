@@ -217,6 +217,51 @@ def test_the_right_name_among_others_is_no_clash(text):
     assert _mids(created) == ["G0007"] and counts["name_mismatch"] == 0
 
 
+@pytest.mark.parametrize("row", ["| S0002 | Ping |", "| G0007 | Play |"])
+def test_an_ordinary_word_of_the_row_is_no_clash(row):
+    created, counts = find_attack_refs("| ATT&CK ID | Note |\n| --- | --- |\n" + row, [])
+    assert len(created) == 1 and counts["name_mismatch"] == 0
+
+
+@pytest.mark.parametrize(("text", "mids"), [
+    ("| Name | ATT&CK ID |\n| --- | --- |\n| foo \\| S0002 | G0007 |", ["G0007"]),     # an escaped pipe
+    ("| ATT&CK ID | Note |\n| --- | --- |\nG0007 | S0002", ["G0007"]),                  # no leading pipe
+    ("ATT&CK ID | Note\n--- | ---\n| G0007 | S0002 |", ["G0007"]),
+])
+def test_the_columns_are_the_ones_markdown_reads(text, mids):
+    assert _mids(find_attack_refs(text, [])[0]) == mids
+
+
+def test_a_label_of_the_sentence_before_gives_no_context():
+    created, counts = find_attack_refs("We used MITRE ATT&CK. The file S0002 was dropped.", [])
+    assert created == [] and counts["no_context"] == 1
+
+
+def test_a_name_right_after_the_id_is_read():
+    created, counts = find_attack_refs("ATT&CK group G0007 (APT29) was seen.", [])
+    assert created == [] and counts["name_mismatch"] == 1
+    assert _mids(find_attack_refs("ATT&CK group G0007 (APT28) was seen.", [])[0]) == ["G0007"]
+
+
+def test_a_known_entity_without_mentions_keeps_those_of_its_name():
+    text = "APT28 came back. ATT&CK group G0007."
+    known = RawEntity(value="APT28", entity_type=EntityType.THREAT_ACTOR, mitre_id="G0007", source="gazetteer")
+    find_attack_refs(text, [known])
+    assert _spans(known, text) == ["APT28", "G0007"]
+
+
+@pytest.mark.parametrize("unit", [
+    "ATT&CK ID (ID: G0007 [", "ATT&CK group G0007 (", "https://attack.mitre.org/groups/G0007 ",
+])
+def test_a_line_of_repeated_contexts_takes_a_time_in_proportion(unit):
+    def seconds(count: int) -> float:
+        started = time.perf_counter()
+        find_attack_refs(unit * count, [])
+        return time.perf_counter() - started
+    seconds(100)
+    assert seconds(8000) < 20 * max(seconds(1000), 0.02)
+
+
 def test_one_long_line_of_ids_is_not_copied_into_each_entity():
     mids = sorted(mid for mid in aliases._load()[1] if re.fullmatch(r"[GS][0-9]{4}", mid))
     text = "| ATT&CK ID " * (len(mids) + 1) + "|\n|" + "|".join(mids) + "|" + "x" * 100_000
@@ -232,8 +277,7 @@ def test_a_name_of_the_other_family_is_no_clash():
 
 
 def test_a_name_of_another_software_of_the_family_is_a_clash():
-    # Machete is also software (S0409) besides a group: the software family holds another id.
-    created, counts = _refs("| ATT&CK ID | Name |\n| --- | --- |\n| S0002 | Machete |\n")
+    created, counts = _refs("| ATT&CK ID | Name |\n| --- | --- |\n| S0002 | Cobalt Strike |\n")
     assert created == [] and counts["name_mismatch"] == 1
 
 

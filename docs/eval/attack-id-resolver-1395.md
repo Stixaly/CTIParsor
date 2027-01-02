@@ -155,7 +155,7 @@ name, the gazetteer type, `mitre_id`, confidence 0.92) with the id's spans as
 mentions; an id the gazetteer already holds is merged into that entity. No
 relationship is created from a bare id. The stage report of 2b carries
 `attack_refs` (found, created, merged, no_context, unknown_id, name_mismatch,
-index_unavailable, examples) only when an id was found in an ATT&CK context.
+denied, index_unavailable, examples) only when an id was found in an ATT&CK context.
 
 Differences from the harness:
 
@@ -170,10 +170,15 @@ Differences from the harness:
   (at most 40 characters). Only an ATT&CK-shaped code (`G`, `S`, `T` or `TA`
   followed by digits) between them refuses the label; a name such as `APT29`
   does not.
-- A name clash is read in the same table row, or in the words directly before
-  `(ID)`, `[ID]`, `(ID: ID)` or the address of a Markdown link. It is a clash
-  when no name found there belongs to the id. Only names of the same family (G or S) clash: `Machete` (G0095 and
-  S0409) clashes with S0002, and `APT29` does not clash with S0002.
+- A label and its id are in the same sentence.
+- A name clash is read in the same table row, in the four words directly before
+  `(ID)`, `[ID]`, `(ID: ID)` or the address of a Markdown link, or in the
+  parentheses right after the id. It is a clash
+  when no name found there belongs to the id. Only names of the same family (G or S) clash: `Cobalt Strike`
+  (S0154) clashes with S0002, and `APT29` does not. A name that is also an
+  ordinary word (`Ping`, `Play`; the forms of
+  `docs/gazetteer-ordinary-words.md`) never clashes: a wrong `Play (G0007)` is
+  read as G0007.
 - Stage 4 writes no `mitre-attack` external reference on a group or a software
   (it writes one on TTPs only), so the bundle carries the id in the mention
   sentence (`x_ctiparsor_mentions`), not in `external_references`.

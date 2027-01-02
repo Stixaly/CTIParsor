@@ -9,7 +9,7 @@ of the ATT&CK release the run reads (no network), and never creates a relationsh
 The contexts (a bare id with none of them is counted `no_context` and ignored):
   - a cell of a table whose header column names ATT&CK or MITRE;
   - a line of ids only, in the run that follows an "ATT&CK ID" header line;
-  - the same line, at most _LABEL_GAP characters after an "ATT&CK group|software|ID"
+  - the same sentence and line, at most _LABEL_GAP characters after an "ATT&CK group|software|ID"
     or "MITRE ATT&CK" label, with no other ATT&CK code between them;
   - an official URL: host exactly attack.mitre.org (parsed), http or https, path
     /groups/G#### or /software/S####.  An id inside any other URL has no context.
@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 from api.logging_config import get_logger
 from models.schemas import EntityType, RawEntity
-from pipeline import aliases, attack_ids, stage2b_gazetteer
+from pipeline import aliases, attack_ids, gazetteer_policy, stage2b_gazetteer
 from pipeline.object_mentions import MENTION_CAP, MentionIndex, spans_to_mentions
 from pipeline.overrides import drop_denied
 
@@ -47,6 +47,7 @@ _LABEL_GAP = 40
 _WINDOW = 80
 #: Another ATT&CK code between a label and its id: that code belongs to another entry.
 _OTHER_CODE = re.compile(r"\b(?:TA[0-9]{4}|[GST][0-9]{4}(?:\.[0-9]{3})?)\b")
+_SENTENCE_END = re.compile(r"[.;!?](?=\s)")
 _ID_HEADER = re.compile(r"(?:mitre\s+)?att&ck\s+id", re.IGNORECASE)
 _ID_LINE = re.compile(r"[GS][0-9]{4}(?:[ \t,;]+[GS][0-9]{4})*")
 _SEPARATOR_CELL = re.compile(r":?-{2,}:?")
@@ -57,6 +58,9 @@ _NAME_WORDS = 4
 _MIN_NAME_LENGTH = 4
 #: The words an id is attached to: before "(G0007", "(ID: G0007", or the text of a Markdown link.
 _BEFORE_ID = re.compile(r"^([^\n]*?)(?:[(\[][ \t]*(?:ID:?[ \t]*)?|\]\([^()\s]*)$", re.IGNORECASE)
+#: The name right after an id: "G0007 (APT28)".
+_AFTER_ID = re.compile(r"[ \t]*\(([^()\n]{1,80})\)")
+_PIPE = re.compile(r"(?<!\\)\|")      # "\\|" is a character of its cell, not its end
 _EXAMPLES = 5
 _CONFIDENCE = 0.92      # as an exact canonical-name match of the gazetteer
 
@@ -66,11 +70,11 @@ def find_attack_refs(text: str, known: list[RawEntity]) -> tuple[list[RawEntity]
 
     Returns (created, counts).  `created` are the new entities; an id already held by an entity
     of `known` (same mitre_id) is merged into it instead, its spans added to the mentions.  A name
-    the analyst denied is not created.  `counts`: found (ids in an ATT&CK context), created,
-    merged (occurrences merged into an entity), no_context, unknown_id, name_mismatch,
+    the analyst denied is not created, and counted `denied`.  `counts`: found (ids in an ATT&CK context), created,
+    merged (occurrences merged into an entity), denied, no_context, unknown_id, name_mismatch,
     index_unavailable, and examples (at most five refusals: id, reason, detail).
     """
-    counts: dict = {"found": 0, "created": 0, "merged": 0, "no_context": 0, "unknown_id": 0,
+    counts: dict = {"found": 0, "created": 0, "merged": 0, "denied": 0, "no_context": 0, "unknown_id": 0,
                     "name_mismatch": 0, "index_unavailable": 0, "examples": []}
     if not text or not _ID.search(text):
         return [], counts
@@ -154,7 +158,9 @@ def find_attack_refs(text: str, known: list[RawEntity]) -> tuple[list[RawEntity]
                 names = row_names
             else:
                 before = _BEFORE_ID.search(line[max(0, p - _WINDOW):p])
-                names = _attached_names([before.group(1)] if before else [])
+                after = _AFTER_ID.match(line, m.end(1))
+                near = ([" ".join(before.group(1).split()[-_NAME_WORDS:])] if before else [])
+                names = _attached_names([*near, *([after.group(1)] if after else [])])
             attached = names.get(mid[0], [])
             if attached and not any(mid in ids for ids in attached):
                 refuse("name_mismatch", mid, f"a name attached to it is {', '.join(sorted(attached[0]))}")
@@ -175,7 +181,7 @@ def find_attack_refs(text: str, known: list[RawEntity]) -> tuple[list[RawEntity]
             )
 
     kept = drop_denied(list(created.values()))
-    counts["created"] = len(kept)
+    counts["created"], counts["denied"] = len(kept), len(created) - len(kept)
     if spans:
         index = MentionIndex(text)
         for mid, found_spans in spans.items():
@@ -194,14 +200,13 @@ def _lines(text: str) -> list[tuple[int, str]]:
 
 
 def _cells(line: str) -> list[tuple[int, int, str]]:
-    """The cells of a pipe row as (start, end, stripped text), offsets within `line`."""
-    cells: list[tuple[int, int, str]] = []
-    start = 0
-    for part in line.split("|"):
-        end = start + len(part)
-        cells.append((start, end, part.strip()))
-        start = end + 1
-    return cells
+    """The cells of a pipe row as (start, end, stripped text), offsets within `line`.  The empty
+    cell before a leading pipe is not one, so a row with it and a row without it have the same columns."""
+    pipes = [m.start() for m in _PIPE.finditer(line)]
+    edges = [*zip([0, *(p + 1 for p in pipes)], [*pipes, len(line)], strict=True)]
+    if len(edges) > 1 and not line[slice(*edges[0])].strip():
+        edges = edges[1:]
+    return [(start, end, line[start:end].strip()) for start, end in edges]
 
 
 def _is_separator(cells: list[tuple[int, int, str]]) -> bool:
@@ -212,10 +217,10 @@ def _is_separator(cells: list[tuple[int, int, str]]) -> bool:
 
 def _label_before(before: str) -> bool:
     """Does an ATT&CK label end at most _LABEL_GAP characters before the id that `before` leads to,
-    with no other ATT&CK code between them?"""
+    with no other ATT&CK code and no end of sentence between them?"""
     for m in _LABEL.finditer(before):
         gap = before[m.end():]
-        if len(gap) <= _LABEL_GAP and not _OTHER_CODE.search(gap):
+        if len(gap) <= _LABEL_GAP and not _OTHER_CODE.search(gap) and not _SENTENCE_END.search(gap):
             return True
     return False
 
@@ -259,14 +264,16 @@ def _inside(pos: int, spans: list[tuple[int, int]]) -> bool:
 
 def _attached_names(chunks: Iterable[str]) -> dict[str, list[frozenset[str]]]:
     """The ATT&CK ids of the gazetteer names the chunks carry, as sets per family letter (G or S).
-    A name of the other family is no clash with the id."""
+    A name of the other family is no clash with the id, nor is a name that is also an ordinary word
+    ("Ping" in a note column, docs/gazetteer-ordinary-words.md)."""
+    ordinary = gazetteer_policy.decisions()
     names: dict[str, set[frozenset[str]]] = {}
     for chunk in chunks:
         words = [word.strip(".") for word in _NAME_PUNCTUATION.sub(" ", chunk).split()]
         for i in range(len(words)):
             for j in range(i + 1, min(len(words), i + _NAME_WORDS) + 1):
                 form = " ".join(words[i:j])
-                if len(form) < _MIN_NAME_LENGTH:
+                if len(form) < _MIN_NAME_LENGTH or form.lower() in ordinary:
                     continue
                 ids = aliases.attack_ids_for_surface(form)
                 for letter in {mid[:1] for mid in ids}:
@@ -275,9 +282,12 @@ def _attached_names(chunks: Iterable[str]) -> dict[str, list[frozenset[str]]]:
 
 
 def _set_mentions(entity: RawEntity, index: MentionIndex, spans: list[tuple[int, int]]) -> None:
-    """The entity's mentions with the id spans added: sorted, without duplicates, capped at
+    """The entity's mentions (those of its name are looked for when it has none) with the
+    id spans added: sorted, without duplicates, capped at
     MENTION_CAP, a truncation logged as object_mentions does."""
     kept = [(m.start, m.end) for m in entity.mentions if m.start is not None and m.end is not None]
+    if not entity.mentions:
+        kept = index.spans(entity.value, entity_type=entity.entity_type.value)
     mentions, dropped = spans_to_mentions(index, sorted({*kept, *spans}), limit=MENTION_CAP)
     entity.mentions = mentions
     if dropped:
