@@ -263,10 +263,10 @@ def _run_case(path: Path) -> tuple[dict, dict]:
     return out, {"seconds": round(seconds, 4), "input_bytes": path.stat().st_size}
 
 
-def _replay(args: argparse.Namespace) -> int:
+def _replay(args: argparse.Namespace, argv: list[str]) -> int:
     if os.environ.get("PYTHONHASHSEED") != str(args.hashseed):
         env = {**os.environ, "PYTHONHASHSEED": str(args.hashseed)}
-        return subprocess.call([sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]], env=env)
+        return subprocess.call([sys.executable, str(Path(__file__).resolve()), *argv], env=env)
     sys.path.insert(0, os.getcwd())
     _freeze_uuid()
     _freeze_clock()
@@ -363,7 +363,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "capture":
         return _capture(args)
     if args.command == "replay":
-        return _replay(args)
+        return _replay(args, sys.argv[1:] if argv is None else argv)
     return _diff(args)
 
 

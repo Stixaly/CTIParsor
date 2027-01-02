@@ -7,6 +7,12 @@ observables, and the relationships between them.  The TLP and PAP markings
 Each decision is written to the MappingLedger.  verify_ioc_coverage() checks that
 each IoC reached the bundle.  Detection rules quoted in a report become indicators
 (_add_embedded_rule_indicator()).
+
+The phases of _BundleBuild.run() run in a fixed order, and each reads what the ones before it
+left: the SCOs and the roles first, then the SDOs (entities, named actors, TTPs and campaigns,
+locations, identities, courses of action), the Indicators, the relationships and their dates,
+the baseline and the Report, and last the markings, the properties and the bundle.  Moving a
+phase can change the bundle.
 """
 
 import base64
@@ -954,12 +960,27 @@ def _coref_chain_prop(rel: Any) -> list[dict[str, Any]] | None:
     return out or None
 
 
+def _warn_repeated_ids(objects: list) -> None:
+    """Log each id that the bundle's objects repeat: the id and the type only, never a name or a value."""
+    seen: set = set()
+    reported: set = set()
+    for obj in objects:
+        oid = _field(obj, "id")
+        if oid is None:
+            continue
+        if oid in seen and oid not in reported:
+            logger.warning(f"[Stage 4] id repeated in the bundle: {oid} ({_field(obj, 'type')})")
+            reported.add(oid)
+        seen.add(oid)
+
+
 class _BundleBuild:
     """The state and the phases of build_stix_bundle (#1155).
 
     build_stix_bundle() creates one _BundleBuild and calls run(), which runs the
-    phases in the order of run().  A phase reads what the phases before it left
-    on the object: the attributes set in __init__ and by each phase.  So the
+    phases in the order of run().  __init__ stores the arguments and announces
+    the other attributes the phases share, with their types; the phase that
+    first sets one is the one that writes it, and later phases read it.  So the
     order is part of the result: an object must be added before a phase
     relates or stamps it, and the bundle lists the objects in the order they
     were added.  Moving a phase can change the bundle.
@@ -1015,7 +1036,6 @@ class _BundleBuild:
         self.generic_review = generic_review
         self.report_source = report_source
         self.stix_objects: list = []
-        self._shipped_ids: set[Any] = set()
         self.led = ledger if ledger is not None else MappingLedger()
         self._pol_index: dict[str, dict]
         self.name_to_stix: _NameIndex
@@ -1059,21 +1079,13 @@ class _BundleBuild:
         self.marking_defs: list
         self.marking_refs: list[str]
         self.skip_ids: frozenset[str]
-        self.describe: Callable[[dict], None] | None
+        self.describe_on: bool
         self.names: dict[str, str]
         self.mention_spans_by_id: dict[str, list[dict]]
         self.mentions: dict[str, list[str]]
         self.mention_text: dict[str, str | None]
         self._export_mentions: bool
         self.object_aliases: dict[str, list[str]]
-
-    def _ship(self, obj: Any) -> None:
-        """Add an object to the bundle.  An id that is already in it is logged; the object is added all the same."""
-        oid = _field(obj, "id")
-        if oid is not None and oid in self._shipped_ids:
-            logger.warning(f"[Stage 4] id shipped twice: {oid} ({_field(obj, 'type')})")
-        self._shipped_ids.add(oid)
-        self.stix_objects.append(obj)
 
     def run(self) -> stix2.Bundle:
         # A finalize reaches this without run_document, and Stage 4b catches its
@@ -1128,8 +1140,7 @@ class _BundleBuild:
 
         # --- SCOs from technical IoCs ---
         scos, self.value_to_sco, self.entity_scos = _map_iocs_to_scos_typed(self.raw_entities, ledger=self.led)
-        for sco in scos:
-            self._ship(sco)
+        self.stix_objects.extend(scos)
         self.literal_scos = {}
         self.literal_ids = {_field(sco, "id") for entity, sco in self.entity_scos if has_literal_value(entity)}
         for _value, _sco in self.value_to_sco.items():
@@ -1200,7 +1211,8 @@ class _BundleBuild:
         # "a reason, visible").
         self._role_ctx = ioc_role.ReportContext(self.report_text) if (ioc_role.enabled() and self.report_text) else None
         # for the first Indicator that needs it
-        self._lazy_report = functools.cache(lambda: _live_report(self.report_text))
+        report_text = self.report_text  # a local: the cached lambda must not keep self alive
+        self._lazy_report = functools.cache(lambda: _live_report(report_text))
         if self._role_ctx is not None:
             # One pass over the report indexes every observable value's mentions.
             self._role_ctx.index_values([e.value for e in self.raw_entities
@@ -1228,7 +1240,7 @@ class _BundleBuild:
         obj = self._named_seen_ids.get(det_id)
         if obj is None:
             obj = factory(canon, det_id)
-            self._ship(obj)
+            self.stix_objects.append(obj)
             self._named_seen_ids[det_id] = obj
             # A name MITRE files in the other family (an actor named after a
             # malware) keeps its name; the review says what MITRE calls it
@@ -1286,7 +1298,7 @@ class _BundleBuild:
                 continue
             sdo = _entity_to_sdo(entity)
             if sdo is not None:
-                self._ship(sdo)
+                self.stix_objects.append(sdo)
                 self.name_to_stix.add(key, sdo)
                 self.led.entity(entity.value, entity.entity_type.value, "emitted", obj=sdo)
                 self.led.object(sdo, "entity")
@@ -1431,7 +1443,7 @@ class _BundleBuild:
             if ttp.evidence_text and ttp.evidence_text.strip():
                 self.ttp_evidence[ttp_id] = ttp.evidence_text
             _ttp_seen_ids[ttp_id] = obj
-            self._ship(obj)
+            self.stix_objects.append(obj)
             self.name_to_stix.add(ttp.technique_name.lower(), obj)
             if ttp_mitre_id:
                 self.name_to_stix.add(ttp_mitre_id.lower(), obj)
@@ -1439,14 +1451,13 @@ class _BundleBuild:
                             mitre_id=ttp_mitre_id, malformed_id=_refused_id(ttp.mitre_id))
             self.led.object(obj, "entity", no_tactic=no_tactic_reason(ttp_mitre_id))
 
+    def _ttp_and_campaign_sdos(self) -> None:
+        attack_patterns = {o.id: o for o in self.stix_objects if _field(o, "type") == "attack-pattern"}
         # Manually annotated technique / tactic / procedure / ttp entities → AttackPattern SDOs.
         # Guard: skip if an AttackPattern with the same name or MITRE ID was already created
         # by the llm_result.ttps loop above — avoids duplicate SDOs in the bundle.
         # The ids are standard ids too: two values the name keys tell apart ("Foo",
         # "Foo ") can still be one object, and one id must not ship twice.
-
-    def _ttp_and_campaign_sdos(self) -> None:
-        attack_patterns = {o.id: o for o in self.stix_objects if _field(o, "type") == "attack-pattern"}
         for entity in self.raw_entities:
             if entity.entity_type in (EntityType.TECHNIQUE, EntityType.TACTIC,
                                        EntityType.PROCEDURE, EntityType.TTP):
@@ -1517,7 +1528,7 @@ class _BundleBuild:
                     id=ap_id,
                     **_attack_pattern_kwargs(name, mitre_id, ext_refs),
                 )
-                self._ship(obj)
+                self.stix_objects.append(obj)
                 attack_patterns[ap_id] = obj
                 self.name_to_stix.add(key, obj)
                 self.name_to_stix.add(name.lower(), obj)
@@ -1578,7 +1589,7 @@ class _BundleBuild:
                     id=vuln_id,
                     **kwargs
                 )
-                self._ship(obj)
+                self.stix_objects.append(obj)
                 self.name_to_stix.add(key, obj)
                 self.led.entity(entity.value, EntityType.CVE.value, "emitted", obj=obj)
                 self.led.object(obj, "entity")
@@ -1612,7 +1623,7 @@ class _BundleBuild:
                               or next((o for o in self.stix_objects if getattr(o, "id", None) == campaign_id), None))
             if _camp_existing is None:
                 obj = stix2.Campaign(name=_camp_name, id=campaign_id)
-                self._ship(obj)
+                self.stix_objects.append(obj)
                 self.name_to_stix.add(_camp_key, obj)
                 self.led.entity(_camp_name, EntityType.CAMPAIGN.value, "emitted", obj=obj)
                 self.led.object(obj, "entity")
@@ -1662,7 +1673,7 @@ class _BundleBuild:
                     continue
                 location_id = stix_ids.location_id(country)
                 obj = stix2.Location(name=country, country=iso2, id=location_id)
-                self._ship(obj)
+                self.stix_objects.append(obj)
                 self.name_to_stix.add(f"location:{_key(country)}", obj)
                 self.led.entity(country, EntityType.LOCATION.value, "emitted", obj=obj,
                                 input="targeted_country")
@@ -1688,7 +1699,7 @@ class _BundleBuild:
                     continue
                 identity_id = stix_ids.identity_id(sector, "class")
                 obj = stix2.Identity(name=sector, identity_class="class", id=identity_id)
-                self._ship(obj)
+                self.stix_objects.append(obj)
                 self.name_to_stix.add(f"identity:{_key(sector)}", obj)
                 self.led.entity(sector, EntityType.IDENTITY.value, "emitted", obj=obj,
                                 input="targeted_sector")
@@ -1711,7 +1722,7 @@ class _BundleBuild:
                     continue
                 obj = stix2.CourseOfAction(name=coa, id=coa_id)
                 _coa_seen_ids[coa_id] = obj
-                self._ship(obj)
+                self.stix_objects.append(obj)
                 self.name_to_stix.add(f"coa:{coa.lower()}", obj)
                 self.led.object(obj, "course_of_action")
             except Exception as exc:
@@ -2186,7 +2197,7 @@ class _BundleBuild:
                         literal_value or self.ioc_value_by_key.get(ioc_key, assoc.ioc_value), self.report_text,
                         live=self._lazy_report),
                 )
-                self._ship(indicator)
+                self.stix_objects.append(indicator)
                 self.indicators_by_id[indicator_id] = indicator
                 self.name_to_stix.add(f"indicator:{ioc_key}", indicator)
                 self.seen_indicators.add(ioc_key)
@@ -2273,7 +2284,7 @@ class _BundleBuild:
                                                       evidence_text=entity.evidence_text,
                                                       live=self._lazy_report),
                 )
-                self._ship(indicator)
+                self.stix_objects.append(indicator)
                 self.indicators_by_id[indicator_id] = indicator
                 self.name_to_stix.add(f"indicator:{ioc_key}", indicator)
                 self.seen_indicators.add(ioc_key)
@@ -2585,7 +2596,7 @@ class _BundleBuild:
             if _row_times:
                 self._time_state[rel_key] = {"idx": len(self.stix_objects), "times": merge_times([], _row_times),
                                              "entries": []}
-            self._ship(relationship)
+            self.stix_objects.append(relationship)
             self.led.object(relationship, ORIGIN_EXTRACTED)
             entry = self.led.relationship(rel, "emitted", stix_id=relationship.id, final_type=rel_type,
                                           source_ref=source.id, target_ref=target.id, changes=changes)
@@ -2650,7 +2661,7 @@ class _BundleBuild:
                 if self.source_hash:
                     artifact_kwargs["hashes"] = {"SHA-256": self.source_hash}
                 artifact_obj = stix2.Artifact(**artifact_kwargs)
-                self._ship(artifact_obj)
+                self.stix_objects.append(artifact_obj)
                 self.led.object(artifact_obj, "source_artifact")
             except Exception as exc:
                 # The bundle is then not self-contained: say so (ADR-0043, ADR-0061).
@@ -2895,7 +2906,7 @@ class _BundleBuild:
                 removed_refs = [r for r in self.baseline.objects[chosen].get("object_refs", [])
                                 if r not in self.merge.kept and r not in bundle_ids]
                 reissued = stix2.parse(d, allow_custom=True)
-                self._ship(reissued)
+                self.stix_objects.append(reissued)
                 # The one property this ADR adds to the Report as received (ADR-0093).
                 # added_refs counts the refs the Report did not list before (the stated
                 # ones it already listed are not new).
@@ -2920,7 +2931,7 @@ class _BundleBuild:
                     report_kwargs["x_opencti_reliability"] = reliability
                 try:
                     report = stix2.Report(**report_kwargs)
-                    self._ship(report)
+                    self.stix_objects.append(report)
                     self.led.object(report, "report", **publication)
                 except Exception as exc:
                     # Fallback without optional fields if stix2 rejects them.  Every
@@ -2930,7 +2941,7 @@ class _BundleBuild:
                     logger.warning(f"[Stage 4] report built without its optional fields {dropped}: "
                                    f"{type(exc).__name__}: {exc}")
                     report = stix2.Report(**report_core)
-                    self._ship(report)
+                    self.stix_objects.append(report)
                     self.led.object(report, "report", fallback="optional_fields_dropped",
                                     dropped_fields=dropped, error=f"{type(exc).__name__}: {exc}", **publication)
 
@@ -3002,7 +3013,7 @@ class _BundleBuild:
         # exists, and a named object the report never describes quotes the report's
         # sentences about it.  Neither touches a kept baseline object or the re-issued
         # Report (`skip_ids`), which go out as they are.
-        self.describe = None
+        self.describe_on = False
         try:
             self.names = _display_names(self.stix_objects)
             # #966 — x_ctiparsor_mentions: every mention span of the entity behind an
@@ -3108,7 +3119,7 @@ class _BundleBuild:
 
             self._export_mentions = export_mentions()
 
-            self.describe = self._describe
+            self.describe_on = True
         except Exception as exc:
             # Context must never cost the bundle; without names, a description
             # would show ids, so none is written.
@@ -3167,8 +3178,8 @@ class _BundleBuild:
             indicator_roles=_indicator_roles,
         )
         stamped = _stamp_objects(self.stix_objects, self.author.id, self.marking_refs, skip_ids=self.skip_ids,
-                                 describe=self.describe, ledger=self.led, object_aliases=self.object_aliases,
-                                 object_properties=object_props)
+                                 describe=self._describe if self.describe_on else None, ledger=self.led,
+                                 object_aliases=self.object_aliases, object_properties=object_props)
         self.led.object(self.author, "author_identity")
         for _m in self.marking_defs:
             self.led.object(_m, "marking")
@@ -3184,6 +3195,8 @@ class _BundleBuild:
             for obj in shipped:
                 unique.setdefault(obj.id, obj)
             shipped = list(unique.values())
+
+        _warn_repeated_ids(shipped)
 
         # allow_custom so Relationship x_evidence_label (and any x_ props) pass
         # through Bundle construction + serialization without rejection.
