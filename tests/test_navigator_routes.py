@@ -137,7 +137,7 @@ def test_on_demand_omits_non_numeric_current_release(temp_db_client, monkeypatch
     ))
     row = {"original_filename": "Report.txt", "bundle_build_json": None}
     built = {"bundle_json": '{"objects":[]}', "ledger_json": "{}", "validation": "validated"}
-    monkeypatch.setattr(jobs, "_select_bundle_export", lambda *_: (row, "reviewed_only", built))
+    monkeypatch.setattr(jobs, "_select_bundle_export", lambda *_: (row, "reviewed_only", built, False))
 
     response = temp_db_client.get(_URL, params={**_ENTERPRISE, "mode": "reviewed_only"})
     assert response.status_code == 200
