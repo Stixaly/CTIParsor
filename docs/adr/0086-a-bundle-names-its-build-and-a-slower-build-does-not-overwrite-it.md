@@ -415,7 +415,8 @@ What this changes, and what it does not:
   together; the race this ADR was written for now survives only across a sync and an
   async build, and ADR-0086's tests of it still pass unchanged.
 - **Coalescing is by the row.**  A burst of finalize requests merges into the single row:
-  the upsert keeps the highest `requested_revision` and takes the latest `quick`/`mode`.
+  the upsert keeps the highest `requested_revision` and takes the latest `quick`/`mode`
+  (since #1879, a full request that waits or runs stays full when a quick one joins it).
   A request that arrives while a rebuild runs bumps the row, and the running worker puts
   the row back to `pending` when its build finishes if that request was not covered by
   the build — so the loop runs it again, bounded by `attempts` (`REBUILD_MAX_ATTEMPTS`).

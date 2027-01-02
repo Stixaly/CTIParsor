@@ -2,7 +2,7 @@
 
 A full finalize (`rebuild_jobs` pending or running with quick = 0) ends by marking the
 job `completed`, so a PATCH that answered 200 in the meantime was overwritten.  The refusal
-is a 409 that names the rebuild.  A quick rebuild never sets the status, so a quick one,
+is a 409 that names the rebuild.  A quick rebuild never completes the job, so a quick one,
 pending or running, is not refused, and neither is a rebuild that is done or failed.
 """
 from __future__ import annotations
@@ -94,3 +94,20 @@ def test_a_rebuild_queued_between_the_read_and_the_update_is_refused(temp_db, te
     assert resp.status_code == 409, resp.text
     assert resp.json() == {"detail": REBUILDING}
     assert _status(temp_db, "j1") == "for_review"
+
+
+@pytest.mark.parametrize(("rebuild", "stored", "asked", "kept"), [
+    ("running", 0, True, 0), ("pending", 0, True, 0), ("running", 1, False, 0), ("pending", 1, False, 0),
+    ("running", 1, True, 1), ("done", 0, True, 1), ("failed", 0, True, 1),
+])
+def test_a_quick_request_never_weakens_a_full_rebuild_that_waits_or_runs(temp_db, temp_db_client, rebuild, stored,
+                                                                         asked, kept):
+    _add_job(temp_db, "j1")
+    _rebuild(temp_db, "j1", rebuild, stored)
+
+    assert temp_db_client.post(f"/api/jobs/j1/finalize?quick={str(asked).lower()}").status_code == 202
+
+    with temp_db.get_conn() as conn:
+        assert conn.execute("SELECT quick FROM rebuild_jobs WHERE job_id='j1'").fetchone()["quick"] == kept
+    # The guard of the status change follows: refused while a full rebuild is still to end.
+    assert temp_db_client.patch("/api/jobs/j1", json={"status": "reviewing"}).status_code == (200 if kept else 409)

@@ -349,7 +349,7 @@ _PROCESSING_DETAIL = "job is currently processing — stop it or wait for it to 
 # The 409 of a status change while a rebuild will set the status itself (#1879).
 _REBUILDING_DETAIL = "Cannot change the status while the bundle is being rebuilt: wait until the rebuild has finished"
 # A full rebuild (quick = 0) that is pending or running ends by completing the job, so a status change waits
-# for it; a quick one never sets the status, and does not hold it back.
+# for it; a quick one never completes the job, and does not hold it back.
 _FULL_REBUILD_WAITS = ("EXISTS (SELECT 1 FROM rebuild_jobs r WHERE r.job_id = jobs.id "
                        "AND r.status IN ('pending','running') AND r.quick = 0)")
 
@@ -636,7 +636,7 @@ def update_job_status(job_id: str, patch: StatusPatch):
     cancelled job -- its terminal state stands until it is run again (#1150) -- 409 for
     `completed` while the stored bundle is one the STIX schemas refused (see finalize), and 409
     while a full rebuild (quick = 0) is pending or running (#1879): it ends by completing the job.
-    A quick rebuild never sets the status, so it does not refuse."""
+    A quick rebuild never completes the job, so it does not refuse."""
     valid = {"for_review", "reviewing", "completed", "failed"}
     if patch.status not in valid:
         raise HTTPException(400, f"Invalid status. Valid: {valid}")
@@ -912,7 +912,9 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
 
     One row per job (`job_id` is the primary key), so a burst of finalize requests
     coalesces into one rebuild: on conflict the row keeps the highest
-    `requested_revision` and takes the latest `quick`/`mode`; a `done`/`failed` row is
+    `requested_revision` and takes the latest `mode`; a full request that waits or runs stays
+    full when a quick one joins it, so its `completed` is neither lost nor hidden from the
+    guard of a status change (#1879); a `done`/`failed` row is
     reset to `pending`, except a `failed` row carrying the quarantine marker written by
     `requeue_orphan_rebuilds`, which keeps its attempts counter so one more crash puts
     it back in quarantine (#1173): every SET expression reads the pre-upsert row, so the
@@ -948,7 +950,8 @@ def _enqueue_rebuild(job_id: str, quick: bool, mode: str | None, row) -> JSONRes
                     "VALUES (?,?, 'pending', NULL, NULL, 0, ?, ?, ?, NULL) "
                     "ON CONFLICT (job_id) DO UPDATE SET "
                     " requested_revision = GREATEST(rebuild_jobs.requested_revision, excluded.requested_revision), "
-                    " quick = excluded.quick, "
+                    " quick = CASE WHEN rebuild_jobs.status IN ('pending','running') "
+                    "              THEN LEAST(rebuild_jobs.quick, excluded.quick) ELSE excluded.quick END, "
                     " mode = excluded.mode, "
                     " status = CASE WHEN rebuild_jobs.status IN ('done','failed') THEN 'pending' "
                     "               ELSE rebuild_jobs.status END, "
@@ -1394,8 +1397,10 @@ def bundle_etag(bundle_json: str, validation: str, mode: str, ledger_json: str |
     return f'"{digest.hexdigest()}"'
 
 
-def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict | None]:
-    """Resolve the stored or on-demand export, applying the common refusal rules."""
+def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict | None, bool]:
+    """Resolve the stored or on-demand export, applying the common refusal rules.
+
+    The last value says whether the bundle returned is a stored one older than the review."""
     if mode is not None and mode not in EXPORT_MODES:
         raise HTTPException(400, f"Invalid export mode {mode!r}. Valid: {list(EXPORT_MODES)}")
     with get_conn() as conn:
@@ -1416,7 +1421,7 @@ def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict
     if mode is None or (mode == stored_mode and not stale):
         if row["bundle_validation"] == "invalid":
             raise _bundle_refused(_stored_errors(row["bundle_validation_errors"]))
-        return row, stored_mode, None
+        return row, stored_mode, None, stale
 
     try:
         built = build_export_bundle(job_id, mode)
@@ -1426,7 +1431,7 @@ def _select_bundle_export(job_id: str, mode: str | None) -> tuple[Any, str, dict
         raise HTTPException(409, f"Cannot build the export while the job is {exc.status!r}") from exc
     if built is None:
         raise HTTPException(404, "Job not found")
-    return row, mode, built
+    return row, mode, built, False
 
 
 def _decode_bundle_export(row: Any, built: dict | None) -> tuple[Any, Any, str]:
@@ -1523,12 +1528,9 @@ def get_bundle(request: Request, job_id: str, mode: str | None = _MODE_PARAM,
     size, for a page that draws the bundle: the source document is in it twice.
     Everything else is the same, the refusals included; the two forms have
     different ETags."""
-    # Read before the bundle, as get_signed_bundle does: a rebuild publishing in between gives a newer bundle.
-    with get_conn() as conn:
-        stale = bundle_is_stale(conn, job_id)
-    row, export_mode, built = _select_bundle_export(job_id, mode)
+    row, export_mode, built, stale = _select_bundle_export(job_id, mode)
     # The on-demand export is built from the current rows, so only the stored bundle can be stale (#1874).
-    stale_header = {"X-Bundle-Stale": "true" if stale and built is None else "false"}
+    stale_header = {"X-Bundle-Stale": "true" if stale else "false"}
     cache_headers = {"Cache-Control": "no-store", **stale_header}
     if built is None:
         # The stored bundle's ETag (#1064): the four stored parts that decide the
@@ -1569,12 +1571,8 @@ def get_signed_bundle(request: Request, job_id: str, mode: str | None = _MODE_PA
     the review: finalize the report first, or name a `mode`, which is built from the current rows."""
     if not export_signing.enabled():
         raise HTTPException(404, "Export signing is not configured")
-    # Read before the bundle: a finalize that ends in between gives a newer bundle, never an old one
-    # that this check calls fresh.
-    with get_conn() as conn:
-        stale = bundle_is_stale(conn, job_id)
-    row, export_mode, built = _select_bundle_export(job_id, mode)
-    if built is None and stale:
+    row, export_mode, built, stale = _select_bundle_export(job_id, mode)
+    if stale:
         raise HTTPException(409, "The stored bundle is older than the review: finalize the report, "
                                  "then ask for the signed export again")
     bundle, ledger, validation = _decode_bundle_export(row, built)
@@ -1880,7 +1878,7 @@ def get_navigator(request: Request, job_id: str,
     """Download a Navigator layer for one ATT&CK domain from the served bundle."""
     if domain not in DOMAIN_CHAINS:
         raise HTTPException(400, f"Invalid Navigator domain {domain!r}. Valid: {list(DOMAIN_CHAINS)}")
-    row, export_mode, built = _select_bundle_export(job_id, mode)
+    row, export_mode, built, _ = _select_bundle_export(job_id, mode)
     bundle, ledger, validation = _decode_bundle_export(row, built)
     objects = bundle.get("objects") if isinstance(bundle, dict) else None
     if not isinstance(objects, list):
