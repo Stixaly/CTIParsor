@@ -79,6 +79,13 @@ def test_utf8_byte_order_mark_with_accents_is_unchanged_and_has_no_note(tmp_path
     assert notes == []
 
 
+def test_utf8_byte_order_mark_over_windows_1252_is_read_as_windows_1252(tmp_path):
+    text, notes = _read_with_notes(_write(tmp_path, "r.txt", codecs.BOM_UTF8 + CP1252_TEXT.encode("cp1252")))
+
+    assert text == CP1252_TEXT
+    assert notes == ["text encoding: fell back to Windows-1252"]
+
+
 @pytest.mark.parametrize("bom, encoding", [
     (codecs.BOM_UTF16_LE, "utf-16-le"),
     (codecs.BOM_UTF16_BE, "utf-16-be"),

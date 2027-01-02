@@ -2238,7 +2238,7 @@ def _strict(raw: bytes, encoding: str) -> str | None:
 
 def _has_utf8_sequence(raw: bytes) -> bool:
     """True when the bytes hold at least one valid multi-byte UTF-8 sequence."""
-    return any(ord(char) > 0x7F for char in raw.decode("utf-8", errors="ignore"))
+    return not raw.decode("utf-8", errors="ignore").isascii()
 
 
 def _windows_1252(raw: bytes, note: Callable[[str], None] = _html_note) -> str:
@@ -2373,7 +2373,9 @@ def _read_text(path: Path) -> str:
         if raw.startswith(bom):
             body = raw[len(bom):]
             text = _strict(body, encoding)
-            if text is None:
+            if text is None and encoding == "utf-8":
+                text = _damaged_utf8_or_windows_1252(body, _text_note)
+            elif text is None:
                 _note_once(f"text encoding: invalid {encoding} bytes replaced")
                 text = body.decode(encoding, errors="replace")
             break
