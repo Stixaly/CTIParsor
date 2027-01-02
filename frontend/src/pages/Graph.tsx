@@ -783,10 +783,18 @@ function AddRelForm({
   const [tgtQuery, setTgtQuery] = useState('')
   const [rel,      setRel]      = useState('related-to')
   const [evidence, setEvidence] = useState('')
+  // Set once the analyst picks a verb: a verb they picked is not replaced (#1880, as #555)
+  const verbPicked = useRef(false)
 
-  // Auto-suggest relationship type whenever both endpoints are known
+  // Auto-suggest relationship type whenever both endpoints are known; a picked verb
+  // is kept while the new pair still allows it
   useEffect(() => {
-    if (srcType && tgtType) setRel(suggestRelType(srcType, tgtType))
+    if (srcType && tgtType) {
+      const { valid } = verbsForPair(srcType, tgtType)
+      setRel(cur => (verbPicked.current && valid.includes(cur))
+        ? cur
+        : suggestRelType(srcType, tgtType))
+    }
   }, [srcType, tgtType])
 
   const filterNodes = (q: string, excludeValue: string | null) => {
@@ -839,12 +847,13 @@ function AddRelForm({
             ? verbsForPair(srcType, tgtType)
             : { valid: REL_TYPES, constrained: false }
           return (
-            <select value={rel} onChange={e => setRel(e.target.value)} style={{
+            <select value={rel} onChange={e => { verbPicked.current = true; setRel(e.target.value) }} style={{
               ...selStyle,
               color: constrained && !valid.includes(rel) ? 'var(--warn)' : selStyle.color,
             }}>
-              {/* Show only spec-valid verbs for a known pair; all verbs otherwise */}
-              {valid.map(r => <option key={r} value={r}>{r}</option>)}
+              {/* Show only spec-valid verbs for a known pair; all verbs otherwise.
+                  The current verb stays selectable even if `valid` lacks it (#1880) */}
+              {Array.from(new Set([...valid, rel])).map(r => <option key={r} value={r}>{r}</option>)}
             </select>
           )
         })()}

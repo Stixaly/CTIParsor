@@ -85,6 +85,75 @@ describe('RelEditor — the new link’s verb fits the picked pair (#550)', () =
   })
 })
 
+// #1880 — a verb the analyst picked by hand is kept when an endpoint changes type; the
+// suggestion replaces it only when the new pair does not allow it.
+const PAIR_NODES = [
+  node('ta', 'APT29', 'threat_actor'),
+  node('is', 'APT28', 'intrusion_set'),
+  node('tl', 'SOFTTOOL', 'tool'),
+  node('mw', 'WINELOADER', 'malware'),
+]
+
+const verbSelect = () => document.querySelector('select') as HTMLSelectElement
+
+function pickEndpoints(srcName: string, tgtName: string) {
+  const [src, tgt] = screen.getAllByPlaceholderText('Search entities…')
+  fireEvent.focus(src)
+  fireEvent.mouseDown(screen.getByText(srcName))
+  fireEvent.focus(tgt)
+  fireEvent.mouseDown(screen.getByText(tgtName))
+}
+
+// Clears the source chip, then picks another entity for the source.
+function changeSource(from: string, name: string) {
+  fireEvent.click(screen.getByText(from).parentElement!.querySelector('button')!)
+  fireEvent.focus(screen.getByPlaceholderText('Search entities…'))
+  fireEvent.mouseDown(screen.getByText(name))
+}
+
+describe('RelEditor — a verb picked by hand is kept when an endpoint changes (#1880)', () => {
+  it('keeps the picked verb when the new pair allows it, and sends it', () => {
+    const props = renderEditor({ nodes: PAIR_NODES, edges: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    pickEndpoints('APT29', 'WINELOADER')
+    expect(verbSelect().value).toBe('uses')
+
+    fireEvent.change(verbSelect(), { target: { value: 'related-to' } })
+    changeSource('APT29', 'APT28')
+
+    expect(verbSelect().value).toBe('related-to')
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(props.onCreate).toHaveBeenCalledWith('APT28', 'WINELOADER', 'related-to', '')
+  })
+
+  it('replaces a picked verb the new pair does not allow by the suggestion', () => {
+    const props = renderEditor({ nodes: PAIR_NODES, edges: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    pickEndpoints('APT29', 'WINELOADER')
+    fireEvent.change(verbSelect(), { target: { value: 'related-to' } })      // a real change of mind
+    fireEvent.change(verbSelect(), { target: { value: 'uses' } })
+
+    changeSource('APT29', 'SOFTTOOL')
+
+    expect(verbSelect().value).toBe('delivers')
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(props.onCreate).toHaveBeenCalledWith('SOFTTOOL', 'WINELOADER', 'delivers', '')
+  })
+
+  it('follows the suggestion when no verb was picked by hand', () => {
+    const props = renderEditor({ nodes: PAIR_NODES, edges: [] })
+    fireEvent.click(screen.getByRole('button', { name: 'New' }))
+    pickEndpoints('APT29', 'WINELOADER')
+    expect(verbSelect().value).toBe('uses')
+
+    changeSource('APT29', 'SOFTTOOL')
+
+    expect(verbSelect().value).toBe('delivers')
+    fireEvent.click(screen.getByRole('button', { name: 'Add link' }))
+    expect(props.onCreate).toHaveBeenCalledWith('SOFTTOOL', 'WINELOADER', 'delivers', '')
+  })
+})
+
 describe('RelEditor — Delete (ADR-0090)', () => {
   it('turns Delete off for a row of the analyst’s bundle, and says why', () => {
     renderEditor()

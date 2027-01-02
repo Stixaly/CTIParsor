@@ -4,7 +4,8 @@ Supports RFC 5322 email messages (``.eml``), Slack channel JSON exports, and
 Microsoft Teams JSON or HTML exports without adding external dependencies or
 changing Stage 1 ``SUPPORTED_EXTENSIONS``.  Binary attachments are never written
 to disk or executed; they are quarantined in memory with SHA-256 digests,
-sanitized filenames, and strict count, size, and nesting-depth caps.
+sanitized filenames, and strict count, size, and nesting-depth caps. A
+``multipart/*`` attachment is digested in its re-serialized form, with a warning.
 
 Authors, senders, and recipients are stored strictly as :class:`ProvenanceNote`
 metadata and are never mixed into extracted entity text.  Source timestamps are
@@ -27,6 +28,7 @@ import json
 import os
 import posixpath
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -96,6 +98,25 @@ _BLOCK_TAGS = frozenset(
     }
 )
 _SKIP_TAGS = frozenset({"script", "style", "noscript", "head", "title"})
+# HTML void elements have no end tag, so they never open a nesting level (#1876).
+_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "param",
+        "source",
+        "track",
+        "wbr",
+    }
+)
 _SUPPORTED_FORMATS = frozenset({"eml", "slack_json", "teams_json", "teams_html"})
 _MSG_UNSUPPORTED_MESSAGE = (
     "MSG format requires optional external parser and is not supported in the stdlib MVP. "
@@ -255,7 +276,9 @@ class _SafeHTMLTextParser(html.parser.HTMLParser):
     def __init__(self, *, skip_author_nodes: bool = False) -> None:
         super().__init__(convert_charrefs=True)
         self._skip_stack: list[str] = []
-        self._author_skip_depth = 0
+        # Open tags inside the author node; the first item is the author element itself (#1876).
+        self._author_stack: list[str] = []
+        self._author_open: Counter[str] = Counter()
         self._skip_author_nodes = skip_author_nodes
         self._in_title = False
         self._title_parts: list[str] = []
@@ -270,6 +293,11 @@ class _SafeHTMLTextParser(html.parser.HTMLParser):
     def title(self) -> str:
         """Return the extracted HTML ``<title>`` text if present."""
         return _clean_inline_whitespace("".join(self._title_parts))
+
+    @property
+    def unclosed_author(self) -> bool:
+        """Return True when the document ended while an author node was still open (#1876)."""
+        return bool(self._author_stack)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         lower = tag.lower()
@@ -303,15 +331,25 @@ class _SafeHTMLTextParser(html.parser.HTMLParser):
 
         if self._skip_author_nodes:
             data_tid = attr_map.get("data-tid", "").lower()
-            if self._author_skip_depth > 0:
-                self._author_skip_depth += 1
+            if self._author_stack:
+                # Inside an author node only open tags with an end tag are pushed; voids are not (#1876).
+                if lower in _VOID_TAGS:
+                    if lower == "br":
+                        self._current_author_parts.append(" ")
+                    if attr_map.get("data-author"):
+                        self.node_authors.append(attr_map["data-author"].strip())
+                else:
+                    self._author_stack.append(lower)
+                    self._author_open[lower] += 1
                 return
             if data_tid in {"message-author-name", "thread-author-name"} or attr_map.get("data-author"):
                 if attr_map.get("data-author"):
                     self.node_authors.append(attr_map["data-author"].strip())
-                self._author_skip_depth = 1
-                self._current_author_parts = []
-                return
+                if lower not in _VOID_TAGS:
+                    self._author_stack = [lower]
+                    self._author_open = Counter({lower: 1})
+                    self._current_author_parts = []
+                    return
 
         if lower == "br" or lower in _BLOCK_TAGS:
             self._out.append("\n")
@@ -321,7 +359,14 @@ class _SafeHTMLTextParser(html.parser.HTMLParser):
         if lower == "meta":
             self.handle_starttag(tag, attrs)
             return
-        if not self._skip_stack and self._author_skip_depth == 0 and (lower == "br" or lower in _BLOCK_TAGS):
+        if self._skip_stack:
+            return
+        if self._author_stack:
+            # A self-closed tag has no end tag to wait for; only a line break leaves a trace (#1876).
+            if lower == "br":
+                self._current_author_parts.append(" ")
+            return
+        if lower == "br" or lower in _BLOCK_TAGS:
             self._out.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
@@ -335,13 +380,19 @@ class _SafeHTMLTextParser(html.parser.HTMLParser):
                     if popped == lower:
                         break
             return
-        if self._author_skip_depth > 0:
-            self._author_skip_depth -= 1
-            if self._author_skip_depth == 0:
-                author = _clean_inline_whitespace("".join(self._current_author_parts))
-                if author:
-                    self.node_authors.append(author)
-                self._current_author_parts = []
+        if self._author_stack:
+            # A stray end tag (not open in the author node) is ignored (#1876).
+            if self._author_open[lower] > 0:
+                while self._author_stack:
+                    popped = self._author_stack.pop()
+                    self._author_open[popped] -= 1
+                    if popped == lower:
+                        break
+                if not self._author_stack:
+                    author = _clean_inline_whitespace("".join(self._current_author_parts))
+                    if author:
+                        self.node_authors.append(author)
+                    self._current_author_parts = []
             return
         if lower in _BLOCK_TAGS:
             self._out.append("\n")
@@ -351,7 +402,7 @@ class _SafeHTMLTextParser(html.parser.HTMLParser):
             self._title_parts.append(data)
         if self._skip_stack:
             return
-        if self._author_skip_depth > 0:
+        if self._author_stack:
             self._current_author_parts.append(data)
             return
         self._out.append(data)
@@ -608,6 +659,34 @@ def _extract_rfc822_payload_bytes(part: email.message.Message) -> bytes:
     return b""
 
 
+def _serialize_multipart_attachment(
+    part: email.message.Message,
+    filename: str,
+    warnings: list[str],
+) -> bytes:
+    """Return the re-serialized bytes of a ``multipart/*`` attachment for its size and digest (#1877).
+
+    ``get_payload(decode=True)`` is ``None`` for multipart parts, so they used to be
+    recorded as 0 bytes. The digest covers the re-serialized form, not the original
+    wire bytes, and the content is not extracted; the warning says both. A part that
+    cannot be serialized gives ``b""`` and a warning.
+    """
+    try:
+        payload = part.as_bytes()
+    except (UnicodeError, LookupError, ValueError, TypeError, KeyError, RecursionError):
+        # Raised by the generator on malformed headers or charsets, or on parts nested some
+        # hundreds deep; the parse must go on.
+        warnings.append(
+            f"Multipart attachment {filename} could not be read; its content is recorded as empty."
+        )
+        return b""
+    warnings.append(
+        f"Multipart attachment {filename}: the size and SHA-256 are of its re-serialized form, "
+        "and its content was not extracted."
+    )
+    return payload
+
+
 def _collect_email_provenance(
     message: email.message.Message,
     timestamp_iso: str | None,
@@ -647,26 +726,47 @@ def _iter_multipart_children(part: email.message.Message) -> list[email.message.
     return []
 
 
+def _is_attachment_part(part: email.message.Message) -> bool:
+    """Return True when a MIME part is an attachment rather than message body (#1877).
+
+    A ``text/plain`` or ``text/html`` part is body unless its disposition is
+    ``attachment``: some clients put a ``filename`` or ``name`` on inline body
+    parts. Every other part with a filename, ``message/rfc822`` parts, and
+    non-text inline parts are attachments.
+    """
+    ctype = part.get_content_type().lower()
+    disposition = (part.get_content_disposition() or "").lower()
+    if disposition == "attachment" or ctype == "message/rfc822":
+        return True
+    if ctype in {"text/plain", "text/html"}:
+        return False
+    return part.get_filename() is not None or disposition == "inline"
+
+
+def _read_body_part(part: email.message.Message, warnings: list[str]) -> str:
+    """The text of a body part; a file name on it is told, since no attachment records it (#1877)."""
+    raw_filename = part.get_filename()
+    if raw_filename is not None:
+        warnings.append(f"Inline text part {sanitize_attachment_filename(raw_filename)}: read as message body.")
+    return _extract_email_body_text(part, warnings)
+
+
 def _collect_body_sections(
     message: email.message.Message,
     warnings: list[str],
 ) -> tuple[list[str], list[email.message.Message]]:
-    """Collect body text chunks (preferring plain text per multipart/alternative) and attachments."""
+    """Collect body text chunks (preferring plain text per multipart/alternative) and attachments.
+
+    Inline ``text/plain`` and ``text/html`` parts are read as body even when they carry a
+    filename; see :func:`_is_attachment_part`.
+    """
     body_sections: list[str] = []
     attachment_parts: list[email.message.Message] = []
 
     def _visit(part: email.message.Message) -> None:
         ctype = part.get_content_type().lower()
-        disposition = (part.get_content_disposition() or "").lower()
-        raw_filename = part.get_filename()
 
-        is_attachment = (
-            ctype == "message/rfc822"
-            or disposition == "attachment"
-            or raw_filename is not None
-            or (disposition == "inline" and ctype not in {"text/plain", "text/html"})
-        )
-        if is_attachment:
+        if _is_attachment_part(part):
             attachment_parts.append(part)
             return
 
@@ -676,15 +776,14 @@ def _collect_body_sections(
             nested_other: list[email.message.Message] = []
             for child in _iter_multipart_children(part):
                 child_type = child.get_content_type().lower()
-                child_disp = (child.get_content_disposition() or "").lower()
-                if child_disp == "attachment" or child.get_filename() is not None or child_type == "message/rfc822":
+                if _is_attachment_part(child):
                     attachment_parts.append(child)
                 elif child_type == "text/plain":
-                    rendered = _extract_email_body_text(child, warnings)
+                    rendered = _read_body_part(child, warnings)
                     if rendered:
                         plain_texts.append(rendered)
                 elif child_type == "text/html":
-                    rendered = _extract_email_body_text(child, warnings)
+                    rendered = _read_body_part(child, warnings)
                     if rendered:
                         html_texts.append(rendered)
                 else:
@@ -703,7 +802,7 @@ def _collect_body_sections(
             return
 
         if ctype in {"text/plain", "text/html"}:
-            rendered = _extract_email_body_text(part, warnings)
+            rendered = _read_body_part(part, warnings)
             if rendered:
                 body_sections.append(rendered)
             return
@@ -745,6 +844,8 @@ def _parse_eml_internal(
 
         if ctype == "message/rfc822":
             payload = _extract_rfc822_payload_bytes(part)
+        elif part.is_multipart():
+            payload = _serialize_multipart_attachment(part, filename, warnings)
         else:
             decoded = part.get_payload(decode=True)
             payload = bytes(decoded) if isinstance(decoded, (bytes, bytearray)) else b""
@@ -812,7 +913,8 @@ def _parse_eml_internal(
         state.count += 1
         state.total_bytes += size_bytes
 
-        is_nested_eml = ctype == "message/rfc822" or filename.lower().endswith(".eml")
+        # A multipart part is never parsed as a nested message, even when it is named .eml (#1877).
+        is_nested_eml = ctype == "message/rfc822" or (filename.lower().endswith(".eml") and not part.is_multipart())
         if is_nested_eml:
             if next_depth > limits.max_nesting_depth:
                 reason = (
@@ -886,7 +988,9 @@ def parse_eml_bytes(
 
     Extracts subject, UTC ISO-8601 ``x_source_published`` (ADR-0063 anchor),
     plain-text and HTML-to-text bodies, and quarantines attachments in memory
-    using SHA-256 digests.  Senders and recipients are stored strictly in
+    using SHA-256 digests.  A ``text/plain`` or ``text/html`` part is body unless
+    its disposition is ``attachment``, even when it has a filename (#1877).
+    Senders and recipients are stored strictly in
     ``provenance``.  Nested ``message/rfc822`` or ``.eml`` attachments are
     recursively parsed up to ``limits.max_nesting_depth``; deeper nesting is
     refused with ``status="rejected_depth"``.
@@ -1244,6 +1348,8 @@ def _parse_teams_html(raw_html: str, *, warnings: list[str]) -> MessagingIngestR
     parser = _SafeHTMLTextParser(skip_author_nodes=True)
     parser.feed(raw_html)
     parser.close()
+    if parser.unclosed_author:
+        warnings.append("Teams HTML: an author element is never closed; the text after it was not extracted.")
 
     normalized_timestamps: list[str] = []
     if parser.meta_published:
