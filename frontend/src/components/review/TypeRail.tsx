@@ -3,6 +3,9 @@ import type { Entity, UnlinkedReason } from '../../types'
 import { heldPending, typeDot, typeLabel } from './tokens'
 import { useReadOnly } from './readOnly'
 
+/** Why the malware filter cannot be used: the server's reason, or one the page sees itself (#1394). */
+export type UnlinkedBlock = UnlinkedReason | 'list_truncated' | 'request_failed'
+
 interface Props {
   entities: Entity[]
   activeTypes: string[]
@@ -22,7 +25,7 @@ interface Props {
    *  Without `onToggleUnlinked` the rail shows no such checkbox. */
   unlinkedCount?: number | null
   unlinkedActive?: boolean
-  unlinkedSuspended?: UnlinkedReason | null
+  unlinkedSuspended?: UnlinkedBlock | null
   onToggleUnlinked?: () => void
   /** #1394 — the by-type actions are off while the unlinked filter is on: they cover every row of a type. */
   bulkDisabled?: boolean
@@ -32,14 +35,16 @@ interface Props {
 const fmt = (n: number) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
 
 /** Why the malware filter cannot be used, in words for the analyst (#1394). */
-const UNLINKED_REASON: Record<UnlinkedReason, string> = {
+const UNLINKED_REASON: Record<UnlinkedBlock, string> = {
   bundle_missing: 'No bundle is stored yet: finalize the report first.',
   bundle_invalid: 'The stored bundle is refused or cannot be read.',
   bundle_stale: 'Rows changed since the bundle was built: rebuild it to use the filter.',
   ledger_unavailable: 'The bundle has no usable mapping ledger: rebuild it.',
   relations_disabled: 'Stage 3 did not run on this report, so its relations are not known.',
-  relations_degraded: 'Stage 3 failed or read only part of the report: some relations may be missing.',
+  relations_degraded: 'The run read only part of the report, or Stage 3 failed: some relations may be missing.',
   relations_unknown: 'The run has no readable stage report: it is not known what Stage 3 read.',
+  list_truncated: 'Only part of the entities is loaded, so the filter would hide some of them.',
+  request_failed: 'The answer could not be read: reload the page in a minute.',
 }
 
 const BULK_OFF = 'Off while the malware filter is on: the by-type action covers every row of the type'

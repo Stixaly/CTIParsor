@@ -15,7 +15,8 @@ from pipeline.bundle_lint import linked_ids
 
 
 def _relations_reason(stages: object) -> str | None:
-    """None when Stage 3 read the whole report and the document pass (3doc) was not cut; else why not.
+    """None when Stage 1 kept the whole report, Stage 3 read all of it and the document pass (3doc) was
+    not cut; else why not.
 
     The stage report is the run's `stage_report` (orchestrator `StageOutcome.as_dict`): one dict per stage id,
     with `status` in ran, skipped, failed or degraded.  A stage with no entry is unknown.  `failed_chunks` is
@@ -39,11 +40,15 @@ def _relations_reason(stages: object) -> str | None:
         return "relations_unknown"
     if stage3["failed_chunks"] or stage3.get("partial_reads"):
         return "relations_degraded"
+    # Stage 1 is degraded when its text is incomplete (pages OCR could not read, a cut source).
+    read = by_stage.get("1")
+    if read is not None and (read.get("status") in ("failed", "degraded") or read.get("partial_reads")):
+        return "relations_degraded"
     doc = by_stage.get("3doc")
     # Skipped because it is off is a choice; skipped with an outcome, the provider was not ready.
     if doc is not None and (doc.get("status") in ("failed", "degraded") or doc.get("answer_cut")
                             or doc.get("partial_reads")
-                            or doc.get("status") == "skipped" and doc.get("outcome")):
+                            or (doc.get("status") == "skipped" and doc.get("outcome"))):
         return "relations_degraded"
     return None
 
@@ -98,17 +103,25 @@ def unlinked_malware(*, bundle_json: str | None, ledger_json: str | None, valida
             objects_by_id[oid] = (kind, obj)
 
     stix_of: dict[tuple[str, str], str] = {}
+    known: set[tuple[str, str]] = set()
     for entry in ledger["entities"]:
-        if (isinstance(entry, dict) and entry.get("outcome") != "dropped" and isinstance(entry.get("stix_id"), str)
-                and isinstance(entry.get("value"), str) and isinstance(entry.get("entity_type"), str)):
-            stix_of.setdefault((entry["value"].lower(), entry["entity_type"]), entry["stix_id"])
+        if not (isinstance(entry, dict) and isinstance(entry.get("value"), str)
+                and isinstance(entry.get("entity_type"), str)):
+            continue
+        key = (entry["value"].lower(), entry["entity_type"])
+        known.add(key)
+        if entry.get("outcome") != "dropped" and isinstance(entry.get("stix_id"), str):
+            stix_of.setdefault(key, entry["stix_id"])
 
     linked = linked_ids(objects_by_id)
     entity_ids: list[str] = []
     for row in rows:
         if row["entity_type"] != "malware" or (row["accepted"] is not None and not row["accepted"]):
             continue
-        stix_id = stix_of.get((row["value"].lower(), "malware"))
+        key = (row["value"].lower(), "malware")
+        if key not in known:        # Stage 4 writes an entry per row: this ledger is not the rows' own
+            return suspended("ledger_unavailable")
+        stix_id = stix_of.get(key)
         if stix_id is None or stix_id in linked:
             continue
         target = objects_by_id.get(stix_id)

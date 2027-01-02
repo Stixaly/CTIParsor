@@ -23,7 +23,7 @@ import {
   summaryUrl, summaryFilename, downloadNavigatorLayer, NAVIGATOR_DOMAINS, type NavigatorDomain,
 } from '../api/client'
 import { downloadBundle } from '../stix/downloadBundle'
-import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship, TextSelection, UnlinkedReason } from '../types'
+import type { ClientDecisionOrigin, Entity, ExportMode, Job, Relationship, TextSelection } from '../types'
 import { isImported } from '../types'
 
 import TopChrome from '../components/review/TopChrome'
@@ -40,7 +40,7 @@ import { filterOf, passageLabel, unreadPassages, type PassageFilter, type Passag
 import RunDetails from '../components/review/RunDetails'
 import SourceInfo from '../components/review/SourceInfo'
 import { RemovalAudit } from '../components/review/StageVolumes'
-import TypeRail from '../components/review/TypeRail'
+import TypeRail, { type UnlinkedBlock } from '../components/review/TypeRail'
 import DocumentReader from '../components/review/DocumentReader'
 import DetectionsPanel from '../components/review/DetectionsPanel'
 import Marginalia from '../components/review/Marginalia'
@@ -311,7 +311,7 @@ export default function Review() {
 
   // #1394: the malware rows no relationship of the stored bundle cites, or why that is not known.
   // Refetched with bundleMeta (see the invalidations below); a suspended answer is not an error.
-  const { data: unlinked } = useQuery({
+  const { data: unlinked, isError: unlinkedFailed } = useQuery({
     queryKey: ['unlinked-malware', jobId],
     queryFn: () => fetchUnlinkedMalware(jobId!),
     enabled: !!jobId,
@@ -548,10 +548,14 @@ export default function Review() {
   // ── derived ─────────────────────────────────────────────────────────────
   // #1394 — the malware filter is usable only for the bundle the page shows: a decision since the build
   // (bundleStale) or a suspended answer makes it unavailable, and the filter then turns off.
-  const unlinkedSuspended: UnlinkedReason | null = unlinked
-    ? (unlinked.status === 'suspended' ? unlinked.reason : bundleStale ? 'bundle_stale' : null)
-    : null
-  const unlinkedFilter = unlinkedOnly && unlinked?.status === 'ok' && !bundleStale
+  // A cut entity list (#1402) or a failed request makes it unavailable too.
+  const unlinkedSuspended: UnlinkedBlock | null =
+    unlinkedFailed ? 'request_failed'
+      : !unlinked ? null
+        : unlinked.status === 'suspended' ? (unlinked.reason ?? 'relations_unknown')
+          : bundleStale ? 'bundle_stale'
+            : entitiesTruncated ? 'list_truncated' : null
+  const unlinkedFilter = unlinkedOnly && unlinked?.status === 'ok' && !unlinkedSuspended
   const unlinkedIds = useMemo(
     () => new Set(unlinked?.status === 'ok' ? unlinked.entity_ids : []),
   [unlinked])
@@ -1924,7 +1928,7 @@ export default function Review() {
                 margin and the rail; focusing a row feeds the page's j/k/a/r/u keys. */}
             {viewMode === 'table' && (
               <TriageTable
-                entities={localEntities}
+                entities={unlinkedFilter ? docEntities : localEntities}
                 rels={localRels}
                 focusedId={focusedId}
                 onFocusEntity={setFocusedId}

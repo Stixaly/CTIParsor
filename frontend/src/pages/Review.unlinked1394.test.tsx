@@ -174,7 +174,7 @@ describe('Review — malware without a relationship (#1394)', () => {
     renderAs('reader')
     const box = await checkbox()
     await waitFor(() => expect(box).toBeDisabled())
-    expect(screen.getByText(/Stage 3 failed or read only part of the report/)).toBeInTheDocument()
+    expect(screen.getByText(/The run read only part of the report, or Stage 3 failed/)).toBeInTheDocument()
     expect(box).not.toBeChecked()
   })
 
@@ -194,5 +194,34 @@ describe('Review — malware without a relationship (#1394)', () => {
     const rejects = document.querySelectorAll('.rail-reject')
     expect(accepts.length).toBeGreaterThan(0)
     for (const button of [...accepts, ...rejects]) expect(button).toBeDisabled()
+  })
+
+  it('filters the table view too', async () => {
+    renderAs('analyst')
+    fireEvent.click(await checkbox())
+    await screen.findByText(/Showing 1 of 3/)
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }))
+    await waitFor(() => expect(screen.queryAllByText('WellMess').length).toBeGreaterThan(0))
+    expect(document.querySelectorAll('.triage-table tbody tr, [data-entity-row]').length).toBeLessThan(3)
+    expect(screen.queryAllByText('Lurk')).toHaveLength(0)
+  })
+
+  it('is unavailable when only part of the entities is loaded', async () => {
+    api.fetchBundleMeta.mockResolvedValue({
+      validation: 'validated', export_mode: 'reviewed_only',
+      counts: { entities: { accepted: 1, rejected: 0, pending: 6000, held: 0 },
+                relationships: { accepted: 0, rejected: 0, pending: 1, held: 0 } },
+      unreviewed: { entities: 6000, relationships: 1 },
+    })
+    renderAs('reader')
+    expect(await screen.findByText(/Only part of the entities is loaded/)).toBeInTheDocument()
+    expect(await checkbox()).toBeDisabled()
+  })
+
+  it('says so when the request failed, instead of waiting forever', async () => {
+    api.fetchUnlinkedMalware.mockRejectedValue(new Error('429 Too Many Requests'))
+    renderAs('reader')
+    expect(await screen.findByText(/The answer could not be read/)).toBeInTheDocument()
+    expect(await checkbox()).toBeDisabled()
   })
 })
