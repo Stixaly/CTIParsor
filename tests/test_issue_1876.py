@@ -130,6 +130,7 @@ def test_issue_1877_inline_text_part_with_filename_is_body(part: str, expected: 
     res = parse_eml_bytes(_eml_mixed("multipart/mixed", part))
     assert expected in res.text
     assert res.attachments == ()
+    assert any("read as message body" in w for w in res.warnings)
 
 
 def test_issue_1877_inline_text_inside_multipart_alternative_is_body() -> None:
@@ -192,3 +193,20 @@ def test_issue_1877_multipart_attachment_still_honours_single_size_limit() -> No
     att = res.attachments[0]
     assert att.status == "rejected_single_size"
     assert att.size_bytes > 10
+
+
+def test_issue_1877_deeply_nested_multipart_attachment_does_not_raise() -> None:
+    depth = 300
+    opening = "".join(
+        f'Content-Type: multipart/mixed; boundary="b{i}"\n'
+        + ('Content-Disposition: attachment; filename="deep.bin"\n' if i == 0 else "")
+        + f"\n--b{i}\n"
+        for i in range(depth)
+    )
+    nested = opening + "Content-Type: text/plain\n\nleaf\n"
+    res = parse_eml_bytes(
+        _eml_mixed("multipart/mixed", "Content-Type: text/plain; charset=utf-8\n\nOuter body.\n", nested)
+    )
+    assert "Outer body." in res.text
+    assert [a.filename for a in res.attachments] == ["deep.bin"]
+    assert any("deep.bin could not be read" in w for w in res.warnings)

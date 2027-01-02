@@ -673,8 +673,9 @@ def _serialize_multipart_attachment(
     """
     try:
         payload = part.as_bytes()
-    except (UnicodeError, LookupError, ValueError, TypeError, KeyError):
-        # Raised by the generator on malformed headers or charsets; the parse must go on.
+    except (UnicodeError, LookupError, ValueError, TypeError, KeyError, RecursionError):
+        # Raised by the generator on malformed headers or charsets, or on parts nested some
+        # hundreds deep; the parse must go on.
         warnings.append(
             f"Multipart attachment {filename} could not be read; its content is recorded as empty."
         )
@@ -742,6 +743,14 @@ def _is_attachment_part(part: email.message.Message) -> bool:
     return part.get_filename() is not None or disposition == "inline"
 
 
+def _read_body_part(part: email.message.Message, warnings: list[str]) -> str:
+    """The text of a body part; a file name on it is told, since no attachment records it (#1877)."""
+    raw_filename = part.get_filename()
+    if raw_filename is not None:
+        warnings.append(f"Inline text part {sanitize_attachment_filename(raw_filename)}: read as message body.")
+    return _extract_email_body_text(part, warnings)
+
+
 def _collect_body_sections(
     message: email.message.Message,
     warnings: list[str],
@@ -770,11 +779,11 @@ def _collect_body_sections(
                 if _is_attachment_part(child):
                     attachment_parts.append(child)
                 elif child_type == "text/plain":
-                    rendered = _extract_email_body_text(child, warnings)
+                    rendered = _read_body_part(child, warnings)
                     if rendered:
                         plain_texts.append(rendered)
                 elif child_type == "text/html":
-                    rendered = _extract_email_body_text(child, warnings)
+                    rendered = _read_body_part(child, warnings)
                     if rendered:
                         html_texts.append(rendered)
                 else:
@@ -793,7 +802,7 @@ def _collect_body_sections(
             return
 
         if ctype in {"text/plain", "text/html"}:
-            rendered = _extract_email_body_text(part, warnings)
+            rendered = _read_body_part(part, warnings)
             if rendered:
                 body_sections.append(rendered)
             return
