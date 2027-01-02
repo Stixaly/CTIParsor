@@ -131,7 +131,8 @@ def _answers_of(parent_id: str) -> Path:
     path = FileCheckpoint(_checkpoint_path(parent_id), parent_id).answers_path
     if not path.exists():
         raise HTTPException(409, "This report kept no answers for its failed passages (it was run before they were "
-                                 "kept, or no passage failed): re-run the whole report instead")
+                                 "kept, its run stopped before the end, or no passage failed): re-run the whole report "
+                                 "instead, or, if this report is itself a re-run, ask from the report it re-runs")
     return path
 
 

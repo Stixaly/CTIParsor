@@ -434,9 +434,10 @@ class FileCheckpoint:
         except PassagesChanged:
             raise
         except Exception as exc:
+            # The text of a validation error quotes the answer, so the report: neither logged nor chained.
             if only_missing:
-                raise PassagesChanged() from exc
-            logger.warning(f"[Stage 3] Could not load checkpoint ({exc}) — starting fresh")
+                raise PassagesChanged() from None
+            logger.warning(f"[Stage 3] Could not load checkpoint ({type(exc).__name__}) — starting fresh")
             return {}, ""
 
     def _write(self, path: Path, fingerprint: str, total: int, results: dict[int, Any],

@@ -6,6 +6,7 @@ The parent keeps the answers it got in `<job>_stage3.answers.json`.  The child s
 from __future__ import annotations
 
 import json
+import logging
 from uuid import uuid4
 
 import pytest
@@ -118,6 +119,22 @@ def test_save_keeps_the_key_of_a_resumed_run(tmp_path):
     checkpoint.load("f", 3)
     checkpoint.save("f", 3, {1: LLMEnrichmentResult()})
     assert json.loads(path.read_text(encoding="utf-8"))["only_missing"] is True
+
+
+@pytest.mark.parametrize("only_missing", [False, True])
+def test_an_answer_that_cannot_be_read_is_never_quoted_in_a_log(tmp_path, caplog, only_missing):
+    """A pydantic error quotes the value it refuses: here a sentence of the report."""
+    path = tmp_path / "j_stage3.ckpt.json"
+    path.write_text(json.dumps({"job_id": "j", "fingerprint": "f", "total_chunks": 1, "only_missing": only_missing,
+                                "chunks": {"0": json.dumps({"threat_actors": "Secret Victim Corp"})}}),
+                    encoding="utf-8")
+    try:
+        assert FileCheckpoint(path, "j").load("f", 1) == ({}, "")
+    except PassagesChanged:
+        assert only_missing
+        logging.getLogger("test").exception("the run failed")
+    assert caplog.text
+    assert "Secret Victim" not in caplog.text
 
 
 def test_passages_changed_is_a_runtime_error():
