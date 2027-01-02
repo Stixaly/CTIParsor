@@ -17,11 +17,11 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tomllib
 from collections.abc import Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
-import tomllib
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
