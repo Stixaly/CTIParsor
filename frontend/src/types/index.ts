@@ -900,6 +900,8 @@ export interface RerunRequest {
   run_label?: string
   run_config_overrides?: Record<string, string | number | boolean>
   inherit_decisions?: boolean
+  /** Ask the model again only for the passages that failed (#1511, ADR-0160). */
+  only_failed_passages?: boolean
 }
 /** The 202 answer of POST /api/jobs/{id}/rerun: a child job was created and queued. */
 export interface RerunResult {

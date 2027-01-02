@@ -366,6 +366,15 @@ class RunResult:
 # ── Stage 3 checkpoint ───────────────────────────────────────────────────────
 
 
+class PassagesChanged(RuntimeError):
+    """The answers kept for a partial re-run belong to another configuration or text (ADR-0160).  The message is
+    for the user: the run fails with it, and the whole report must be run again."""
+
+    def __init__(self) -> None:
+        super().__init__("the answers kept for this report cannot be used (the configuration or the text changed "
+                         "since, or the file is damaged): re-run the whole report")
+
+
 class FileCheckpoint:
     """Stage 3 crash-resume file, written atomically (tmp → rename).
 
@@ -387,37 +396,56 @@ class FileCheckpoint:
         #: What the saved passages cost and lost: the counters of llm_stats, the removals of Stage 3b, the passages
         #: read twice.  Set by `load`; empty when nothing was resumed.
         self.tally: dict[str, Any] = {}
+        #: Set by `load` when the file is the answers of a partial re-run (ADR-0160): the key is kept on every save.
+        self.only_missing = False
+
+    @property
+    def answers_path(self) -> Path:
+        """The answers of the passages read, kept beside the checkpoint for a partial re-run (ADR-0160)."""
+        return self.path.with_name(f"{self.job_id}_stage3.answers.json")
 
     def load(self, fingerprint: str, total: int) -> tuple[dict[int, Any], str]:
         """Read the saved Stage 3 chunk results. Return (results by chunk index, saved_at). Return an empty result when
-        the file is absent, belongs to another run (different fingerprint or chunk count), or cannot be read."""
+        the file is absent, belongs to another run (different fingerprint or chunk count), or cannot be read.  A file
+        of a partial re-run that belongs to another run, or cannot be read, raises PassagesChanged instead."""
         from pipeline.stage3_llm import LLMEnrichmentResult
 
         if not self.path.exists():
             return {}, ""
+        only_missing = False
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = self.path.read_text(encoding="utf-8")
+            # Before the parse: a damaged file must not become a whole re-run.  The answers are strings in the JSON,
+            # so their own quotes are escaped and cannot make this key.
+            only_missing = '"only_missing": true' in raw
+            data = json.loads(raw)
             if (data.get("job_id") != self.job_id or data.get("fingerprint") != fingerprint
                     or data.get("total_chunks") != total):
+                if only_missing:
+                    raise PassagesChanged()
                 logger.warning("[Stage 3] Checkpoint belongs to another run (job, fingerprint or "
                                "chunk count differs) — ignoring")
                 return {}, ""
             loaded = {int(k): LLMEnrichmentResult.model_validate_json(v)
                       for k, v in data.get("chunks", {}).items()}
             self.tally = data.get("tally") or {}
+            self.only_missing = only_missing
             return loaded, data.get("saved_at", "")
+        except PassagesChanged:
+            raise
         except Exception as exc:
-            logger.warning(f"[Stage 3] Could not load checkpoint ({exc}) — starting fresh")
+            # The text of a validation error quotes the answer, so the report: neither logged nor chained.
+            if only_missing:
+                raise PassagesChanged() from None
+            logger.warning(f"[Stage 3] Could not load checkpoint ({type(exc).__name__}) — starting fresh")
             return {}, ""
 
-    def save(self, fingerprint: str, total: int, results: dict[int, Any], tally: dict[str, Any] | None = None) -> None:
-        """Write the Stage 3 chunk results and their tally to the checkpoint file, through a temporary file that is
-        then renamed. A failed write is logged and does not stop the stage."""
+    def _write(self, path: Path, fingerprint: str, total: int, results: dict[int, Any],
+               tally: dict[str, Any] | None) -> bool:
+        """Write the Stage 3 chunk results and their tally to `path`, through a temporary file that is then renamed.
+        Return False when the write failed: it is logged and does not stop the stage."""
         from api.db import now_iso
 
-        if self.may_write is not None and not self.may_write():
-            logger.info("[Stage 3] Checkpoint not saved: the job is no longer this run's")
-            return
         data = {
             "job_id": self.job_id,
             "fingerprint": fingerprint,
@@ -426,16 +454,42 @@ class FileCheckpoint:
             "chunks": {str(k): v.model_dump_json() for k, v in results.items()},
             "tally": tally or {},
         }
-        tmp = self.path.with_suffix(".tmp")
+        if self.only_missing:
+            data["only_missing"] = True
+        tmp = path.with_suffix(".tmp")
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(parents=True, exist_ok=True)
             tmp.write_text(json.dumps(data), encoding="utf-8")
-            tmp.replace(self.path)
-            logger.debug(f"[Stage 3] Checkpoint saved ({len(results)}/{total} chunks)")
+            tmp.replace(path)
+            return True
         except Exception as exc:
             logger.warning(f"[Stage 3] Checkpoint save failed: {exc}")
             with contextlib.suppress(OSError):
                 tmp.unlink(missing_ok=True)      # a full disk: give back what the partial file took
+            return False
+
+    def save(self, fingerprint: str, total: int, results: dict[int, Any], tally: dict[str, Any] | None = None) -> None:
+        """Write the Stage 3 chunk results and their tally to the checkpoint file. A failed write is logged and does
+        not stop the stage."""
+        if self.may_write is not None and not self.may_write():
+            logger.info("[Stage 3] Checkpoint not saved: the job is no longer this run's")
+            return
+        if self._write(self.path, fingerprint, total, results, tally):
+            logger.debug(f"[Stage 3] Checkpoint saved ({len(results)}/{total} chunks)")
+
+    def keep_answers(self, fingerprint: str, total: int, results: dict[int, Any],
+                     tally: dict[str, Any] | None = None) -> None:
+        """Write the answers beside the checkpoint, for a partial re-run of the passages that failed (ADR-0160).  A
+        cancel may land between the owner check and the write: then the file is removed.  Never raises."""
+        if not self._write(self.answers_path, fingerprint, total, results, tally):
+            return
+        if self.may_write is not None and not self.may_write():
+            self.drop_answers()
+
+    def drop_answers(self) -> None:
+        """Delete the answers kept for a partial re-run.  A failure leaves the file on disk."""
+        with contextlib.suppress(OSError):
+            self.answers_path.unlink(missing_ok=True)
 
     def clear(self) -> None:
         """Delete the checkpoint file and its temporary file. A failure is logged and the file is left on disk."""
@@ -1776,10 +1830,12 @@ class _Run:
         def dropped_by_3b() -> list[dict]:
             return [*resumed.get("dropped_by_3b", []), *stage3b_validate.dropped_trace()]
 
+        def checkpoint_tally() -> dict:
+            return {"counts": llm_counts(), "dropped_by_3b": dropped_by_3b(), "doubled": doubled}
+
         def save_checkpoint() -> None:
             if checkpoint is not None:
-                checkpoint.save(fingerprint, total, chunk_results, {
-                    "counts": llm_counts(), "dropped_by_3b": dropped_by_3b(), "doubled": doubled})
+                checkpoint.save(fingerprint, total, chunk_results, checkpoint_tally())
 
         def process(idx: int, chunk: str, ents: list) -> tuple[int, LLMEnrichmentResult, bool, str | None]:
             # The last element is None when the model's answer was read, else why it was not (#969).
@@ -1960,6 +2016,12 @@ class _Run:
 
         if recovered:
             save_checkpoint()
+        # ADR-0160: the passages still missing keep the answers of the others, for a re-run of those passages only.
+        if checkpoint is not None:
+            if failed_chunks:
+                checkpoint.keep_answers(fingerprint, total, chunk_results, checkpoint_tally())
+            else:
+                checkpoint.drop_answers()      # a worker that died after this point may have left some
 
         logger.info(f"[Stage 3] done — {len(work)} LLM calls, {skipped} skipped, "
                     f"total elapsed {time.monotonic() - t0:.0f}s")
@@ -1981,11 +2043,14 @@ class _Run:
                       ioc_omitted=d.get("ioc_omitted", 0),             # #970
                       campaign_keyword_fallback=d.get("campaign_keyword_fallback", 0),   # #1610
                       **totals)
-        attempted = sum(d.get(k, 0) for k in kinds)
-        unusable = attempted - d.get("extraction_ok", 0)
-        detail = (f"{d.get('extraction_provider_failed', 0)} failed requests, "
-                  f"{d.get('extraction_empty', 0)} empty answers, "
-                  f"{d.get('extraction_invalid', 0)} unparseable answers")
+        # ADR-0160: a partial re-run judges its own calls.  The failures the parent recorded for the passages it is
+        # asking again are history, not a passage still missing.
+        judged = llm_stats.delta(stats_before, stats_after) if checkpoint is not None and checkpoint.only_missing else d
+        attempted = sum(judged.get(k, 0) for k in kinds)
+        unusable = attempted - judged.get("extraction_ok", 0)
+        detail = (f"{judged.get('extraction_provider_failed', 0)} failed requests, "
+                  f"{judged.get('extraction_empty', 0)} empty answers, "
+                  f"{judged.get('extraction_invalid', 0)} unparseable answers")
         from pipeline.stage3_llm import _pair_cap
         details = {"egress": self.text_decision.record(), "failed_chunks": failed_chunks,
                    "dropped_by_3b": dropped_by_3b()}

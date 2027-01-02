@@ -20,6 +20,8 @@ export interface PassageToCheck {
 export interface PassageList {
   /** In the order of the text, the passages without a position last. */
   items: PassageToCheck[]
+  /** Every passage of the record in state `failed`, covered by a neighbour or not (#1511). */
+  failed: number
   /** No passage of the report was read in full: said once, nothing is marked. */
   noneRead: boolean
 }
@@ -118,6 +120,7 @@ export function unreadPassages(stages: StageRecord[] | undefined, text: string):
 
   return {
     items,
+    failed: record.items.filter(i => i.state === 'failed').length,
     noneRead: record.items.length > 0 && record.items.every(i => i.state !== 'read' && i.state !== 'read_empty'),
   }
 }

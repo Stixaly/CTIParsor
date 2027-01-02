@@ -157,6 +157,7 @@ choice, and the consequences. They're append-only — supersede rather than rewr
 | [0157](0157-webhooks-from-a-database-queue.md) | The webhooks leave from a database queue (#684): a trigger writes the event in the transaction of the status change, the queue loops deliver it at least once, signed, with nothing of the report in it; off while no webhook is registered | Accepted (2026-12-27) |
 | [0158](0158-the-checkpoint-lives-until-the-result-is-stored.md) | The Stage 3 checkpoint lives until the result is stored (#1404): the orchestrator writes it, the worker deletes it once the terminal status is committed, and a worker that lost its job does neither | Accepted (2026-12-27) |
 | [0159](0159-mistral-5-nano-is-the-qualified-llm-configuration.md) | A local server of `mistral-5-nano` is the qualified LLM configuration (#944), at temperature 0.6 with thinking on: the server of ADR-0100's model is gone. Techniques keep their level on AnnoCTR test; identities and locations are lower. What 1.0 and 1.1 published stays as written | Accepted (2026-12-29) |
+| [0160](0160-failed-passages-are-read-again-in-a-child-report.md) | The passages the model failed to read are asked again in a child report (#1511): the reviewed report does not change, the answers of the others are kept in a file of their own, the child refuses another configuration or text instead of mixing, and the review decisions are inherited | Accepted (2027-01-02) |
 
 **Numbering notes**
 - `0001` and `0003` are unused gaps (early informal decisions never filed).

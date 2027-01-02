@@ -164,6 +164,8 @@ def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
       • output/{job_id}_stage3.ckpt.json                  — LLM checkpoint (deleted on clean finish,
                                                             kept on crash — clean it up now)
       • output/{job_id}_stage3.ckpt.tmp                   — atomic-rename temp file if crash mid-save
+      • output/{job_id}_stage3.answers.json               — answers kept for a partial re-run (ADR-0160)
+      • output/{job_id}_stage3.answers.tmp                — its temp file, if a crash came mid-save
 
     A path is kept only if it resolves directly inside the uploads, uploads/meta or output
     directory and is a file (or a link to one).  Nothing is removed here.
@@ -187,6 +189,8 @@ def _job_file_paths(job_id: str, original_filename: str) -> list[Path]:
         *legacy,
         output / f"{job_id}_stage3.ckpt.json",
         output / f"{job_id}_stage3.ckpt.tmp",
+        output / f"{job_id}_stage3.answers.json",
+        output / f"{job_id}_stage3.answers.tmp",
     ]
     allowed = {uploads, uploads / "meta", output}
     found: list[Path] = []
@@ -744,9 +748,9 @@ def cancel_job(request: Request, job_id: str, user: User | None = Depends(curren
     net terminates what is left of it.  A finalize whose result arrives afterwards writes
     nothing over the cancel (_finalize_job's status guard).
 
-    Only the LLM checkpoint of the job is cleaned up, after the commit and through the same
-    intent records as a DELETE (#724).  The source document is kept: a cancelled report is run
-    again (POST /api/jobs/{id}/rerun) from the same upload.
+    Only the LLM checkpoint of the job, and the answers kept for a partial re-run (ADR-0160), are
+    cleaned up, after the commit and through the same intent records as a DELETE (#724).  The source
+    document is kept: a cancelled report is run again (POST /api/jobs/{id}/rerun) from the same upload.
 
     409 when the job is not queued or processing (`detail` names its status); 404 when it does
     not exist.  Limited to 10 requests per minute."""
@@ -780,10 +784,13 @@ def cancel_job(request: Request, job_id: str, user: User | None = Depends(curren
                 # name of whoever cancelled (tour 1 decision).  The audit log below keeps it.
                 _insert_progress_event(conn, job_id, EVENT_STAGE, {"label": "Cancelled"})
                 _insert_progress_event(conn, job_id, EVENT_DONE, {"status": "cancelled"})
-                # Only the checkpoint (#1150): the source stays for the rerun.  The intent to
-                # remove commits with the status change (#724); the removal runs after it.
+                # Only the checkpoint (#1150) and the answers kept for a partial re-run (ADR-0160):
+                # the source stays for the rerun.  The intent to remove commits with the status
+                # change (#724); the removal runs after it.
                 checkpoints = [path for path in (output_dir() / f"{job_id}_stage3.ckpt.json",
-                                                 output_dir() / f"{job_id}_stage3.ckpt.tmp")
+                                                 output_dir() / f"{job_id}_stage3.ckpt.tmp",
+                                                 output_dir() / f"{job_id}_stage3.answers.json",
+                                                 output_dir() / f"{job_id}_stage3.answers.tmp")
                                if path.exists()]
                 _record_file_cleanups(conn, job_id, checkpoints)
     logger.info(f"[cancel] job {one_line(job_id)} cancelled" + (f" by {by}" if by else ""))

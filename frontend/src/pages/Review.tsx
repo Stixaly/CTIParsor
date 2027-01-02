@@ -1649,6 +1649,9 @@ export default function Review() {
         walk={passageWalk}
         current={passageAt}
         onStep={stepPassage}
+        jobId={jobId ?? ''}
+        running={job?.status === 'uploaded' || job?.status === 'queued' || job?.status === 'processing'}
+        onRerun={result => navigate(`/review/${result.job_id}`)}
       />
 
       {/* ── removals without a recorded reason (ADR-0109): none should exist ── */}

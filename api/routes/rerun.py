@@ -43,10 +43,12 @@ from api.routes._common import refuse_nul_id, storable_text
 from api.run_config_overrides import (
     OverridesRejected,
     allowed_override_names,
+    parse_stored_overrides,
     stored_overrides_json,
     validate_run_config_overrides,
 )
-from api.worker import FINALIZE_REFUSED_STATUSES, run_pipeline_async
+from api.worker import FINALIZE_REFUSED_STATUSES, _checkpoint_path, run_pipeline_async
+from pipeline.orchestrator import FileCheckpoint
 
 logger = get_logger(__name__)
 
@@ -74,6 +76,11 @@ class RerunRequest(BaseModel):
         default=False,
         description="Re-apply the parent job's review decisions to this run's rows (matched by semantic "
                     "identity, journaled as origin `inherited`).  Default false — never silent.")
+    only_failed_passages: bool = Field(
+        default=False,
+        description="Ask the model again only for the passages it failed to read, with the parent's overrides and "
+                    "decisions (ADR-0160).  400 with run_config_overrides; 409 when the parent kept no answers.  "
+                    "The run fails, and asks nothing, when the settings in force or the text are not the parent's.")
 
 
 def _require_uuid(job_id: str, *, what: str = "Job") -> str:
@@ -119,6 +126,47 @@ def _copy_source_files(parent_id: str, child_id: str) -> list[Path]:
     return created
 
 
+def _answers_of(parent_id: str) -> Path:
+    """The answers the parent kept for its failed passages (ADR-0160), or 409 when it kept none."""
+    path = FileCheckpoint(_checkpoint_path(parent_id), parent_id).answers_path
+    if not path.exists():
+        raise HTTPException(409, "This report kept no answers for its failed passages (it was run before they were "
+                                 "kept, its run stopped before the end, or no passage failed): re-run the whole report "
+                                 "instead, or, if this report is itself a re-run, ask from the report it re-runs")
+    return path
+
+
+def _write_child_checkpoint(answers: Path, child_id: str) -> Path:
+    """The child's Stage 3 checkpoint: the parent's answers under the child's id, marked `only_missing` (ADR-0160).
+    Written before the child is queued; the caller removes it with the other files on a failure."""
+    try:
+        data = json.loads(answers.read_text(encoding="utf-8"))
+    except (OSError, ValueError):       # OSError: the report was deleted or cancelled meanwhile
+        data = None
+    if not isinstance(data, dict):
+        raise HTTPException(409, "The answers kept for this report cannot be read: re-run the whole report instead")
+    data = {**data, "only_missing": True, "job_id": child_id}
+    path = _checkpoint_path(child_id)
+    tmp = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.replace(path)
+    except OSError as exc:
+        tmp.unlink(missing_ok=True)
+        raise HTTPException(500, "Could not copy the answers of the report for the rerun") from exc
+    return path
+
+
+def _parent_overrides(parent) -> dict[str, str]:
+    """The parent's overrides, as its partial re-run runs them (ADR-0160): checked again, 409 if one is refused."""
+    try:
+        return validate_run_config_overrides(parse_stored_overrides(parent["run_config_overrides_json"]))
+    except ValueError as exc:       # OverridesRejected is one; so is a stored value that is not JSON
+        raise HTTPException(409, "The parent's run_config_overrides are refused now (not in the allow-list): "
+                                 "re-run the whole report instead") from exc
+
+
 def _discard_child(conn, child_id: str, files: list[Path]) -> None:
     """Roll a failed rerun back: the child's rows and its copied files go, the parent stays."""
     with transaction(conn):
@@ -136,10 +184,13 @@ def _discard_child(conn, child_id: str, files: list[Path]) -> None:
                  400: {"description": "`run_config_overrides` holds a key the allow-list refuses, or a value "
                                       "that is not a clean scalar: `detail` is {\"rejected_keys\": [...], "
                                       "\"allowed_keys\": [...], \"reason\": ...}.  Also a `run_label` that "
-                                      "PostgreSQL cannot store."},
+                                      "PostgreSQL cannot store, or `only_failed_passages` given with "
+                                      "`run_config_overrides`."},
                  404: {"description": "No such job, an id that is not a UUID, or its source file is gone."},
                  409: {"description": "The job is uploaded, queued or processing — its run is active; wait for "
-                                      "it to finish before rerunning it."},
+                                      "it to finish before rerunning it.  With `only_failed_passages`: the job kept "
+                                      "no answers for its failed passages (ADR-0160), or the overrides it ran with "
+                                      "are refused today: re-run the whole report instead."},
                  503: {"description": "The processing queue is full, or the child job could not be started: "
                                       "the child job and its files were discarded, the parent is untouched (#1115)."},
              })
@@ -149,6 +200,10 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
     `parent_job_id`; the parent is untouched and stays consultable.  Answers 202 with the
     child's id — the run itself is the worker's, as for an upload."""
     parent_id = _require_uuid(job_id)
+    if body.only_failed_passages and body.run_config_overrides is not None:
+        raise HTTPException(400, "only_failed_passages runs the parent's configuration: run_config_overrides cannot "
+                                 "be given with it")
+    inherit_decisions = body.inherit_decisions or body.only_failed_passages
 
     # Validated before anything is read or written: no override key outside the
     # allow-list ever reaches the database, let alone a process environment.
@@ -180,10 +235,22 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
             if parent["status"] in FINALIZE_REFUSED_STATUSES:
                 raise HTTPException(409, f"Cannot rerun a job that is {parent['status']!r}: its run is still "
                                          "active — wait for it to finish")
+            answers = None
+            if body.only_failed_passages:
+                # ADR-0160: the child runs the parent's configuration, and asks only for the passages the parent missed.
+                answers = _answers_of(parent_id)
+                overrides = _parent_overrides(parent)
             child_id = str(uuid4())
             while conn.execute("SELECT 1 FROM jobs WHERE id=?", (child_id,)).fetchone():
                 child_id = str(uuid4())
             files = _copy_source_files(parent_id, child_id)
+            if answers is not None:
+                try:
+                    files.append(_write_child_checkpoint(answers, child_id))
+                except HTTPException:
+                    for path in files:
+                        path.unlink(missing_ok=True)
+                    raise
             ts = now_iso()
             try:
                 with transaction(conn):
@@ -224,7 +291,7 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
                          importing_user_id(request) or parent["imported_by"],
                          parent["extraction_scope_json"], parent["source_sha256"], parent_id, label,
                          stored_overrides_json(overrides) if overrides else None,
-                         1 if body.inherit_decisions else 0, settings_revision, settings_json,
+                         1 if inherit_decisions else 0, settings_revision, settings_json,
                          parent["source_info_json"], ts, ts),
                     )
                     if parent["pipeline_mode"] == "enrich":
@@ -298,7 +365,7 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
         raise HTTPException(503, "The processing queue is full — try again in a few minutes.")
 
     logger.info("[rerun] job %s rerun as %s (label=%s, inherit_decisions=%s, overrides=%s)",
-                one_line(parent_id), one_line(child_id), one_line(label), one_line(body.inherit_decisions),
+                one_line(parent_id), one_line(child_id), one_line(label), one_line(inherit_decisions),
                 ",".join(sorted(overrides)) or "none")
     status = "queued" if outcome == "queued" else "processing"
     return JSONResponse(status_code=202, content={
@@ -306,7 +373,7 @@ def rerun_job(request: Request, job_id: str, body: RerunRequest):
         "parent_job_id": parent_id,
         "run_label": label,
         "status": status,
-        "inherit_decisions": bool(body.inherit_decisions),
+        "inherit_decisions": bool(inherit_decisions),
         "overrides": sorted(overrides),
     })
 
