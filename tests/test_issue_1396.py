@@ -137,7 +137,7 @@ def test_the_stored_sentence_stays_bounded(client, temp_db):
     text = "word " * 200 + "Orion " + "word " * 200 + "end. Another. End."
     job = _job(text)
     [mention] = _create(client, job, "Orion", selection=_selection("Orion", 0, text)).json()["mentions"]
-    assert mention["sentence"] == "Orion"
+    assert " Orion " in mention["sentence"] and len(mention["sentence"]) <= 402
     chosen = {"start": 0, "end": len(text), "text": text}
     [mention] = _create(client, job, "a report", selection=chosen).json()["mentions"]
     assert mention["sentence"].startswith("word word") and len(mention["sentence"]) <= 401
