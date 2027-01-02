@@ -805,13 +805,19 @@ def _version_tuple(version: str) -> tuple[int, int, int] | None:
     return (int(match.group(1)), int(match.group(2)), int(match.group(3) or 0))
 
 
+def _marking_refs(obj: dict) -> list[Any]:
+    """`object_marking_refs` as a list: a bare string (a malformed bundle) is one id, not its characters."""
+    refs = obj.get("object_marking_refs") or []
+    return [refs] if isinstance(refs, str) else list(refs)
+
+
 def _common_input(obj: dict) -> dict:
     """The fields every import input shares, taken from a STIX object as it stands."""
     inp: dict[str, Any] = {"stix_id": obj.get("id"), "update": True}
     if obj.get("created_by_ref"):
         inp["createdBy"] = obj["created_by_ref"]
     if obj.get("object_marking_refs"):
-        inp["objectMarking"] = list(obj["object_marking_refs"])
+        inp["objectMarking"] = _marking_refs(obj)
     if obj.get("labels"):
         inp["objectLabel"] = list(obj["labels"])
     if obj.get("external_references"):
@@ -1296,11 +1302,13 @@ class OpenCTIClient:
             raise ResponseError(f"the bundle holds {len(objects)} objects, above the cap of {MAX_BUNDLE_OBJECTS}")
 
         def rank(o: dict) -> int:
-            """Import order: markings/labels first, relationships and sightings last."""
+            """Import order: markings, then labels, relationships and sightings last."""
             t = o.get("type")
+            if t == "marking-definition":
+                return -1                              # before any object that can carry one
             if t in ("relationship", "sighting"):
                 return 2
-            if t in ("marking-definition", "label", "external-reference"):
+            if t in ("label", "external-reference"):
                 return 0
             return 1
 
@@ -1322,8 +1330,7 @@ class OpenCTIClient:
             if not isinstance(obj, dict):
                 result["refused"].append({"id": None, "type": None, "error": "not an object"})
                 continue
-            refs = obj.get("object_marking_refs")
-            if isinstance(refs, list) and any(isinstance(ref, str) and ref in refused_markings for ref in refs):
+            if any(isinstance(ref, str) and ref in refused_markings for ref in _marking_refs(obj)):
                 refuse(obj, "one of its markings was not imported")
                 continue
             built = _mutation_for(obj)

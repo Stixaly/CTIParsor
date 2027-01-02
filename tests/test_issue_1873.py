@@ -257,14 +257,15 @@ def test_a_statement_that_is_only_a_level_is_sent_as_the_platform_marking(client
 
 # ── An object carrying a marking that was not imported is refused ────────────
 
-def test_an_object_carrying_a_marking_refused_by_us_is_not_sent(client):
+@pytest.mark.parametrize("refs", [lambda i: [i], lambda i: i], ids=["list", "bare string"])
+def test_an_object_carrying_a_marking_refused_by_us_is_not_sent(client, refs):
     c, calls = client
     bad = _marking(id="marking-definition--00000000-0000-4000-8000-00000000aaa1",
                    definition_type="tlp", definition={"tlp": "purple"})
-    carrying = _identity("Carrying", object_marking_refs=[bad["id"]])
+    carrying = _identity("Carrying", object_marking_refs=refs(bad["id"]))
     clean = _identity("Clean")
 
-    result = _push(c, bad, carrying, clean)
+    result = _push(c, carrying, bad, clean)
 
     assert [r["id"] for r in result["refused"]] == [bad["id"], carrying["id"]]
     assert result["refused"][1]["error"] == "one of its markings was not imported"
@@ -293,6 +294,17 @@ def test_an_object_carrying_a_marking_refused_by_the_destination_is_not_sent(cli
     assert [r["id"] for r in result["refused"]] == [marking["id"], carrying["id"]]
     assert result["imported"] == [clean["id"]]
     assert [v["input"]["stix_id"] for _q, v in calls] == [marking["id"], clean["id"]]
+
+
+def test_a_label_before_its_refused_marking_is_not_sent(client):
+    c, calls = client
+    bad = _marking(definition_type="tlp", definition={"tlp": "purple"})
+    label = {"type": "label", "id": "label--00000000-0000-4000-8000-000000001873", "value": "x",
+             "object_marking_refs": [bad["id"]]}
+
+    result = _push(c, label, bad)
+
+    assert calls == [] and [r["id"] for r in result["refused"]] == [bad["id"], label["id"]]
 
 
 @pytest.mark.parametrize("lookup, sent", [
