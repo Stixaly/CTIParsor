@@ -313,6 +313,7 @@ class MentionIndex:
 
     def __init__(self, text: str) -> None:
         self.text = text
+        self._heads: dict[int, tuple[str, int]] = {}
 
     @cached_property
     def _lowered(self) -> tuple[str, list[int]]:
@@ -381,12 +382,59 @@ class MentionIndex:
 
     def sentence_of(self, start: int, end: int) -> str:
         """The sentence of the original text containing [start, end), collapsed
-        to one line and cut to _MENTION_SENTENCE_MAX."""
+        to one line and cut to _MENTION_SENTENCE_MAX.  A list without full stops
+        is one long sentence: when the cut would leave the value out, the excerpt
+        is taken around the value instead of from the start of the list."""
         idx = sentence_index_of(Span(start=start, end=end, coverage=1.0, exact=True), self.bounds)
         if idx is None:
             return ""
+        head, cut = self._head(idx)
+        end = min(end, self.bounds[idx][1])      # a passage may run over several sentences
+        if end <= cut:
+            return head
+        return self._around(idx, start, end)
+
+    def _head(self, idx: int) -> tuple[str, int]:
+        """The start of a sentence, cut, and the offset in the text where it is cut.
+        Kept per sentence: every indicator of a list asks for the same one."""
+        known = self._heads.get(idx)
+        if known is None:
+            s, e = self.bounds[idx]
+            sentence = collapse_whitespace(self.text[s:e])
+            cut = e
+            if len(sentence) > _MENTION_SENTENCE_MAX:
+                # The collapsed sentence holds one space for each run of blanks.
+                kept, cut = 0, s
+                while kept < _MENTION_SENTENCE_MAX:
+                    blank = self.text[cut].isspace()
+                    cut += 1
+                    while blank and self.text[cut].isspace():
+                        cut += 1
+                    kept += 1
+            known = self._heads[idx] = (_clip(sentence, _MENTION_SENTENCE_MAX), cut)
+        return known
+
+    def _around(self, idx: int, start: int, end: int) -> str:
+        """The value at [start, end) with as many whole words on each side as the limit allows."""
         s, e = self.bounds[idx]
-        return _clip(collapse_whitespace(self.text[s:e]), _MENTION_SENTENCE_MAX)
+        if end - start > _MENTION_SENTENCE_MAX:      # a URL longer than the excerpt: its start
+            return ("…" if start > s else "") + _clip(self.text[start:end], _MENTION_SENTENCE_MAX)
+        value = self.text[start:end]
+        side = (_MENTION_SENTENCE_MAX - len(value)) // 2
+        # One character more than the side, to know whether the cut falls inside a word.
+        before = self.text[max(s, start - side - 1):start]
+        after = self.text[end:min(e, end + side + 1)]
+        if start - side - 1 > s:
+            before = before[_first_blank(before):]
+        if end + side + 1 < e:
+            after = after[:len(after) - _first_blank(after[::-1])]
+        excerpt = collapse_whitespace(before + value + after)
+        return ("…" if start - side - 1 > s else "") + excerpt + ("…" if end + side + 1 < e else "")
+
+
+def _first_blank(text: str) -> int:
+    """The offset of the first blank of `text`, its length without any."""
+    return next((i for i, ch in enumerate(text) if ch.isspace()), len(text))
 
 
 def spans_to_mentions(index: MentionIndex, spans: Sequence[tuple[int, int]], *,
