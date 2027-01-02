@@ -161,6 +161,23 @@ const DEFAULT_RULES: PolicyRule[] = [
   R('course-of-action', 'mitigates',      'tool',           'auto'),
 ]
 
+// The API accepts rules without an id, or with one shared by two rules, and
+// every handler keys on id: give each stored rule a usable, unique one (#1882).
+function withRuleIds(rules: PolicyRule[]): PolicyRule[] {
+  const taken = new Set(rules.map(r => r.id).filter(id => typeof id === 'string' && id !== ''))
+  const used = new Set<string>()
+  return rules.map(r => {
+    if (typeof r.id === 'string' && r.id !== '' && !used.has(r.id)) {
+      used.add(r.id)
+      return r
+    }
+    let id: string
+    do { id = 'rule-' + Math.random().toString(36).slice(2) } while (taken.has(id))
+    taken.add(id)
+    return { ...r, id }
+  })
+}
+
 // ── Sample report for live preview ────────────────────────────────────────────
 
 const SAMPLE_OBJECTS: Record<string, { type: string; name: string }> = {
@@ -980,7 +997,7 @@ export default function Policy() {
     if (Array.isArray(p.rules)) {
       // If the server has no rules yet, fall back to the defaults so the
       // editor isn't presented blank on first visit.
-      setRulesRaw(p.rules.length ? p.rules : DEFAULT_RULES)
+      setRulesRaw(p.rules.length ? withRuleIds(p.rules) : DEFAULT_RULES)
       setGlobalMode(p.global === 'auto' ? 'auto' : 'enforce')
       // Pin budget (ADR-0026) — absent on policies saved before it existed, so
       // fall back to the same defaults Stage 4 applies.

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import Policy from './Policy'
@@ -230,5 +230,84 @@ describe('Policy page — rule types and malformed fields (#815)', () => {
     expect(await screen.findByText('Capability')).toBeInTheDocument()
     fireEvent.change(screen.getByPlaceholderText('Filter by type or verb…'), { target: { value: 'zzz' } })
     expect(screen.getByText('No rules match "zzz".')).toBeInTheDocument()
+  })
+})
+
+// #1882: the API accepts rules without an id, or with one shared by two rules.
+// Every handler keys on id, so a change must still reach only the row clicked.
+describe('Policy page — stored rules without a unique id (#1882)', () => {
+  const NO_ID = [
+    { src: 'malware', verb: 'uses', tgt: 'tool', mode: 'pin', enabled: true },
+    { src: 'campaign', verb: 'targets', tgt: 'identity', mode: 'pin', enabled: true },
+    { src: 'threat-actor', verb: 'located-at', tgt: 'location', mode: 'auto', enabled: true },
+  ]
+
+  // A rule row is the parent of its type chip, a span holding the type label.
+  const rowOf = async (label: string) =>
+    (await screen.findByText(label, { selector: 'span' })).parentElement as HTMLElement
+
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  it('disabling one rule changes only that rule in the PUT (a)', async () => {
+    api.getRelationshipPolicy.mockResolvedValue({ ...STORED, rules: NO_ID })
+    api.putRelationshipPolicy.mockResolvedValue(undefined)
+    renderPolicy()
+    await rowOf('Malware')
+    expect(api.putRelationshipPolicy).not.toHaveBeenCalled()          // seeding saves nothing
+    fireEvent.click(within(await rowOf('Malware')).getByTitle('Disable rule'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    await waitFor(() => expect(api.putRelationshipPolicy).toHaveBeenCalledTimes(1))
+    const rules = api.putRelationshipPolicy.mock.calls[0][0].rules
+    expect(rules).toHaveLength(3)
+    expect(rules[0]).toMatchObject({ src: 'malware', verb: 'uses', tgt: 'tool', enabled: false })
+    expect(rules[1]).toMatchObject({ src: 'campaign', verb: 'targets', tgt: 'identity', mode: 'pin', enabled: true })
+    expect(rules[2]).toMatchObject({ src: 'threat-actor', verb: 'located-at', tgt: 'location', mode: 'auto', enabled: true })
+  })
+
+  it('deleting one rule leaves the two others in the PUT (b)', async () => {
+    api.getRelationshipPolicy.mockResolvedValue({ ...STORED, rules: NO_ID })
+    api.putRelationshipPolicy.mockResolvedValue(undefined)
+    renderPolicy()
+    fireEvent.click(within(await rowOf('Campaign')).getByTitle('Delete rule'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    await waitFor(() => expect(api.putRelationshipPolicy).toHaveBeenCalledTimes(1))
+    const rules = api.putRelationshipPolicy.mock.calls[0][0].rules
+    expect(rules.map((r: { src: string }) => r.src)).toEqual(['malware', 'threat-actor'])
+  })
+
+  it('two rules sharing one id: disabling the second changes only the second (c)', async () => {
+    api.getRelationshipPolicy.mockResolvedValue({
+      ...STORED,
+      rules: [
+        { id: 'dup', src: 'malware', verb: 'uses', tgt: 'tool', mode: 'pin', enabled: true },
+        { id: 'dup', src: 'campaign', verb: 'targets', tgt: 'identity', mode: 'pin', enabled: true },
+      ],
+    })
+    api.putRelationshipPolicy.mockResolvedValue(undefined)
+    renderPolicy()
+    fireEvent.click(within(await rowOf('Campaign')).getByTitle('Disable rule'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    await waitFor(() => expect(api.putRelationshipPolicy).toHaveBeenCalledTimes(1))
+    const rules = api.putRelationshipPolicy.mock.calls[0][0].rules
+    expect(rules).toHaveLength(2)
+    expect(rules[0]).toMatchObject({ src: 'malware', enabled: true })
+    expect(rules[1]).toMatchObject({ src: 'campaign', enabled: false })
+    expect(new Set(rules.map((r: { id: string }) => r.id)).size).toBe(2)
+  })
+
+  it('a policy whose rules have distinct ids keeps exactly those ids (d)', async () => {
+    api.getRelationshipPolicy.mockResolvedValue({
+      ...STORED,
+      rules: NO_ID.map((r, i) => ({ ...r, id: `r-${'abc'[i]}` })),
+    })
+    api.putRelationshipPolicy.mockResolvedValue(undefined)
+    renderPolicy()
+    fireEvent.click(within(await rowOf('Malware')).getByTitle('Disable rule'))
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+    await waitFor(() => expect(api.putRelationshipPolicy).toHaveBeenCalledTimes(1))
+    const rules = api.putRelationshipPolicy.mock.calls[0][0].rules
+    expect(rules.map((r: { id: string }) => r.id)).toEqual(['r-a', 'r-b', 'r-c'])
+    expect(rules.map((r: { enabled: boolean }) => r.enabled)).toEqual([false, true, true])
   })
 })
