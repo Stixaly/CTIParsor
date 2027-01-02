@@ -165,6 +165,19 @@ def attack_ids_for_surface(name: str) -> frozenset[str]:
     return frozenset(_load()[0].get(name.lower().strip(), ()))
 
 
+def attack_entry_for_id(attack_id: str) -> tuple[str, str] | None:
+    """(canonical name, gazetteer entity_type) of a MITRE group or software id ("G0007"), or None
+    when the gazetteer holds no such id.  An unreadable gazetteer gives None too: the caller asks
+    stage2b_gazetteer.load_error() to tell the two apart (#1395)."""
+    mid = (attack_id or "").strip().upper()
+    _, id2canonical, _, id2entity_type = _load()
+    canonical = id2canonical.get(mid)
+    entity_type = id2entity_type.get(mid)
+    if canonical is None or entity_type is None:
+        return None
+    return canonical, entity_type
+
+
 def canonical_name(name: str, stix_type: str | None = None) -> str:
     """Canonical display name for a name/alias; returns *name* unchanged if unknown."""
     if not name:
