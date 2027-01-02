@@ -2,8 +2,11 @@
 
 Each variant must give the same bundle in both presentations.  A variant marked with
 a known defect must still reproduce it, and must not conform without its mark: once
-fixed, the mark goes.  One is marked now, the table column of #1376: #1390 and #1391 were
-fixed by #1428, #1392 after them, and `test_presentation_gives_the_same_bundle` covers them.
+fixed, the mark goes.  None is marked now: #1390 and #1391 were fixed by #1428, #1392 and
+#1376 after them, and `test_presentation_gives_the_same_bundle` covers them.
+
+The long and opposed texts (#1406, #1408, #1413) come after: each group has a test that
+holds its invariant, and a test that a broken pipeline is caught (by monkeypatch).
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import pytest
 
 import api.db as db
 from evaluation import stability as st
-from pipeline import host_artifacts, overrides, stage2_extraction
+from pipeline import host_artifacts, object_mentions, overrides, stage2_extraction, stage3_llm
 from pipeline.orchestrator import STAGES, Document, RunOptions, run_document
 
 CONFORMING = [v for v in st.VARIANTS if v.known_issue is None]
@@ -32,6 +35,17 @@ def _variant(name: str) -> st.Variant:
 def _unmarked(variant: st.Variant) -> st.Variant:
     """The variant as if its defect were fixed: no mark, nothing known to lose."""
     return dataclasses.replace(variant, known_issue=None, known_lost=frozenset())
+
+
+def _losing_in_variant(monkeypatch, variant_text: str, lost: frozenset) -> None:
+    """The export of one text, the variant's, loses `lost`: a mutation of the pipeline's output."""
+    real = st.snapshot
+
+    def snapshot_losing(text: str) -> st.Snapshot:
+        snap = real(text)
+        return dataclasses.replace(snap, export=snap.export - lost) if text == variant_text else snap
+
+    monkeypatch.setattr(st, "snapshot", snapshot_losing)
 
 
 @pytest.fixture
@@ -272,6 +286,7 @@ def test_main_cuts_the_pipeline_logs_and_restores_the_level(capsys):
     out = capsys.readouterr().out
     assert "[INFO" not in out and "[WARNING" not in out
     assert "negation witness" in out
+    assert "opposed assertions (#1406)" in out and "prompt list (#1408)" in out
     assert logging.root.manager.disable == before
 
 
@@ -288,3 +303,97 @@ def test_1376_a_fragment_of_a_name_is_an_unexpected_difference():
     var = dataclasses.replace(var, extraction=var.extraction | fragment, merge=var.merge | fragment,
                               export=var.export | fragment)
     assert st.diagnose(variant, st.snapshot(variant.base), var).status == "unexpected difference"
+
+
+# ── #1406: a statement and its denial, #1408: more than 30 indicators, #1413: long lists ──
+
+LIST_NAMES = [v.name for v in st.VARIANTS if v.name.startswith("#1408")]
+LONG_NAMES = [v.name for v in st.VARIANTS if v.name.startswith("#1413")]
+
+
+@pytest.mark.parametrize("layout", list(st.opposed_merges()))
+def test_1406_each_layout_and_order_keeps_polarity_and_dates(layout):
+    assert st.opposed_problems(st.opposed_merges()[layout]) == []
+    assert st.render_opposed()[1]
+
+
+def test_1406_a_merge_that_ignores_the_polarity_is_caught(monkeypatch):
+    def claim_key_without_polarity(rel):
+        return (rel.source_value.lower(), rel.relationship_type, rel.target_value.lower())
+
+    monkeypatch.setattr(stage3_llm, "_claim_key", claim_key_without_polarity)
+    problems = {layout: st.opposed_problems(merged) for layout, merged in st.opposed_merges().items()}
+    assert all(problems.values()), problems
+    assert not st.render_opposed()[1]
+
+
+@pytest.mark.parametrize("name", LIST_NAMES)
+def test_1408_the_list_gives_the_same_bundle_with_every_value(name):
+    diagnosis = st.compare(_variant(name))
+    assert st.LIST_PAIRS <= diagnosis.base.export and st.LIST_PAIRS <= diagnosis.var.export
+    assert diagnosis.status == "conforming", st.render(diagnosis)
+
+
+def test_1408_the_prompt_lists_thirty_counts_fifteen_and_shows_every_type():
+    listed, omitted, types = st.ioc_prompt()
+    assert (listed, omitted) == (30, 15)
+    assert types == {"ipv4", "domain", "sha256"}
+    assert st.render_prompt()[1]
+
+
+def test_1408_a_prompt_that_cuts_by_type_is_caught(monkeypatch):
+    def first_by_type(candidates, cap):
+        return sorted(candidates, key=lambda e: e.entity_type.value)[:cap]
+
+    monkeypatch.setattr(stage3_llm, "_sample_iocs_by_type", first_by_type)
+    _, omitted, types = st.ioc_prompt()
+    assert types != {"ipv4", "domain", "sha256"} and omitted == 15
+    assert not st.render_prompt()[1]
+
+
+def test_1408_a_bundle_that_loses_fifteen_values_is_an_unexpected_difference(monkeypatch):
+    variant = _variant("#1408 30+ indicators reversed")
+    _losing_in_variant(monkeypatch, variant.variant, frozenset(sorted(st.LIST_PAIRS)[-15:]))
+    diagnosis = st.compare(variant)
+    assert diagnosis.status == "unexpected difference"
+    assert sum(m.verdict == "UNEXPECTED" for m in diagnosis.missing) == 15
+
+
+@pytest.mark.parametrize("name", LONG_NAMES)
+def test_1413_the_bundle_holds_every_url_and_email_in_both_layouts(name):
+    diagnosis = st.compare(_variant(name))
+    assert st.LONG_PAIRS <= diagnosis.base.export
+    assert diagnosis.base.export == diagnosis.var.export
+
+
+@pytest.mark.parametrize("name", LONG_NAMES)
+def test_1413_the_citation_of_every_value_names_it(name):
+    """A list is one long sentence: the excerpt is taken around the value, not from its start."""
+    diagnosis = st.compare(_variant(name))
+    assert st.LONG_PAIRS <= diagnosis.base.named and st.LONG_PAIRS <= diagnosis.var.named
+    assert diagnosis.status == "conforming", st.render(diagnosis)
+
+
+def test_1413_excerpts_that_all_show_the_start_of_the_list_are_caught(monkeypatch):
+    monkeypatch.setattr(object_mentions.MentionIndex, "_around", lambda self, idx, start, end: self._head(idx)[0])
+    st.snapshot.cache_clear()
+    try:
+        diagnosis = st.compare(_variant("#1413 120 URLs and 120 e-mails reversed"))
+    finally:
+        st.snapshot.cache_clear()
+    assert diagnosis.status == "unexpected difference", st.render(diagnosis)
+    assert len(st.LONG_PAIRS - diagnosis.var.named) > 200
+
+
+def test_1413_a_bundle_that_loses_ten_emails_is_an_unexpected_difference(monkeypatch):
+    variant = _variant("#1413 120 URLs and 120 e-mails reversed")
+    emails = frozenset(sorted(p for p in st.LONG_PAIRS if p[0] == "email")[:10])
+    _losing_in_variant(monkeypatch, variant.variant, emails)
+    assert st.compare(variant).status == "unexpected difference"
+
+
+def test_a_sentence_cut_at_its_limit_is_checked_by_its_start():
+    st.locate_citation("WellMess was downloaded from https://demo\u2026",
+                       "Header\nWellMess was downloaded from https://demo.example.com/x.")
+    with pytest.raises(st.CitationNotFound):
+        st.locate_citation("Emotet was deployed by\u2026", "We observed Mimikatz in the intrusion.")

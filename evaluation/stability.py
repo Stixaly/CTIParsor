@@ -24,27 +24,44 @@ of the `known_lost` values) or `UNEXPECTED`.  The status of a variant is:
   stale mark             a known issue is marked, and nothing it loses is lost any more
   conforming             otherwise
 
+A citation names its value when the sentence quoted holds the value whole.  A
+variant's `named` values must be named in both texts.
+
+Three groups of long or opposed texts (#1406, #1408, #1413) are checked beside the
+variants: the merge of a statement and its denial, the prompt's list of indicators,
+and the bundle of long lists.  Each reports its own line.
+
 Run from the repository root with the project interpreter:
 `python -m evaluation.stability`.  Exit code 0 when no difference is unexpected, no
-mark is stale, and the negation witness changes its output; 1 otherwise.
+mark is stale, the negation witness changes its output, and the opposed assertions
+and the prompt list are as they must be; 1 otherwise.
 """
 from __future__ import annotations
 
 import functools
+import hashlib
 import logging
 import re
 import sys
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+from itertools import zip_longest
 from typing import Any
 from unittest.mock import patch
 
-from pipeline import host_artifacts, overrides, stage2_extraction
-from pipeline.decisions import DENIED_PRESENCE_REASON
+from models.schemas import AssertionStatus, EntityType, RawEntity
+from pipeline import host_artifacts, llm_stats, overrides, stage2_extraction
+from pipeline.decisions import DENIED_PRESENCE_REASON, OPPOSITE_ASSERTION_REASON
 from pipeline.entity_negation import hold_denied_names
 from pipeline.orchestrator import STAGES, Document, RunOptions, RunResult, run_document
-from pipeline.stage3_llm import LLMEnrichmentResult
+from pipeline.stage3_llm import (
+    LLMEnrichmentResult,
+    RelationshipExtracted,
+    _merge_results,
+    enrich_chunk,
+)
+from pipeline.temporal import TemporalAssertion
 
 Pair = tuple[str, str]
 
@@ -89,8 +106,11 @@ def locate_citation(quote: str, text: str) -> None:
     A quote that is not there is an error.  Its offset is not kept: a shifted
     citation is not a loss.  Whitespace is not compared either: a sentence the
     pipeline joined across a line break reads the same words in the same order.
+    An excerpt of a long sentence starts or ends with "…" where it is cut: the words
+    between the cuts must be in the text.
     """
-    if " ".join(quote.split()) not in " ".join(text.split()):
+    kept = " ".join(quote.split()).removeprefix("…").removesuffix("…")
+    if kept not in " ".join(text.split()):
         raise CitationNotFound(f"citation not in the text read: {quote!r}")
 
 
@@ -107,6 +127,16 @@ class Snapshot:
     relations: frozenset[tuple[str, str, str]]
     # The observables a located citation supports, as pairs.
     cited: frozenset[Pair]
+    # The observables whose located citation holds their value whole.
+    named: frozenset[Pair]
+
+
+def _whole(value: str) -> re.Pattern[str]:
+    """`value` as a whole: not inside a longer value, as in "C2_192.0.2.1" or next to a
+    Chinese character.  "192.0.2.1" is not in "192.0.2.10" (#1622): only what would make
+    the value longer counts, a digit after a digit."""
+    before, after = ("0-9" if value[at:][:1].isdigit() else "A-Za-z0-9" for at in (0, -1))
+    return re.compile(f"(?<![{before}]){re.escape(value)}(?![{after}])")
 
 
 def _pair(entity: Any) -> Pair:
@@ -131,7 +161,8 @@ def _sco_pairs(obj: Any) -> frozenset[Pair]:
 
 
 def _bundle_facts(result: RunResult) -> tuple[frozenset[Pair], frozenset[str],
-                                              frozenset[tuple[str, str, str]], frozenset[Pair]]:
+                                              frozenset[tuple[str, str, str]], frozenset[Pair],
+                                              frozenset[Pair]]:
     objects = list(result.bundle.objects) if result.bundle is not None else []
     by_id = {obj["id"]: obj for obj in objects}
     labels = {obj["id"]: _label(obj) for obj in objects}
@@ -143,6 +174,7 @@ def _bundle_facts(result: RunResult) -> tuple[frozenset[Pair], frozenset[str],
     based_on = {obj["source_ref"]: obj["target_ref"] for obj in objects
                 if obj["type"] == "relationship" and obj["relationship_type"] == "based-on"}
     cited: set[Pair] = set()
+    named: set[Pair] = set()
     for obj in objects:
         for mention in obj.get("x_ctiparsor_mentions") or []:
             sentence = mention.get("sentence") or ""
@@ -153,11 +185,12 @@ def _bundle_facts(result: RunResult) -> tuple[frozenset[Pair], frozenset[str],
             target = by_id.get(based_on.get(obj["id"])) if obj["type"] == "indicator" else obj
             if target is not None:
                 cited |= _sco_pairs(target)
-    return export, patterns, relations, frozenset(cited)
+                named |= {pair for pair in _sco_pairs(target) if _whole(pair[1]).search(sentence)}
+    return export, patterns, relations, frozenset(cited), frozenset(named)
 
 
 def _read(result: RunResult) -> Snapshot:
-    export, patterns, relations, cited = _bundle_facts(result)
+    export, patterns, relations, cited, named = _bundle_facts(result)
     return Snapshot(
         text=result.text,
         chunks=len(result.chunks),
@@ -167,6 +200,7 @@ def _read(result: RunResult) -> Snapshot:
         patterns=patterns,
         relations=relations,
         cited=cited,
+        named=named,
     )
 
 
@@ -206,7 +240,8 @@ class Variant:
     must be in the bundle of the variant only (a value the variant writes
     differently).  `allowed_added` and `allowed_lost` are the licit differences.
     `known_lost` are the values the known defect `known_issue` loses in the variant;
-    `known_issue` is None when the variant must conform.
+    `known_issue` is None when the variant must conform.  `named` values must be named
+    by their citation in both texts.
     """
 
     name: str
@@ -219,6 +254,7 @@ class Variant:
     allowed_lost: frozenset[Pair] = frozenset()
     known_lost: frozenset[Pair] = frozenset()
     known_issue: int | None = None
+    named: frozenset[Pair] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -274,10 +310,7 @@ def _present(snap: Snapshot, pair: Pair) -> dict[str, bool]:
     # A URL without a scheme has no observable of its own: Stage 4 exports it as the
     # motif that quotes it.  Only the whole value counts: "/guide" is not "/guide2".
     in_motif = kind == "url" and any(f"'%://{value}%'" in p for p in snap.patterns)
-    # "192.0.2.1" is not in "192.0.2.10" (#1622), but it is in "C2_192.0.2.1" and next to a
-    # Chinese character: only what would make the value longer counts, a digit after a digit.
-    before, after = ("0-9" if value[at:][:1].isdigit() else "A-Za-z0-9" for at in (0, -1))
-    whole = re.compile(f"(?<![{before}]){re.escape(value)}(?![{after}])")
+    whole = _whole(value)
     return {
         "ingestion": whole.search(snap.text) is not None,
         "extraction": pair in snap.extraction,
@@ -358,6 +391,13 @@ def diagnose(variant: Variant, base: Snapshot, var: Snapshot) -> Diagnosis:
             verdict = "known" if pair in variant.known_lost else "UNEXPECTED"
             missing.append(Missing(f"in the variant: {pair[0]} {pair[1]}, first absent at "
                                    f"{_first_absent(var, pair)}", pair, verdict))
+
+    # A value that must be named by its citation, in either text: one line per text, all the unnamed values.
+    for snap, where in ((base, "in the base"), (var, "in the variant")):
+        unnamed = sorted(pair for pair in variant.named if pair not in snap.named)
+        if unnamed:
+            missing.append(Missing(f"citation {where}: {len(unnamed)} of {len(variant.named)} not named, "
+                                   f"first {unnamed[0][0]} {unnamed[0][1]}", unnamed[0], "UNEXPECTED"))
 
     unexpected = any(c.verdict == "UNEXPECTED" for c in changes) or any(m.verdict == "UNEXPECTED" for m in missing)
     known_hit = any(not _present(var, pair)["export"] for pair in variant.known_lost)
@@ -449,6 +489,39 @@ DOTTED_NAMES = ("agent.pdb", "net.webclient", "demo.example.com", "files.example
 DOTTED_TEXT = f"The implant logs {', '.join(DOTTED_NAMES)} at start."
 DOTTED_EXPECTED = frozenset({("domain", "demo.example.com"), ("domain", "files.example.org")})
 
+
+def _bullets(title: str, values: Iterable[str]) -> str:
+    """A heading and one bullet per value, one line each."""
+    return "\n".join([title, *(f"- {value}" for value in values)])
+
+
+def _by_turns(*groups: tuple[str, ...]) -> list[str]:
+    """The values of several groups dealt one at a time: the first of each, then the second of each."""
+    return [value for turn in zip_longest(*groups) for value in turn if value is not None]
+
+
+# #1408: more than 30 indicators, the cap of the prompt (Stage 3 shows 30, counts the rest).
+# RFC 5737 addresses and example.com names.
+LIST_IPS = tuple(f"192.0.2.{i}" for i in range(1, 21))
+LIST_DOMAINS = tuple(f"host{i:02d}.example.com" for i in range(1, 16))
+LIST_HASHES = tuple(hashlib.sha256(f"sample-{i}".encode()).hexdigest() for i in range(10))
+LIST_CAP = 30
+LIST_PAIRS = frozenset([("ipv4", v) for v in LIST_IPS] + [("domain", v) for v in LIST_DOMAINS]
+                       + [("sha256", v) for v in LIST_HASHES])
+# A documentation address gets no Indicator, so no citation.
+LIST_NAMED = frozenset(pair for pair in LIST_PAIRS if pair[0] != "ipv4")
+LIST_TEXT = _bullets("Indicators", (*LIST_IPS, *LIST_DOMAINS, *LIST_HASHES))
+
+# #1413: 120 URLs and 120 e-mails.  Some share a host, some have paths that differ only in
+# case (#1390), some e-mails sit on the host of a URL (#1391).
+LONG_URLS = (*(f"https://demo.example.com/a/{i}" for i in range(60)),
+             *(f"https://demo.example.com/{case}{i}" for i in range(10) for case in ("Case", "case")),
+             *(f"https://h{i:02d}.example.com/x" for i in range(40)))
+LONG_MAILS = (*(f"user{i}@demo.example.com" for i in range(60)),
+              *(f"user{i}@h{i % 40:02d}.example.com" for i in range(60)))
+LONG_PAIRS = frozenset([("url", u) for u in LONG_URLS] + [("email", m) for m in LONG_MAILS])
+LONG_TEXT = _bullets("Links", (*LONG_URLS, *LONG_MAILS))
+
 VARIANTS: tuple[Variant, ...] = (
     Variant("line breaks", "newlines replaced by spaces", PLAIN, PLAIN.replace("\n", " "),
             expected=PLAIN_EXPECTED),
@@ -489,6 +562,18 @@ VARIANTS: tuple[Variant, ...] = (
     # Without bounds the whole name is lost, as decided; a fragment ("Pack.exe") would be an unexpected addition.
     Variant("#1376 spaced file names without bounds", "quotes removed", QUOTED_FILES, QUOTED_FILES.replace('"', ""),
             allowed_lost=SPACED_PAIRS),
+    Variant("#1408 30+ indicators reversed", "the list in reverse order", LIST_TEXT,
+            _bullets("Indicators", reversed((*LIST_IPS, *LIST_DOMAINS, *LIST_HASHES))),
+            expected=LIST_PAIRS, named=LIST_NAMED),
+    Variant("#1408 30+ indicators dealt by type", "the list dealt one value per type in turn", LIST_TEXT,
+            _bullets("Indicators", _by_turns(LIST_IPS, LIST_DOMAINS, LIST_HASHES)),
+            expected=LIST_PAIRS, named=LIST_NAMED),
+    Variant("#1413 120 URLs and 120 e-mails reversed", "the list in reverse order", LONG_TEXT,
+            _bullets("Links", reversed((*LONG_URLS, *LONG_MAILS))), expected=LONG_PAIRS,
+            named=LONG_PAIRS),
+    Variant("#1413 120 URLs and 120 e-mails dealt by kind", "URLs and e-mails dealt in turn", LONG_TEXT,
+            _bullets("Links", _by_turns(LONG_URLS, LONG_MAILS)), expected=LONG_PAIRS,
+            named=LONG_PAIRS),
 )
 
 
@@ -508,8 +593,98 @@ def render_negation() -> tuple[str, bool]:
     return text, affirmed != denied
 
 
+# #1406: a statement and its denial of one relationship, with the dates of each (ADR-0156).
+# The relationships are given by hand, as the negation witness does; the merge is the real one.
+OPPOSED_STATED = "APT-X used Nacre in 2021."
+OPPOSED_DENIED = "APT-X did not use Nacre in 2024."
+OPPOSED_NAMES = {"threat_actors": ["APT-X"], "malware_families": ["Nacre"]}
+
+
+def _opposed_rel(quote: str, *, denied: bool, year: str) -> RelationshipExtracted:
+    return RelationshipExtracted(
+        source_value="APT-X", relationship_type="uses", target_value="Nacre", evidence_text=quote,
+        times=[TemporalAssertion(role="within", time_text=year, value=year, status="verified")],
+        assertion=AssertionStatus(polarity="denied" if denied else "affirmed"))
+
+
+def _claims(rels: Iterable[Any]) -> list[tuple[str, str, list[str]]]:
+    return [(r.assertion.polarity.value, r.evidence_text, [t.value for t in r.times]) for r in rels]
+
+
+def opposed_merges() -> dict[str, LLMEnrichmentResult]:
+    """The merge of the two passages, in one chunk or in two, the statement first or the denial first."""
+    stated = _opposed_rel(OPPOSED_STATED, denied=False, year="2021")
+    denied = _opposed_rel(OPPOSED_DENIED, denied=True, year="2024")
+    merges = {}
+    for label, order in (("statement first", (stated, denied)), ("denial first", (denied, stated))):
+        merges[f"one chunk, {label}"] = _merge_results(
+            [LLMEnrichmentResult(relationships=list(order), **OPPOSED_NAMES)])
+        merges[f"two chunks, {label}"] = _merge_results(
+            [LLMEnrichmentResult(relationships=[rel], **OPPOSED_NAMES) for rel in order])
+    return merges
+
+
+def opposed_problems(merged: LLMEnrichmentResult) -> list[str]:
+    """What a merge got wrong about the two passages; none when the statement ships with its
+    own date and the denial waits for review with its own date."""
+    problems = []
+    if _claims(merged.relationships) != [("affirmed", OPPOSED_STATED, ["2021"])]:
+        problems.append("statement")
+    if _claims(merged.rel_review) != [("denied", OPPOSED_DENIED, ["2024"])]:
+        problems.append("denial")
+    elif merged.rel_review[0].reason != OPPOSITE_ASSERTION_REASON:
+        problems.append("reason")
+    return problems
+
+
+def render_opposed() -> tuple[str, bool]:
+    """Each layout and order of #1406, and whether each keeps polarity and dates."""
+    lines = ["opposed assertions (#1406): a statement and its denial, one chunk or two, either order"]
+    ok = True
+    for label, merged in opposed_merges().items():
+        problems = opposed_problems(merged)
+        ok = ok and not problems
+        lines.append(f"  {label:<26}: " + ("polarity and dates kept" if not problems
+                                           else "NOT kept (" + ", ".join(problems) + ")"))
+    return "\n".join(lines), ok
+
+
+def ioc_prompt() -> tuple[int, int, frozenset[str]]:
+    """What Stage 3 sends for the indicator list: the values it lists, the count it leaves out,
+    and the types it lists.  The provider is a fake that keeps the prompt."""
+    sent: list[str] = []
+
+    def answer(system: str, user: str, provider: str | None = None) -> str:
+        sent.append(user)
+        return ""
+
+    entities = [RawEntity(value=value, entity_type=kind) for kind, values in (
+        (EntityType.IPV4, LIST_IPS), (EntityType.DOMAIN, LIST_DOMAINS), (EntityType.SHA256, LIST_HASHES))
+        for value in values]
+    before = llm_stats.snapshot()
+    with patch("pipeline.stage3_llm._call_llm", side_effect=answer), \
+         patch("pipeline.stage3_llm._provider_ready", return_value=True):
+        enrich_chunk(LIST_TEXT, entities)
+    omitted = llm_stats.delta(before, llm_stats.snapshot()).get("ioc_omitted", 0)
+    listed = re.findall(r"^- \[(\w+)\] ", sent[0] if sent else "", re.MULTILINE)
+    return len(listed), omitted, frozenset(listed)
+
+
+def render_prompt() -> tuple[str, bool]:
+    """The prompt's list of #1408: the cap holds, the rest is counted, and every type has a place."""
+    listed, omitted, types = ioc_prompt()
+    total = len(LIST_PAIRS)
+    ok = listed == LIST_CAP and omitted == total - LIST_CAP and types == {"ipv4", "domain", "sha256"}
+    text = "\n".join([
+        f"prompt list (#1408): {listed} of {total} values listed, {omitted} counted as omitted, "
+        f"types listed {sorted(types)}",
+        "  " + ("as it must be" if ok else "NOT as it must be (unexpected difference)"),
+    ])
+    return text, ok
+
+
 def main() -> int:
-    """Print the diagnosis of every variant and the negation witness.
+    """Print the diagnosis of every variant and the witnesses.
 
     The pipeline's own log lines are cut while the variants run; the report is the
     only output.  The previous logging level is put back afterwards.
@@ -525,12 +700,18 @@ def main() -> int:
             if diagnosis.status in FAILING:
                 code = 1
         witness, differs = render_negation()
+        opposed, opposed_ok = render_opposed()
+        prompt, prompt_ok = render_prompt()
     finally:
         logging.disable(previous)
     print("\n\n".join(blocks))
     print()
     print(witness)
-    return code if differs else 1
+    print()
+    print(opposed)
+    print()
+    print(prompt)
+    return code if differs and opposed_ok and prompt_ok else 1
 
 
 if __name__ == "__main__":
