@@ -5,15 +5,23 @@ import time
 
 import pytest
 
-from pipeline.entity_negation import denied_presence
+from pipeline.entity_negation import hold_denied_names
 from pipeline.markdown_text import collapse_whitespace
 from pipeline.object_mentions import _MENTION_SENTENCE_MAX as LIMIT
-from pipeline.object_mentions import MentionIndex, entity_mentions
+from pipeline.object_mentions import MentionIndex, find_mentions
+from pipeline.stage3_llm import LLMEnrichmentResult
 
 
 def _quote(text: str, value: str) -> str:
     start = text.index(value)
     return MentionIndex(text).sentence_of(start, start + len(value))
+
+
+def _held(text: str) -> bool:
+    """Does the run hold Emotet as denied?  It reads the report, as api/worker.py does."""
+    llm = LLMEnrichmentResult(malware_families=["Emotet"])
+    hold_denied_names([], llm, text, "denied")
+    return llm.malware_families == []
 
 
 def test_a_sentence_within_the_limit_is_quoted_whole():
@@ -72,13 +80,41 @@ def test_a_passage_over_two_sentences_is_quoted_by_its_first():
 
 def test_a_long_neighbour_without_blanks_is_left_out():
     quote = _quote("x" * 1000 + " evil.example.com " + "y" * 1000, "evil.example.com")
-    assert quote == "…evil.example.com…" or quote == "… evil.example.com …"
+    assert quote == "…evil.example.com…"
+
+
+def test_a_value_longer_than_the_limit_stays_on_one_line():
+    value = "https://demo.example.com/" + "\n".join(["x" * 150] * 4)
+    assert "\n" not in _quote("word " * 100 + value + " end", value)
+
+
+def test_a_description_past_the_cut_holds_the_name():
+    hosts = [f"host{i:03d}.example.com" for i in range(60)]
+    [quote] = find_mentions("Indicators " + ", ".join(hosts), {"x": [hosts[-1]]})["x"]
+    assert quote.startswith("…") and quote.endswith(hosts[-1]) and len(quote) <= LIMIT + 2
+    [head] = find_mentions("Indicators " + ", ".join(hosts), {"x": [hosts[0]]})["x"]
+    assert head.startswith("Indicators host000.example.com") and head.endswith("…")
 
 
 def test_a_denial_past_the_cut_is_read():
     text = "Notes " + "filler word " * 60 + "and we did not observe Emotet in the intrusion."
-    mentions = entity_mentions(text, "Emotet", entity_type="malware")
-    assert denied_presence("Emotet", mentions) is not None
+    assert _held(text)
+
+
+_FILLER = "the regional banks and utilities across several sectors were hit by loaders and droppers " * 5
+
+
+@pytest.mark.parametrize("text", [
+    f"Until 2021 the group ran campaigns {_FILLER}we did not observe Emotet in the intrusion.",
+    f"Notes {_FILLER}we did not observe Emotet in the intrusion {_FILLER}until 2021.",
+    f"We did not observe Emotet in the intrusion {_FILLER}until 2021.",
+])
+def test_the_words_an_excerpt_leaves_out_still_undo_the_denial(text):
+    assert not _held(text)
+
+
+def test_a_denial_in_a_list_too_long_to_read_whole_holds_nothing():
+    assert not _held("We did not observe Emotet in the intrusion\n" + "- host.example.com\n" * 400)
 
 
 def test_a_list_of_ten_thousand_values_is_quoted_quickly():

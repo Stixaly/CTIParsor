@@ -25,9 +25,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from models.schemas import AssertionPolarity, Mention
+
+if TYPE_CHECKING:
+    from pipeline.object_mentions import MentionIndex
 
 #: The entity types a denial is read for: names an analyst would act on.  An
 #: observable listed in a report is there on purpose, whatever its sentence says.
@@ -163,16 +166,20 @@ def _denied_at(sentence: str, start: int, end: int) -> bool:
     return bool(_BEFORE_THAT.search(before) and _AFTER_THAT.search(after))
 
 
-def denied_presence(value: str, mentions: Sequence[Mention]) -> Mention | None:
+def denied_presence(value: str, mentions: Sequence[Mention],
+                    index: MentionIndex | None = None) -> Mention | None:
     """The first mention of `value` when the report denies every one of them, else None.
 
     A mention whose sentence is unknown or does not hold the name (a paraphrase
-    located by its quote) proves nothing, so the name is not denied.
+    located by its quote) proves nothing, so the name is not denied.  With the
+    `index` of the report, each sentence is read whole: a quote is an excerpt, and
+    the words it leaves out ("until 2021") can undo the denial (#1393).
     """
     if not value or not mentions:
         return None
     for mention in mentions:
-        sentence = mention.sentence or ""
+        sentence = (mention.sentence or "" if index is None or mention.start is None
+                    else index.whole_sentence(mention.start))
         found = [m.span() for m in re.finditer(rf"(?i)(?<!\w){re.escape(value)}(?!\w)", sentence)]
         if not found or not all(_denied_at(sentence, s, e) for s, e in found):
             return None
@@ -220,7 +227,7 @@ def hold_denied_names(entities: list, llm_result: Any, text: str, reason: str, *
         key = name.strip().lower()
         if key not in denials:
             mentions = spans_to_mentions(index, index.spans(name))[0]
-            denial = denied_presence(name, mentions)
+            denial = denied_presence(name, mentions, index)
             denials[key] = denial if denial and _all_seen(name, text, len(mentions)) else None
     if not any(denials.values()):
         return

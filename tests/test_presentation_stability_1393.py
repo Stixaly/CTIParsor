@@ -375,7 +375,8 @@ def test_1413_the_citation_of_every_value_names_it(name):
 
 
 def test_1413_excerpts_that_all_show_the_start_of_the_list_are_caught(monkeypatch):
-    monkeypatch.setattr(object_mentions.MentionIndex, "_around", lambda self, idx, start, end: self._head(idx)[0])
+    monkeypatch.setattr(object_mentions, "_excerpt_around",
+                        lambda text, s, e, start, end, limit: text[s:s + limit])
     st.snapshot.cache_clear()
     try:
         diagnosis = st.compare(_variant("#1413 120 URLs and 120 e-mails reversed"))

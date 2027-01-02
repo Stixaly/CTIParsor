@@ -128,7 +128,7 @@ class Snapshot:
     # The observables a located citation supports, as pairs.
     cited: frozenset[Pair]
     # The observables whose located citation holds their value whole.
-    named: frozenset[Pair]
+    named: frozenset[Pair] = frozenset()
 
 
 def _whole(value: str) -> re.Pattern[str]:

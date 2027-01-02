@@ -80,7 +80,7 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
     capital, since it is also an ordinary word ("Silence", not "went into
     silence"); a URL only where its path is written with the same case (#1421).
     At most `limit` sentences per id, each collapsed to one line and
-    cut to `max_chars`.  Only ids with at least one sentence are in the result.
+    cut to `max_chars`, around the name when it is past the cut.  Only ids with at least one sentence are in the result.
     """
     # The needles are lowered with the same per-character expression as the
     # sentences below, so the two sides of `find` agree even where `str.lower()`
@@ -96,7 +96,7 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
 
     # The report is split once, not once per object: it can hold hundreds of
     # thousands of characters and a hundred objects.
-    found: dict[str, list[str]] = {mention_id: [] for mention_id in needles}
+    found: dict[str, dict[str, str]] = {mention_id: {} for mention_id in needles}     # sentence -> excerpt
     for start, end in sentence_bounds(text):
         # Collapsed: a PDF breaks lines inside a name ("Lazarus\nGroup"), and two
         # sentences that differ only in their line breaks are shown once.
@@ -108,15 +108,15 @@ def find_mentions(text: str, names_by_id: Mapping[str, Sequence[str]], *,
         lowered = _lower_keep_offsets(key)
         for mention_id, kept in needles.items():
             shown = found[mention_id]
-            if len(shown) < limit and key not in shown and any(
-                    _named(key, lowered, name, initial_capital, tail) for name, initial_capital, tail in kept):
-                shown.append(key)
+            if len(shown) >= limit or key in shown:
+                continue
+            at = min((span for name, initial_capital, tail in kept
+                      if (span := _named(key, lowered, name, initial_capital, tail)) is not None), default=None)
+            if at is not None:
+                shown[key] = (_clip(key, max_chars) if at[1] <= max_chars
+                              else _excerpt_around(key, 0, len(key), *at, max_chars))
 
-    return {
-        mention_id: [_clip(sentence, max_chars) for sentence in sentences]
-        for mention_id, sentences in found.items()
-        if sentences
-    }
+    return {mention_id: list(shown.values()) for mention_id, shown in found.items() if shown}
 
 
 def mention_description(report_name: str, sentences: Sequence[str]) -> str | None:
@@ -162,18 +162,19 @@ def technique_description(report_name: str, sentences: Sequence[str], summary: s
     return "\n\n".join(block for block in blocks if block) or None
 
 
-def _named(sentence: str, lowered: str, name: str, initial_capital: bool, tail: str = "") -> bool:
-    """Does `name` occur in `lowered` as a whole word, written in `sentence`
-    with an initial capital when `initial_capital` is set, and with `tail`, the
-    path of a URL, in the same case?"""
+def _named(sentence: str, lowered: str, name: str, initial_capital: bool,
+           tail: str = "") -> tuple[int, int] | None:
+    """The first span where `name` occurs in `lowered` as a whole word, written in
+    `sentence` with an initial capital when `initial_capital` is set, and with
+    `tail`, the path of a URL, in the same case; None without any."""
     pos = lowered.find(name)
     while pos != -1:
         if (not glued_to_a_word(lowered, pos, pos + len(name))
                 and (not initial_capital or sentence[pos].isupper())
                 and writes_tail(sentence[pos:pos + len(name)], tail)):
-            return True
+            return pos, pos + len(name)
         pos = lowered.find(name, pos + 1)
-    return False
+    return None
 
 
 def _clip(sentence: str, max_chars: int) -> str:
@@ -184,6 +185,28 @@ def _clip(sentence: str, max_chars: int) -> str:
     if len(sentence) <= max_chars:
         return sentence
     return sentence[:max_chars].rstrip() + "…"
+
+
+def _excerpt_around(text: str, s: int, e: int, start: int, end: int, limit: int) -> str:
+    """The value at text[start:end], on one line, with as many whole words of its
+    sentence text[s:e] on each side as `limit` allows."""
+    if end - start > limit:      # a URL longer than the excerpt: its start
+        return ("…" if start > s else "") + _clip(collapse_whitespace(text[start:end]), limit)
+    side = (limit - (end - start)) // 2
+    # One character more than the side, to know whether the cut falls inside a word.
+    before = text[max(s, start - side - 1):start]
+    after = text[end:min(e, end + side + 1)]
+    if start - side - 1 > s:
+        before = before[_first_blank(before):]
+    if end + side + 1 < e:
+        after = after[:len(after) - _first_blank(after[::-1])]
+    excerpt = collapse_whitespace(before + text[start:end] + after)
+    return ("…" if start - side - 1 > s else "") + excerpt + ("…" if end + side + 1 < e else "")
+
+
+def _first_blank(text: str) -> int:
+    """The offset of the first blank of `text`, its length without any."""
+    return next((i for i, ch in enumerate(text) if ch.isspace()), len(text))
 
 
 # ── #966 — mention spans: where each entity occurs in the report's text ─────
@@ -210,6 +233,9 @@ _MIN_VALUE_LENGTH = 2
 
 #: Sentence shown as a mention's evidence, cut to this many characters.
 _MENTION_SENTENCE_MAX = 400
+
+#: A sentence read whole to decide something (a denial) is at most this long.
+_WHOLE_SENTENCE_MAX = 5_000
 
 
 def _lower_with_map(text: str) -> tuple[str, list[int]]:
@@ -392,7 +418,15 @@ class MentionIndex:
         end = min(end, self.bounds[idx][1])      # a passage may run over several sentences
         if end <= cut:
             return head
-        return self._around(idx, start, end)
+        return _excerpt_around(self.text, *self.bounds[idx], start, end, _MENTION_SENTENCE_MAX)
+
+    def whole_sentence(self, start: int) -> str:
+        """The whole sentence holding the offset `start`, on one line and never cut; empty
+        when it is longer than _WHOLE_SENTENCE_MAX, as a list without full stops is."""
+        idx = sentence_index_of(Span(start=start, end=start + 1, coverage=1.0, exact=True), self.bounds)
+        if idx is None or self.bounds[idx][1] - self.bounds[idx][0] > _WHOLE_SENTENCE_MAX:
+            return ""
+        return collapse_whitespace(self.text[slice(*self.bounds[idx])])
 
     def _head(self, idx: int) -> tuple[str, int]:
         """The start of a sentence, cut, and the offset in the text where it is cut.
@@ -413,28 +447,6 @@ class MentionIndex:
                     kept += 1
             known = self._heads[idx] = (_clip(sentence, _MENTION_SENTENCE_MAX), cut)
         return known
-
-    def _around(self, idx: int, start: int, end: int) -> str:
-        """The value at [start, end) with as many whole words on each side as the limit allows."""
-        s, e = self.bounds[idx]
-        if end - start > _MENTION_SENTENCE_MAX:      # a URL longer than the excerpt: its start
-            return ("…" if start > s else "") + _clip(self.text[start:end], _MENTION_SENTENCE_MAX)
-        value = self.text[start:end]
-        side = (_MENTION_SENTENCE_MAX - len(value)) // 2
-        # One character more than the side, to know whether the cut falls inside a word.
-        before = self.text[max(s, start - side - 1):start]
-        after = self.text[end:min(e, end + side + 1)]
-        if start - side - 1 > s:
-            before = before[_first_blank(before):]
-        if end + side + 1 < e:
-            after = after[:len(after) - _first_blank(after[::-1])]
-        excerpt = collapse_whitespace(before + value + after)
-        return ("…" if start - side - 1 > s else "") + excerpt + ("…" if end + side + 1 < e else "")
-
-
-def _first_blank(text: str) -> int:
-    """The offset of the first blank of `text`, its length without any."""
-    return next((i for i, ch in enumerate(text) if ch.isspace()), len(text))
 
 
 def spans_to_mentions(index: MentionIndex, spans: Sequence[tuple[int, int]], *,
