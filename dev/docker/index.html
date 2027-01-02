@@ -10905,6 +10905,8 @@
       
         
       
+        
+      
     
     
     
@@ -11105,6 +11107,34 @@
     
   
     Dependencies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../manifest-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manifest Coverage
   
 
     
@@ -11810,7 +11840,7 @@ type check and tests there.</p>
 </tr>
 </tbody>
 </table>
-<p>The app receives <code>DATABASE_URL=postgresql://&lt;CTI_DB_USER&gt;@postgres:5432/&lt;CTI_DB_NAME&gt;</code> and its password from <code>/run/secrets/db_password</code>, which the entrypoint reads into <code>PGPASSWORD</code> (<code>docker/entrypoint.sh</code>); a <code>DATABASE_URL</code> in <code>.env</code> is ignored inside the stack. Every connection authenticates with <code>scram-sha-256</code> (local socket included), the server publishes no port, and only the <code>app</code> service shares its network. Changing <code>CTI_DB_USER</code> or <code>CTI_DB_PASSWORD</code> after the <code>pg-data</code> volume exists does not alter the server's role: run <code>ALTER ROLE ... PASSWORD ...</code> through <code>docker compose exec postgres psql</code>, or start from a fresh volume.</p>
+<p>The app receives <code>DATABASE_URL=postgresql://&lt;CTI_DB_USER&gt;@postgres:5432/&lt;CTI_DB_NAME&gt;</code> and its password from <code>/run/secrets/db_password</code>, which the entrypoint reads into <code>PGPASSWORD</code> (<code>docker/entrypoint.sh</code>); a <code>DATABASE_URL</code> in <code>.env</code> is ignored inside the stack. Every connection authenticates with <code>scram-sha-256</code> (local socket included), the server publishes no port, and the services on its network are <code>app</code> and <code>worker</code>, plus <code>bootstrap</code>, <code>backup</code> and <code>dev</code> when their profile runs (<code>prometheus</code>, in the <code>monitoring</code> profile, lives in the network namespace of <code>app</code>). Changing <code>CTI_DB_USER</code> or <code>CTI_DB_PASSWORD</code> after the <code>pg-data</code> volume exists does not alter the server's role: run <code>ALTER ROLE ... PASSWORD ...</code> through <code>docker compose exec postgres psql</code>, or start from a fresh volume.</p>
 <h3 id="build-arguments-app_uid-and-app_gid">Build arguments: <code>APP_UID</code> and <code>APP_GID</code><a class="headerlink" href="#build-arguments-app_uid-and-app_gid" title="Permanent link">&para;</a></h3>
 <p>The Dockerfile creates the user that runs the app with uid and gid <code>1001</code> (<code>ARG APP_UID=1001</code>, <code>ARG APP_GID=1001</code>). Both are build arguments, not Compose variables: <code>compose.yaml</code> does not pass them, so another uid or gid needs a plain <code>docker build</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>docker<span class="w"> </span>build<span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">APP_UID</span><span class="o">=</span><span class="k">$(</span>id<span class="w"> </span>-u<span class="k">)</span><span class="w"> </span>--build-arg<span class="w"> </span><span class="nv">APP_GID</span><span class="o">=</span><span class="k">$(</span>id<span class="w"> </span>-g<span class="k">)</span><span class="w"> </span><span class="se">\</span>
@@ -12026,7 +12056,7 @@ unset (<a href="../operations/#monitoring-and-alerts">operations.md</a>).</p>
 <td>Fork bombs from hostile documents are stopped</td>
 </tr>
 <tr>
-<td>Three networks, <code>backend</code> marked <code>internal</code></td>
+<td>Four networks, <code>backend</code> marked <code>internal</code></td>
 <td>The database has no route to the internet even if compromised; the proxy cannot reach the database or the LLM; the LLM cannot reach the database. Only <code>app</code>, <code>worker</code> and the one-shot <code>bootstrap</code> sit on more than one network (and <code>dev</code>, when its profile runs)</td>
 </tr>
 <tr>

@@ -10723,6 +10723,8 @@
       
         
       
+        
+      
     
     
     
@@ -10923,6 +10925,34 @@
     
   
     Dependencies
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../manifest-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manifest Coverage
   
 
     
@@ -11668,10 +11698,11 @@ expectations hold</strong> (the final run, with the final code, on a fresh insta
 </ul>
 <p>OpenCTI gives some objects its own <code>standard_id</code> (an intrusion set's, from its
 name) and keeps the bundle's id in <code>x_opencti_stix_ids</code>, so an id in the bundle
-and the same object's id in OpenCTI can differ. The relationship ids, and the
+and the same object's id in OpenCTI can differ. The relationship ids are drawn at random
+when a job is first built; a rebuild keeps them from the stored bundle (#1848). The
 attack-pattern ids of techniques the analyst annotated by hand (those no LLM TTP
-already built), are drawn at random and change between two builds of one job. OpenCTI attached the new ids to the
-existing objects as aliases, with no duplicate. Every other attack-pattern id is
+already built) are still drawn at random and change between two builds of one job.
+OpenCTI attached the new ids to the existing objects as aliases, with no duplicate. Every other attack-pattern id is
 computed: the ATT&amp;CK id when there is one (a CAPEC id does not count), else the
 name.</p>
 <h3 id="what-a-relationships-confidence-means-adr-0134-934">What a relationship's <code>confidence</code> means (ADR-0134, #934)<a class="headerlink" href="#what-a-relationships-confidence-means-adr-0134-934" title="Permanent link">&para;</a></h3>
@@ -11806,6 +11837,12 @@ comes from, as the code sets it (Stage 4 unless stated):</p>
 <p>A source the page or the analyst did not state is not written: no publisher is guessed from a host name or a
 title. A re-issued baseline Report (ADR-0090) keeps its own <code>external_references</code> and reliability; the source
 of the job is not added to it.</p>
+<h2 id="ids-and-dates-across-rebuilds-1848">Ids and dates across rebuilds (#1848)<a class="headerlink" href="#ids-and-dates-across-rebuilds-1848" title="Permanent link">&para;</a></h2>
+<p>A rebuild of a job keeps what did not change from the bundle stored for it (ADR-0066, amended
+2027-01-02). The relationships and the Report keep their ids, and each object keeps its <code>created</code>.
+A Report's <code>published</code> and an Indicator's <code>valid_from</code> keep the stored value when both builds
+took it from the build time. An object keeps its <code>modified</code> when it says the same. An object that
+left the stored bundle and comes back gets a new id.</p>
 <h2 id="what-the-mapping-ledger-records">What the mapping ledger records<a class="headerlink" href="#what-the-mapping-ledger-records" title="Permanent link">&para;</a></h2>
 <p>The mapping ledger (<a href="../adr/0061-bundle-view-and-mapping-ledger/">ADR-0061</a>)
 records what Stage 4 did with each input, and why. The reasons below are the

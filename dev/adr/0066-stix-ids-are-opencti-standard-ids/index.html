@@ -3914,6 +3914,17 @@
   
 </li>
       
+        <li class="md-nav__item">
+  <a href="#amendment-2027-01-02-1848-a-rebuild-keeps-the-ids-and-dates-it-can" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2027-01-02, #1848): a rebuild keeps the ids and dates it can
+      
+    </span>
+  </a>
+  
+</li>
+      
     </ul>
   
 </nav>
@@ -10739,6 +10750,8 @@
       
         
       
+        
+      
     
     
     
@@ -10959,6 +10972,34 @@
   
   
     <li class="md-nav__item">
+      <a href="../../manifest-coverage/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Manifest Coverage
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../nlp-models/" class="md-nav__link">
         
   
@@ -11079,6 +11120,17 @@
     <span class="md-ellipsis">
       
         Consequences
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amendment-2027-01-02-1848-a-rebuild-keeps-the-ids-and-dates-it-can" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Amendment (2027-01-02, #1848): a rebuild keeps the ids and dates it can
       
     </span>
   </a>
@@ -11235,6 +11287,32 @@ nothing.</p>
 <li><strong>The SCO namespace is still used for domain objects</strong>, as OpenCTI does.
   §2.9's MUST NOT is knowingly traded for OpenCTI's ids. A strict-spec reading
   would need a CTIParsor namespace, which matches nothing outside CTIParsor.</li>
+</ul>
+<h2 id="amendment-2027-01-02-1848-a-rebuild-keeps-the-ids-and-dates-it-can">Amendment (2027-01-02, #1848): a rebuild keeps the ids and dates it can<a class="headerlink" href="#amendment-2027-01-02-1848-a-rebuild-keeps-the-ids-and-dates-it-can" title="Permanent link">&para;</a></h2>
+<p>Point 3 is amended. The relationships and the Report keep a random UUIDv4 at
+the first build of a job, as before. A later build of the same job (a
+finalize, an export in another mode) takes the ids of the bundle stored for the
+job, and keeps <code>created</code>, the build-time dates and the <code>modified</code> of each object
+that says the same. Two builds of unchanged rows then agree on ids and dates,
+and OpenCTI sees no new object. A re-issued baseline Report is written as
+received, so its <code>modified</code> is still the build's stamp. <code>pipeline/bundle_continuity.py</code> does it, from the
+stored bundle and its mapping ledger only.</p>
+<p>Why not deterministic ids for these objects: a hash of the triple or of the
+content would change whenever the ends or the Report's references change, and
+two identical triples would share one id. Keeping the stored id follows the
+object, not its content.</p>
+<p>Limits:</p>
+<ul>
+<li>An id that left the stored bundle (its row was rejected, say) and comes back
+  gets a new id. The old one is not reused for a different object.</li>
+<li>A bundle stored in the <code>reviewed_only</code> mode holds only what was read: what it left
+  out gets new ids when the job is finalized in the <code>all</code> mode again.</li>
+<li>Two builds of one job at the same revision, at the same time, each draw an id for
+  a relationship that is new in both; the last one stored stays.</li>
+<li>A new run of the report (a new job, or a re-upload) starts from new ids.</li>
+<li>Sending a bundle removes nothing at the destination. A changed object is
+  updated there under the kept id; an object that left the bundle stays there
+  until someone removes it.</li>
 </ul>
 
 
